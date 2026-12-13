@@ -36,6 +36,8 @@ export class AudioEngine {
   generation = 0;
   song: Song | null = null;
   backingSource: AudioBufferSourceNode | null = null;
+  private crowdLevel = 0;
+  private activeCrowd: { voice: Voice; until: number; strength: number } | null = null;
   private stemGains = new Map<Instrument, GainNode>();
   private stemTracks: Instrument[] = [];
   private stretched: { processor: PitchStretch; start: number; gains: GainNode[] } | null = null;
@@ -73,9 +75,9 @@ export class AudioEngine {
       this.stageAnalyser.smoothingTimeConstant = 0.65;
       this.stageWaveform = new Uint8Array(this.stageAnalyser.fftSize);
       this.stageSpectrum = new Uint8Array(this.stageAnalyser.frequencyBinCount);
-      for (const name of ["backing", "monitor", "guide"]) {
+      for (const name of ["backing", "monitor", "guide", "crowd"]) {
         const bus = this.ctx.createGain();
-        bus.gain.value = name === "monitor" ? 0.9 : 1;
+        bus.gain.value = name === "monitor" ? 0.9 : name === "crowd" ? this.crowdLevel : 1;
         bus.connect(this.master);
         if (name === "backing") bus.connect(this.stageAnalyser);
         this.buses[name] = bus;
@@ -105,6 +107,13 @@ export class AudioEngine {
   setVolume(v: number) {
     this.volume = v;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(v * 0.5, this.ctx.currentTime, 0.02);
+  }
+
+  setCrowdLevel(level: number) {
+    this.crowdLevel = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
+    if (this.ctx && this.buses.crowd) {
+      this.buses.crowd.gain.setTargetAtTime(this.crowdLevel, this.ctx.currentTime, 0.02);
+    }
   }
 
   /** Reuses FFT buffers and the result object. Level is pre-master-volume. */
@@ -318,36 +327,55 @@ export class AudioEngine {
     }
   }
 
-  crowdCheer(duration = 2.5, intensity = 0.8) {
-    if (!this.ctx || !this.noise || this.ctx.state !== "running") return;
+  crowdCheer(duration: number, intensity: number) {
+    const bus = this.buses.crowd;
+    if (!this.ctx || this.ctx.state !== "running" || !this.noise || !bus || this.crowdLevel === 0 || this.volume === 0
+      || !Number.isFinite(duration) || !Number.isFinite(intensity) || intensity <= 0) return;
     const ctx = this.ctx;
     const start = ctx.currentTime;
+    const span = Math.min(2.25, Math.max(0.45, duration));
+    const strength = Math.min(1, intensity);
+    if (this.activeCrowd && start < this.activeCrowd.until) {
+      if (this.activeCrowd.strength >= strength) return;
+      // Several players can earn milestones together. Let the strongest
+      // audience reaction take over, with a short fade on the existing voice.
+      this.activeCrowd.voice.stop();
+    }
 
     const src = ctx.createBufferSource();
     src.buffer = this.noise;
     src.loop = true;
+    src.playbackRate.value = 0.88 + strength * 0.14;
 
     const filter = ctx.createBiquadFilter();
     filter.type = "bandpass";
-    filter.frequency.setValueAtTime(700, start);
-    filter.frequency.exponentialRampToValueAtTime(1500, start + 0.4);
-    filter.frequency.exponentialRampToValueAtTime(500, start + duration);
-    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(620, start);
+    filter.frequency.exponentialRampToValueAtTime(1260, start + span * 0.26);
+    filter.frequency.exponentialRampToValueAtTime(560, start + span);
+    filter.Q.value = 0.85;
 
     const gain = ctx.createGain();
-    const amp = 0.18 * intensity;
+    const amp = 0.15 * strength;
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(amp, start + 0.25);
-    gain.gain.exponentialRampToValueAtTime(amp * 0.6, start + duration * 0.7);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    gain.gain.exponentialRampToValueAtTime(amp, start + span * 0.16);
+    gain.gain.exponentialRampToValueAtTime(amp * 0.53, start + span * 0.32);
+    gain.gain.exponentialRampToValueAtTime(amp * 0.78, start + span * 0.43);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + span);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.buses.monitor || this.master!);
+    gain.connect(bus);
 
-    this.track(src, gain);
+    const voice = this.track(src, gain, filter);
+    const until = start + span + 0.05;
+    this.activeCrowd = { voice, until, strength };
+    const ended = src.onended;
+    src.onended = (event) => {
+      if (this.activeCrowd?.voice === voice) this.activeCrowd = null;
+      ended?.call(src, event);
+    };
     src.start(start);
-    src.stop(start + duration + 0.05);
+    src.stop(until);
   }
 
   overdriveSting() {
@@ -374,11 +402,9 @@ export class AudioEngine {
     filter.connect(gain);
     gain.connect(this.master!);
 
-    this.track(osc, gain);
+    this.track(osc, gain, filter);
     osc.start(start);
     osc.stop(start + 0.6);
-
-    this.crowdCheer(2.8, 1.0);
   }
 
   async begin(opts: {
@@ -567,6 +593,7 @@ export class AudioEngine {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     for (const n of [...this.nodes]) n.stop();
+    this.activeCrowd = null;
     const oldGains = this.stretched?.gains;
     this.stretched = null;
     // Let the existing stop envelopes finish before disconnecting shared buses.

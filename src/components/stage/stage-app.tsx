@@ -69,6 +69,7 @@ import {
 } from "@/lib/midi-stage/engine";
 import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi-stage/feel";
 import { catalog } from "@/lib/midi-stage/songs";
+import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
 import { nextStrum, suggestedStrum, type StrumDirection } from "@/lib/midi-stage/strum-guide";
 import { summarizeTiming } from "@/lib/midi-stage/timing-summary";
@@ -110,6 +111,7 @@ type Bag = {
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
+  crowdReaction: CrowdReaction | null;
   energy: number;
   trauma: number;
   reduced: boolean;
@@ -129,6 +131,11 @@ type Bag = {
   feelLane: number;
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
+
+function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], combo?: number) {
+  if (b.status !== "playing" || b.demo) return;
+  b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, b.audio.songAt(), b.speed, combo);
+}
 
 function loadBest(key: string) {
   try {
@@ -312,6 +319,7 @@ export function StageApp() {
       particles: [],
       flashes: [],
       callouts: [],
+      crowdReaction: null,
       energy: 0.35,
       trauma: 0,
       reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -350,6 +358,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.crowdReaction = null;
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
       // Keep the full song's lanes/keyboard mapping while narrowing targets.
@@ -388,16 +397,24 @@ export function StageApp() {
     }
     const judge = b.judges.get(p.id);
     const combo = judge?.stats.combo ?? 0;
-    if (feelNow.callouts && (grade === "perfect" || grade === "great" || grade === "good") && [10, 25, 50, 100, 200].includes(combo)) {
-      b.callouts.push({
-        player: p.id,
-        grade: "perfect",
-        delta: 0,
-        until: now + 0.9,
-        text: `${combo} STREAK`,
-      });
+    const landed = grade === "perfect" || grade === "great" || grade === "good";
+    if (landed && [10, 25, 50, 100, 200].includes(combo)) {
+      recordCrowdReaction(b, "streak", combo);
+      if (feelNow.callouts) {
+        b.callouts.push({
+          player: p.id,
+          grade: "perfect",
+          delta: 0,
+          until: now + 0.9,
+          text: `${combo} STREAK`,
+        });
+      }
+      if (combo >= 25 && !b.demo && b.status === "playing" && b.audio.songAt() >= 0) {
+        const level = Math.log2(combo / 25);
+        b.audio.crowdCheer(0.75 + level * 0.2, 0.32 + level * 0.11);
+      }
     }
-    if (grade === "perfect" || grade === "great" || grade === "good") {
+    if (landed) {
       if (lane !== undefined) {
         b.flashes.push({ player: p.id, lane, until: now + 0.16, kind: "hit" });
         b.padFlash.set(`${p.id}:${lane}`, now + 0.16);
@@ -407,14 +424,8 @@ export function StageApp() {
       if (feelNow.hitsShake && feelNow.shake > 0) {
         b.trauma = Math.min(0.4, b.trauma + (grade === "perfect" ? 0.16 : 0.1) * feelNow.shake);
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
       const color = (lane === undefined ? undefined : judge?.lanes[lane]?.color) || "#8fd4c4";
-      spawnHitJuice(b.particles, grade, x, y, color, b.reduced, p.id, lane, feelNow.floaters ? score : 0, feelNow.juice, feelNow.floaters);
+      spawnHitJuice(b.particles, grade, p.id, lane, color, b.reduced, feelNow.juice, feelNow.floaters ? score : 0);
       if (pitch != null) {
         b.sounding.add(pitch);
         setTimeout(() => b.sounding.delete(pitch), 180);
@@ -425,19 +436,12 @@ export function StageApp() {
       // Pitch-only MIDI cannot tell us which physical string was played.
       // An extra without an authored lane gets neutral feedback, not low E.
       if (lane !== undefined) b.flashes.push({ player: p.id, lane, until: now + 0.12, kind: "miss" });
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
-      spawnHitJuice(b.particles, grade, x, y, "#d36a6a", b.reduced, p.id, lane, 0, feelNow.juice, false);
+      spawnHitJuice(b.particles, grade, p.id, lane, "#d36a6a", b.reduced, feelNow.juice);
       if (pitch != null) {
         b.wrong.add(pitch);
         setTimeout(() => b.wrong.delete(pitch), 280);
       }
     }
-    if (b.particles.length > 280) b.particles.splice(0, b.particles.length - 280);
   }
 
   function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number) {
@@ -603,20 +607,15 @@ export function StageApp() {
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "perfect", delta: 0, until: now + 0.7, text: "perfect" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
       spawnHitJuice(
         b.particles,
         "perfect",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        color,
-        b.reduced,
         p.id,
         lane,
-        b.feel.floaters ? 100 : 0,
+        color,
+        b.reduced,
         b.feel.juice,
-        b.feel.floaters,
+        b.feel.floaters ? 100 : 0,
       );
     } else {
       if (b.feel.shake > 0) b.trauma = Math.min(0.55, b.trauma + 0.32 * b.feel.shake);
@@ -624,21 +623,7 @@ export function StageApp() {
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "miss", delta: 0, until: now + 0.7, text: "miss" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      spawnHitJuice(
-        b.particles,
-        "miss",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        "#d36a6a",
-        b.reduced,
-        p.id,
-        lane,
-        0,
-        b.feel.juice,
-        false,
-      );
+      spawnHitJuice(b.particles, "miss", p.id, lane, "#d36a6a", b.reduced, b.feel.juice);
     }
   }
   useEffect(() => {
@@ -823,6 +808,8 @@ export function StageApp() {
     }
     if (triggered) {
       b.audio.overdriveSting();
+      b.audio.crowdCheer(1.5, 0.78);
+      recordCrowdReaction(b, "overdrive");
       b.bloom = 1.0;
       setToast("Overdrive active · your current multiplier is doubled.");
     }
@@ -930,7 +917,7 @@ export function StageApp() {
     setCareerData(updatedData);
     if (newlyUnlocked.length > 0) {
       setUnlockedToast(newlyUnlocked[0]!);
-      b.audio.crowdCheer(3.2, 1.0);
+      if (!b.demo && !b.practice) b.audio.crowdCheer(1.9, 0.7);
     }
 
     const completed: SessionResults = {
@@ -1120,7 +1107,11 @@ export function StageApp() {
 
   useEffect(() => {
     if (!feelHydrated) return;
-    if (bag.current) bag.current.feel = feel;
+    const b = bag.current;
+    if (b) {
+      b.feel = feel;
+      b.audio.setCrowdLevel(feel.preset === "calm" ? 0 : feel.crowd);
+    }
     saveFeel(feel);
   }, [feel, feelHydrated]);
 
@@ -1207,8 +1198,6 @@ export function StageApp() {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
           p.vy += 18 * dt;
-        } else if (p.kind === "float") {
-          p.y += p.vy * dt;
         }
       }
       b.particles = b.particles.filter((p) => p.life < p.max);
@@ -1245,6 +1234,7 @@ export function StageApp() {
         particles: b.particles,
         flashes: b.flashes,
         callouts: b.callouts,
+        crowdReaction: b.crowdReaction,
         pressed: b.pressed,
         reduced: b.reduced,
         feel: b.feel,
