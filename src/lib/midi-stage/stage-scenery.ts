@@ -1,5 +1,5 @@
 import type { Venue } from "./career";
-import type { OverdriveCue } from "./concert-cues";
+import type { ConcertCue, OverdriveCue } from "./concert-cues";
 
 export type StageSceneryState = {
   activeVenue?: Venue;
@@ -24,6 +24,50 @@ function hexA(hex: string, alpha: number) {
 function noise(value: number) {
   const x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
+}
+
+const STAGE_TRIM_X = [0.178, 0.822] as const;
+
+/** A restrained accent running down the existing side trim at a section change. */
+export function paintSectionTransition(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  cue: Pick<ConcertCue, "sectionProgress" | "primary" | "secondary">,
+  lights: number,
+) {
+  const progress = cue.sectionProgress;
+  if (progress === null || lights <= 0) return;
+
+  const strength = Math.sin(Math.PI * progress) ** 2 * lights;
+  const y = h * (0.075 + progress * 0.275);
+  const spread = Math.min(24, w * 0.024);
+  const depth = h * 0.049;
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+
+  for (const [index, anchor] of STAGE_TRIM_X.entries()) {
+    const x = w * anchor;
+    const tint = index === 0 ? cue.primary : cue.secondary;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, depth / spread);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, spread);
+    glow.addColorStop(0, hexA(tint, strength * 0.46));
+    glow.addColorStop(0.36, hexA(tint, strength * 0.19));
+    glow.addColorStop(1, hexA(tint, 0));
+    ctx.fillStyle = glow;
+    ctx.fillRect(-spread, -spread, spread * 2, spread * 2);
+    ctx.restore();
+
+    const trim = ctx.createLinearGradient(x, y - depth, x, y + depth * 0.7);
+    trim.addColorStop(0, hexA(tint, 0));
+    trim.addColorStop(0.62, hexA(tint, strength * 0.85));
+    trim.addColorStop(1, hexA(tint, 0));
+    ctx.fillStyle = trim;
+    ctx.fillRect(x - 1.5, y - depth, 3, depth * 1.7);
+  }
+  ctx.restore();
 }
 
 const OVERDRIVE_WINGS = [
@@ -310,12 +354,13 @@ export function paintVenueScenery(
   }
   ctx.restore();
 
-  for (const side of [-1, 1]) {
-    const x = w * (side < 0 ? 0.178 : 0.822);
+  for (const [index, anchor] of STAGE_TRIM_X.entries()) {
+    const x = w * anchor;
     const strip = ctx.createLinearGradient(0, top, 0, bottom);
-    strip.addColorStop(0, hexA(side < 0 ? primary : accent, 0));
-    strip.addColorStop(0.45, hexA(side < 0 ? primary : accent, (0.28 + energy * 0.22) * lights));
-    strip.addColorStop(1, hexA(side < 0 ? primary : accent, 0));
+    const tint = index === 0 ? primary : accent;
+    strip.addColorStop(0, hexA(tint, 0));
+    strip.addColorStop(0.45, hexA(tint, (0.28 + energy * 0.22) * lights));
+    strip.addColorStop(1, hexA(tint, 0));
     ctx.fillStyle = strip;
     ctx.fillRect(x - 1, top, 2, bottom - top);
   }

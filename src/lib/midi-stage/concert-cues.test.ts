@@ -28,6 +28,29 @@ it("fades section colors continuously and settles after two beats", () => {
   assert.equal(concertCue(song, 2.2, false).primary, "#8aa4c4");
   assert.notEqual(concertCue(song, 1.7, false).primary, before.primary);
 });
+
+it("sweeps the stage trim only after an authored transition", () => {
+  for (const time of [0.2, 1.199, 1.2, 2.2, 20]) {
+    assert.equal(concertCue(song, time, false).sectionProgress, null);
+  }
+  assert.ok(Math.abs(concertCue(song, 1.7, false).sectionProgress! - 0.5) < 1e-10);
+  assert.equal(concertCue(song, 1.7, true).sectionProgress, null);
+  assert.equal(concertCue({ ...song, sections: [] }, 1.7, false).sectionProgress, null);
+});
+
+it("keeps a transition window fixed across tempo changes and separate from the next section", () => {
+  const variable = {
+    ...song,
+    beats: [0.2, 0.7, 1.2, 1.7, 2.7].map((time) => ({ time, bar: false })),
+  };
+  assert.ok(Math.abs(concertCue(variable, 2, false).sectionProgress! - 0.8) < 1e-10);
+  assert.equal(concertCue(variable, 2.25, false).sectionProgress, null);
+  const crowded = { ...song, sections: [...song.sections, { time: 1.5, name: "Break" }] };
+  assert.equal(concertCue(crowded, 1.35, false).sectionProgress, null);
+  assert.equal(concertCue(crowded, 1.5, false).sectionProgress, null);
+  assert.ok(concertCue(crowded, 1.7, false).sectionProgress! > 0);
+});
+
 it("quiet mode ignores music, section transitions and elapsed time", () => {
   assert.deepEqual(concertCue(song, 0.2, true), concertCue(song, 90, true, { level: 1, bass: 1 }));
   assert.equal(concertCue(song, -1, false, { level: 1, bass: 1 }).drive, 0);

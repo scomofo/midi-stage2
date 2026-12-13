@@ -8,6 +8,7 @@ export type ConcertCue = {
   drive: number;
   primary: string;
   secondary: string;
+  sectionProgress: number | null;
 };
 
 export type OverdriveCue = { level: number; phase: number | null };
@@ -36,12 +37,30 @@ function blend(from: string, to: string, amount: number) {
   return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
 }
 
+function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections">, section: number, time: number) {
+  const marker = song.sections[section];
+  if (section === 0 || !marker) return null;
+  const elapsed = time - marker.time;
+  if (elapsed <= 0 || elapsed >= 1.6) return null;
+
+  // Lock the duration to the tempo at the marker so a later tempo change
+  // cannot move the light backwards or restart a finished sweep.
+  const index = preceding(song.beats, marker.time);
+  const beat = song.beats[index];
+  const nextBeat = song.beats[index + 1];
+  const beatLength = beat && nextBeat && nextBeat.time > beat.time ? nextBeat.time - beat.time : 60 / song.bpm;
+  const nextSection = song.sections[section + 1];
+  const available = nextSection ? nextSection.time - marker.time : Infinity;
+  const duration = Math.min(1.6, Math.max(0.7, beatLength * 2), available);
+  return duration >= 0.45 && elapsed < duration ? elapsed / duration : null;
+}
+
 /** Pure song-time choreography: seeking/resuming reproduces the same light cue.
  * Quiet modes have no beat, section or audio animation. Section looks follow
  * existing chart markers; this does not infer a chorus from an audio recording.
  */
 export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time: number, quiet: boolean, music?: MusicEnergy): ConcertCue {
-  const rest: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: LOOKS[0][0], secondary: LOOKS[0][1] };
+  const rest: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: LOOKS[0][0], secondary: LOOKS[0][1], sectionProgress: null };
   if (quiet || time < 0) return rest;
   const index = preceding(song.beats, time);
   const beat = song.beats[index];
@@ -62,6 +81,7 @@ export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time:
     drive: Math.min(1, pulse * 0.25 + safe(music?.bass ?? 0) * 0.45 + safe(music?.level ?? 0) * 0.3),
     primary: blend(previous[0], look[0], fade),
     secondary: blend(previous[1], look[1], fade),
+    sectionProgress: sectionTransitionProgress(song, section, time),
   };
 }
 

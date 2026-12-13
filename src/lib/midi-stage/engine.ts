@@ -275,6 +275,7 @@ export class Judge {
   cursor = 0;
   held = new Map<string, Set<ChartNote>>();
   activeHolds = new Set<ChartNote>();
+  readonly holdOutcomes = new Map<number, { time: number; completed: boolean }>();
   overdriveMeter = 0;
   overdriveActive = false;
   private voicingInputs = new Map<ChartNote, Set<number>>();
@@ -341,7 +342,7 @@ export class Judge {
       }
     }
     for (const n of [...this.activeHolds]) {
-      if (t >= n.time + n.duration - 0.065 * this.speed) this.finishHold(n, true);
+      if (t >= n.time + n.duration - 0.065 * this.speed) this.finishHold(n, true, t);
     }
   }
 
@@ -397,6 +398,7 @@ export class Judge {
     closest.state = 1;
     closest.hitAt = t;
     closest.grade = grade;
+    this.holdOutcomes.delete(lane);
     this.voicingInputs.set(closest, new Set([inputPitch ?? closest.pitch]));
     this.stats[grade]++;
     this.stats.weight += weight;
@@ -487,10 +489,12 @@ export class Judge {
     return group.map((note) => this.hit(t, note.lane, tokenForLane(note.lane))!);
   }
 
-  finishHold(n: ChartNote, success: boolean) {
+  private finishHold(n: ChartNote, success: boolean, time: number) {
     if (n.hold !== "held") return;
     n.hold = success ? "complete" : "broken";
     this.activeHolds.delete(n);
+    // Keep just the latest visual outcome per lane, in song time.
+    this.holdOutcomes.set(n.lane, { time, completed: success });
     const set = this.held.get(n.token || "");
     if (set) {
       set.delete(n);
@@ -508,7 +512,7 @@ export class Judge {
 
   release(token: string, t: number) {
     for (const n of [...(this.held.get(token) || [])]) {
-      this.finishHold(n, t >= n.time + n.duration - 0.09 * this.speed);
+      this.finishHold(n, t >= n.time + n.duration - 0.09 * this.speed, t);
     }
   }
 

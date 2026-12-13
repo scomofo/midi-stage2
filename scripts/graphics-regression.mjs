@@ -158,7 +158,7 @@ try {
       renderer.resize();
       const song = makeOpenStage('expert');
       if (mode === 'rhythm' || mode === 'strum-rhythm') song.matching = 'rhythm';
-      const fullBand = ['band', 'miss-band', 'hit-band', 'overdrive', 'strum-band'].includes(mode);
+      const fullBand = ['band', 'miss-band', 'hit-band', 'sustain-band', 'overdrive', 'section', 'strum-band'].includes(mode);
       const players = defaultPlayers().map((p) => ({ ...p, enabled: fullBand || p.id === (mode === 'strum-guitar' ? 'guitar' : 'keys') }));
       const judges = new Map(players.filter((p) => p.enabled).map((p) => [p.id,
         new Judge(makeChart(song, p), { speed: 1, difficulty: 'standard', drums: p.type === 'drums', onJudge() {} })]));
@@ -166,6 +166,7 @@ try {
         speed: 1, t: 21.8, now: 10, energy: 0.72, trauma: 0, bloom: 0, combo: 12,
         particles: [], flashes: [], callouts: [], pressed: new Map(), reduced,
         feel: withPreset(mode === 'calm' ? 'calm' : 'house'), strumGuide: mode.startsWith('strum-') };
+      if (mode === 'section') state.t = song.sections[1].time + 0.36;
       if (mode === 'band') {
         const bank = { image: null, ready: Promise.resolve() };
         const delayed = new StageRenderer(canvas, bank);
@@ -297,6 +298,89 @@ try {
       }
       // Hit feedback uses the real spawn path and stays anchored after resize.
       const g = renderer.geom.get(mode === 'strum-guitar' ? 'guitar' : 'keys');
+      if (mode === 'sustain-band') {
+        const player = players.find((entry) => entry.id === 'keys');
+        const makeSustainJudge = () => new Judge(makeChart(song, player), {
+          speed: 1, difficulty: 'standard', drums: false, onJudge() {},
+        });
+        const judge = state.judges.get('keys');
+        const note = judge.notes.filter((entry) => entry.duration >= 1.8).at(-1);
+        if (!note) throw Error('Band fixture needs a long sustain');
+        judge.hit(note.time, note.lane, 'band-sustain');
+        state.t = note.time + 0.65;
+        const ctx = renderer.ctx;
+        const originals = Object.fromEntries(['beginPath', 'moveTo', 'lineTo', 'stroke', 'drawImage']
+          .map((name) => [name, ctx[name]]));
+        const outcome = renderer.paintHoldOutcome;
+        const melodicArt = new Set([...renderer.noteArt].filter(([key]) => key.includes(':false:')).map(([, art]) => art));
+        let path, markers, events, outcomes;
+        ctx.beginPath = function () { path = []; return originals.beginPath.call(this); };
+        for (const name of ['moveTo', 'lineTo']) ctx[name] = function (x, y) {
+          path.push([x, y]);
+          return originals[name].call(this, x, y);
+        };
+        ctx.stroke = function (...args) {
+          if (path.length === 3 && this.lineJoin === 'round' && String(this.strokeStyle).startsWith('rgba(232, 255, 244,')) {
+            markers.push(path);
+            events.push('sustain');
+          }
+          return originals.stroke.apply(this, args);
+        };
+        ctx.drawImage = function (art, ...args) {
+          if (melodicArt.has(art)) events.push('note');
+          return originals.drawImage.call(this, art, ...args);
+        };
+        renderer.paintHoldOutcome = function (...args) {
+          outcomes.push({ x: args[0], y: args[1], complete: args[3], animated: args[5] });
+          return outcome.apply(this, args);
+        };
+        const capture = (scene) => {
+          path = []; markers = []; events = []; outcomes = [];
+          renderer.draw(scene);
+          return { markers, events, outcomes };
+        };
+        try {
+          const held = capture(state);
+          if (reduced ? held.markers.length !== 0 : held.markers.length === 0) throw Error('Sustain movement did not respect reduced motion');
+          if (!reduced) {
+            if (new Set(held.markers.map((marker) => JSON.stringify(marker))).size !== held.markers.length) {
+              throw Error('The same held note drew duplicate sustain markers');
+            }
+            if (!held.events.includes('note') || held.events.lastIndexOf('sustain') > held.events.indexOf('note')) {
+              throw Error('Sustain markers must draw behind incoming melodic note faces');
+            }
+            const edge = [0, 1].flatMap((depth) => [g.point(note.lane, depth).x, g.point(note.lane + 1, depth).x]);
+            if (held.markers.flat().some(([x, y]) => x < Math.min(...edge) || x > Math.max(...edge) || y >= g.hit)) {
+              throw Error('Sustain markers escaped the held lane');
+            }
+            const frozen = capture({ ...state, status: 'paused', now: 89 });
+            if (JSON.stringify(frozen.markers) !== JSON.stringify(held.markers)) throw Error('Sustain markers moved while paused');
+            const advanced = capture({ ...state, t: state.t + 0.11 });
+            if (JSON.stringify(advanced.markers) === JSON.stringify(held.markers)) throw Error('Sustain markers did not follow the song clock');
+            if (capture({ ...state, feel: withPreset('calm') }).markers.length ||
+              capture({ ...state, feel: { ...state.feel, trails: 0 } }).markers.length) {
+              throw Error('Calm or Trails Off still added sustain motion');
+            }
+          }
+          for (const complete of [true, false]) {
+            const testJudge = makeSustainJudge();
+            testJudge.hit(note.time, note.lane, 'outcome');
+            const at = complete ? note.time + note.duration - 0.06 : note.time + 0.42;
+            if (complete) testJudge.tick(at);
+            else testJudge.release('outcome', at);
+            const scene = { ...state, t: at + 0.05, judges: new Map(state.judges).set('keys', testJudge) };
+            const strike = g.point(note.lane + 0.5, 1);
+            const { outcomes: result } = capture(scene);
+            if (result.length !== 1 || result[0].complete !== complete || result[0].animated === reduced ||
+              result[0].x !== strike.x || result[0].y !== strike.y) throw Error('Sustain outcome did not match the Judge or strike lane');
+            if (capture({ ...scene, t: at + 0.5 }).outcomes.length) throw Error('Sustain outcome did not expire');
+          }
+        } finally {
+          renderer.paintHoldOutcome = outcome;
+          for (const [name, fn] of Object.entries(originals)) ctx[name] = fn;
+        }
+        renderer.draw(state);
+      }
       if (mode === 'hit') {
         spawnHitJuice(state.particles, 'perfect', 'keys', 0, '#8fd4c4', reduced, state.feel.juice, 100);
         state.particles.forEach((p) => { p.life = p.max * 0.18; });
@@ -420,7 +504,7 @@ try {
   for (const [width, height] of sizes) {
     await page.setViewportSize({ width: Math.max(390, width), height: Math.max(844, height) });
     const modes = ['chords', 'rhythm', 'band', 'miss-band', 'hit', 'sustain', 'calm', 'strum-guitar', 'strum-rhythm', 'strum-band'];
-    if (width === 1100) modes.push('hit-band', 'overdrive');
+    if (width === 1100) modes.push('hit-band', 'overdrive', 'sustain-band', 'section');
     for (const mode of modes) {
       results.push(await page.evaluate(([w, h, m]) => window.renderGraphics(w, h, m), [width, height, mode]));
       if (output) {
@@ -436,6 +520,7 @@ try {
     if (width === 1100) {
       results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'hit-band', true), [width, height]));
       results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'overdrive', true), [width, height]));
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'sustain-band', true), [width, height]));
     }
   }
   assert.deepEqual(errors, []);

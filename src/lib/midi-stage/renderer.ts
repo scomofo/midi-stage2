@@ -8,7 +8,7 @@ import { suggestedStrum } from "./strum-guide";
 import { concertCue, overdriveCue, performerPose, type ConcertCue, type MusicEnergy } from "./concert-cues";
 import { nextVisibleLaneTimes, rendererBeatStart, rendererNoteWindow } from "./renderer-window";
 import type { Venue } from "./career";
-import { paintBackline, paintOverdriveLighting, paintVenueScenery } from "./stage-scenery";
+import { paintBackline, paintOverdriveLighting, paintSectionTransition, paintVenueScenery } from "./stage-scenery";
 
 const GRADE_COLOR: Record<Grade, string> = {
   perfect: "#8fd4c4",
@@ -152,7 +152,7 @@ export class StageRenderer {
   crowd: { x: number; y: number; s: number; phase: number }[] = [];
   geom = new Map<Instrument, Geom>();
   active: Player[] = [];
-  private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: "#8fd4c4", secondary: "#c4a882" };
+  private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: "#8fd4c4", secondary: "#c4a882", sectionProgress: null };
   private clubArt: HTMLCanvasElement | null = null;
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
@@ -241,6 +241,7 @@ export class StageRenderer {
     this.paintSpots(state);
     this.paintCrowd(state);
     this.paintTruss(state);
+    paintSectionTransition(ctx, w, h, this.cue, state.feel.lights * (state.overdriveActive ? 0.32 : 1));
     if (state.overdriveActive && state.feel.lights > 0) {
       const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
       const boost = overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights);
@@ -994,6 +995,8 @@ export class StageRenderer {
     const look = 2.7 * state.speed;
     const geom = new Map<Instrument, Geom>();
     const t = state.t;
+    const animateSustains = !state.reduced && state.feel.preset !== "calm" && state.feel.trails > 0;
+    const sustainBeat = state.song.beats.length ? this.cue.beatPosition : t * state.song.bpm / 60;
     this.active = active;
 
     active.forEach((p, pi) => {
@@ -1315,6 +1318,13 @@ export class StageRenderer {
           ctx.fill();
           ctx.restore();
         }
+        const outcome = !heldLanes.has(lane) && !missed && judge.holdOutcomes.get(lane);
+        if (outcome && (state.status === "playing" || state.status === "paused")) {
+          const age = (t - outcome.time) / state.speed;
+          if (age >= 0 && age < 0.45) {
+            this.paintHoldOutcome(mid.x, hit, receptorW, outcome.completed, age, animateSustains);
+          }
+        }
         const code = !strings && active.length < 3 ? KEYS[p.id][lane] : undefined;
         const hintSize = active.length > 2 ? 8 : 10;
         let hint = strings ? compactHints ? lanes[lane]!.short : `S${lanes[lane]!.guitarString}`
@@ -1389,6 +1399,75 @@ export class StageRenderer {
         ctx.lineWidth = Math.max(2, first.scale * 3);
         ctx.stroke();
       };
+      const drawSustain = (n: ChartNote) => {
+        if (p.type === "drums" || n.duration / state.speed < 0.35 || n.time + n.duration <= t) return;
+        const pr = visibleNoteProgress(n);
+        if (pr == null) return;
+        const isHeld = n.hold === "held";
+        const color = lanes[n.lane]!.color;
+        const tailProgress = progress(n.time + n.duration);
+        const tailPr = clamp(tailProgress, 0, 1);
+        const tail = point(n.lane + 0.5, tailPr);
+        // Project both edges so even the brightest active trail stays in its lane.
+        const ribbon = (halfLane: number, fill: string) => {
+          const tl = point(n.lane + 0.5 - halfLane, tailPr);
+          const tr = point(n.lane + 0.5 + halfLane, tailPr);
+          const bl = point(n.lane + 0.5 - halfLane, pr);
+          const br = point(n.lane + 0.5 + halfLane, pr);
+          this.poly([[tl.x, tl.y], [tr.x, tr.y], [br.x, br.y], [bl.x, bl.y]], fill);
+        };
+        ctx.save();
+        if (isHeld && animateSustains) {
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 8 * state.feel.trails;
+        }
+        ribbon(0.1 * readability.sustainScale, hexA(color, n.state === 2 ? 0.14 : isHeld ? 0.8 : 0.42));
+        ctx.shadowBlur = 0;
+        ribbon(0.022, hexA("#e8fff4", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
+        if (isHeld && animateSustains) {
+          // The beat moves the chevrons from the strike plate toward the tail.
+          // Clip each one to the visible sustain, including clipped passages.
+          const spacing = 0.19;
+          const phase = (Math.max(0, sustainBeat) % 1) * spacing;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          for (let at = 0.93 - phase; at > tailPr + 0.03; at -= spacing) {
+            const left = point(n.lane + 0.33, at + 0.035);
+            const tip = point(n.lane + 0.5, at);
+            const right = point(n.lane + 0.67, at + 0.035);
+            const fade = Math.min(1, (at - tailPr) * 10, (1 - at) * 8);
+            ctx.strokeStyle = hexA("#e8fff4", 0.78 * fade * state.feel.trails);
+            ctx.lineWidth = 0.65 + tip.scale * 0.95;
+            ctx.beginPath();
+            ctx.moveTo(left.x, left.y);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.lineTo(right.x, right.y);
+            ctx.stroke();
+          }
+        }
+        // An offscreen end stays open. A visible held end uses a distinct cap.
+        if (tailProgress >= 0) {
+          const capLeft = point(n.lane + 0.36, tailPr);
+          const capRight = point(n.lane + 0.64, tailPr);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(capLeft.x, tail.y);
+          ctx.lineTo(capRight.x, tail.y);
+          ctx.strokeStyle = hexA(color, n.state === 2 ? 0.2 : 0.9);
+          ctx.lineWidth = Math.max(2, tail.scale * 5);
+          ctx.stroke();
+          ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.1 : isHeld ? 0.95 : 0.72);
+          ctx.lineWidth = Math.max(0.8, tail.scale * 1.5);
+          ctx.stroke();
+          if (isHeld) {
+            const half = Math.min((capRight.x - capLeft.x) * 0.35, 4);
+            const height = 1.3 + 2 * tail.scale;
+            this.poly([[tail.x, tail.y - height], [tail.x + half, tail.y],
+              [tail.x, tail.y + height], [tail.x - half, tail.y]], "#efe8dc");
+          }
+        }
+        ctx.restore();
+      };
       const drawNote = (n: ChartNote) => {
         const pr = visibleNoteProgress(n);
         if (pr == null) return;
@@ -1398,45 +1477,6 @@ export class StageRenderer {
         const color = lanes[n.lane]!.color;
         const pos = point(n.lane + 0.5, pr);
         const lw = pos.width / laneCount;
-        if (p.type !== "drums" && n.duration / state.speed >= 0.35 && n.time + n.duration > t) {
-          const tailProgress = progress(n.time + n.duration);
-          const tailPr = clamp(tailProgress, 0, 1);
-          const tail = point(n.lane + 0.5, tailPr);
-          // Project both edges: distant sustain tails narrow with the highway
-          // instead of using the near note's stroke width all the way back.
-          const ribbon = (halfLane: number, fill: string) => {
-            const tl = point(n.lane + 0.5 - halfLane, tailPr);
-            const tr = point(n.lane + 0.5 + halfLane, tailPr);
-            const bl = point(n.lane + 0.5 - halfLane, pr);
-            const br = point(n.lane + 0.5 + halfLane, pr);
-            this.poly([[tl.x, tl.y], [tr.x, tr.y], [br.x, br.y], [bl.x, bl.y]], fill);
-          };
-          ctx.save();
-          if (isHeld) {
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 10 * state.feel.trails;
-          }
-          ribbon(0.1 * readability.sustainScale, hexA(color, n.state === 2 ? 0.14 : isHeld ? 0.8 : 0.42));
-          ctx.shadowBlur = 0;
-          ribbon(0.022, hexA("#e8fff4", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
-          // Only show an end cap when the actual release point is in view;
-          // a sustain continuing beyond the horizon must remain open-ended.
-          if (tailProgress >= 0) {
-            const capLeft = point(n.lane + 0.36, tailPr);
-            const capRight = point(n.lane + 0.64, tailPr);
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(capLeft.x, tail.y);
-            ctx.lineTo(capRight.x, tail.y);
-            ctx.strokeStyle = hexA(color, n.state === 2 ? 0.2 : 0.9);
-            ctx.lineWidth = Math.max(2, tail.scale * 5);
-            ctx.stroke();
-            ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.1 : isHeld ? 0.95 : 0.72);
-            ctx.lineWidth = Math.max(0.8, tail.scale * 1.5);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
 
         if (n.chord && n.lanes && n.lanes[0] === n.lane) {
           const mates = n.lanes.map((l) => point(l + 0.5, pr));
@@ -1529,16 +1569,25 @@ export class StageRenderer {
       ctx.lineTo(bl.x, bl.y);
       ctx.closePath();
       ctx.clip();
-      // Chord links belong behind every attack face. Use the same bounded
-      // candidates and old holds as the head pass, without redrawing any art.
+      // Tails and chord links belong behind every attack. An old held note can
+      // still be in the bounded look-behind, so draw it only once.
+      const offscreenStarts = judge.activeHolds.size ? new Set(judge.activeHolds) : null;
       for (let i = candidates.end - 1; i >= candidates.start; i--) {
-        drawChordBridge(notes[i]!);
+        const note = notes[i]!;
+        offscreenStarts?.delete(note);
+        drawSustain(note);
+        drawChordBridge(note);
       }
-      for (const n of judge.activeHolds) if (n.time < t - 0.5 * state.speed) drawChordBridge(n);
+      if (offscreenStarts) {
+        for (const note of offscreenStarts) {
+          drawSustain(note);
+          drawChordBridge(note);
+        }
+      }
       for (let i = candidates.end - 1; i >= candidates.start; i--) {
         drawNote(notes[i]!);
       }
-      for (const n of judge.activeHolds) if (n.time < t - 0.5 * state.speed) drawNote(n);
+      if (offscreenStarts) for (const note of offscreenStarts) drawNote(note);
       ctx.restore();
 
       let judgment: Callout | undefined;
@@ -1592,6 +1641,34 @@ export class StageRenderer {
     }
 
     return geom;
+  }
+
+  private paintHoldOutcome(x: number, y: number, radius: number, completed: boolean, age: number, animated: boolean) {
+    const { ctx } = this;
+    const span = Math.max(2, Math.min(11, radius * 0.78));
+    const height = Math.max(2, Math.min(5, span * 0.52));
+    const fade = 1 - age / 0.45;
+    ctx.save();
+    ctx.globalAlpha = animated ? Math.sqrt(fade) : 1;
+    ctx.strokeStyle = completed ? "#e8fff4" : "#ffd2a3";
+    ctx.lineWidth = Math.max(1, Math.min(1.8, span * 0.26));
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (completed) {
+      ctx.moveTo(x - span * 0.65, y);
+      ctx.lineTo(x - span * 0.15, y + height * 0.65);
+      ctx.lineTo(x + span * 0.7, y - height);
+    } else {
+      ctx.moveTo(x - span, y);
+      ctx.lineTo(x - span * 0.4, y);
+      ctx.lineTo(x - span * 0.2, y - height);
+      ctx.moveTo(x + span * 0.2, y + height);
+      ctx.lineTo(x + span * 0.4, y);
+      ctx.lineTo(x + span, y);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   private paintHitEffects(state: DrawState, player: Instrument, geom: Geom) {
