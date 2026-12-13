@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { AudioEngine } from "./audio.ts";
+
+function parameter() {
+  const targets: number[] = [];
+  return {
+    value: 0, targets,
+    setValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    cancelScheduledValues() {},
+    setTargetAtTime(value: number) { targets.push(value); },
+  };
+}
+
+class TestNode {
+  destinations: TestNode[] = [];
+  connect(destination: TestNode) { this.destinations.push(destination); }
+  disconnect() { this.destinations.length = 0; }
+}
+
+class TestGain extends TestNode {
+  gain = parameter();
+}
+
+class TestSource extends TestNode {
+  playbackRate = parameter();
+  onended: ((event: Event) => void) | null = null;
+  stops: number[] = [];
+  start() {}
+  stop(time: number) { this.stops.push(time); }
+}
+
+function fixture() {
+  const crowd = new TestGain();
+  const backing = new TestGain();
+  const master = new TestGain();
+  const sources: TestSource[] = [];
+  const gains: TestGain[] = [];
+  const context = {
+    state: "running",
+    currentTime: 10,
+    createBufferSource() {
+      const node = new TestSource();
+      sources.push(node);
+      return node;
+    },
+    createBiquadFilter() {
+      return Object.assign(new TestNode(), { frequency: parameter(), Q: parameter() });
+    },
+    createGain() {
+      const node = new TestGain();
+      gains.push(node);
+      return node;
+    },
+  };
+  const engine = new AudioEngine();
+  engine.ctx = context as unknown as AudioContext;
+  engine.master = master as unknown as GainNode;
+  engine.buses.crowd = crowd as unknown as GainNode;
+  engine.buses.backing = backing as unknown as GainNode;
+  engine.noise = {} as AudioBuffer;
+  return { engine, context, crowd, master, sources, gains };
+}
+
+describe("crowd audio", () => {
+  it("honors the independent crowd level and master mute", () => {
+    const { engine, crowd, master, sources, gains } = fixture();
+    engine.crowdCheer(1, 0.5);
+    assert.equal(sources.length, 0);
+    engine.setCrowdLevel(0.7);
+    engine.setVolume(0);
+    engine.crowdCheer(1, 0.5);
+    assert.equal(sources.length, 0);
+    engine.setVolume(0.5);
+    engine.crowdCheer(1, 0.5);
+    assert.equal(sources.length, 1);
+    assert.deepEqual(gains[0]!.destinations, [crowd], "cheer stays off the backing and monitor buses");
+    engine.setCrowdLevel(0);
+    assert.deepEqual(crowd.gain.targets, [0.7, 0]);
+    assert.deepEqual(master.gain.targets, [0, 0.25]);
+  });
+
+  it("lets a stronger cue replace a shared-band cheer and cancels the voice on stop", () => {
+    const { engine, context, sources, gains } = fixture();
+    engine.setCrowdLevel(1);
+    engine.crowdCheer(0.75, 0.32);
+    engine.crowdCheer(0.75, 0.32);
+    assert.equal(sources.length, 1);
+    engine.crowdCheer(1.5, 0.78);
+    assert.equal(sources.length, 2);
+    assert.equal(sources[0]!.stops.at(-1), context.currentTime + 0.05);
+    sources[0]!.onended?.(new Event("ended"));
+    engine.crowdCheer(1.15, 0.54);
+    assert.equal(sources.length, 2, "older voice cleanup must not release the current cue");
+    engine.stop();
+    assert.equal(sources[1]!.stops.at(-1), context.currentTime + 0.05);
+    assert.equal(gains[1]!.gain.targets.at(-1), 0.0001);
+    sources[1]!.onended?.(new Event("ended"));
+    assert.equal(engine.nodes.size, 0);
+    engine.crowdCheer(1, 0.32);
+    assert.equal(sources.length, 3);
+  });
+});

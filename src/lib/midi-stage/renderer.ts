@@ -5,7 +5,7 @@ import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
 import { getPerformerAtlas, PERFORMER_CELLS, type PerformerAtlas } from "./performer-assets";
 import { suggestedStrum } from "./strum-guide";
-import { concertCue, overdriveCue, performerPose, type ConcertCue, type MusicEnergy } from "./concert-cues";
+import { concertCue, crowdWave, overdriveCue, performerPose, type ConcertCue, type CrowdReaction, type MusicEnergy } from "./concert-cues";
 import { nextVisibleLaneTimes, rendererBeatStart, rendererNoteWindow } from "./renderer-window";
 import type { Venue } from "./career";
 import { paintBackline, paintOverdriveLighting, paintSectionTransition, paintVenueScenery } from "./stage-scenery";
@@ -60,6 +60,7 @@ export type DrawState = {
   trauma: number;
   bloom: number;
   combo: number;
+  crowdReaction?: CrowdReaction | null;
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
@@ -757,26 +758,31 @@ export class StageRenderer {
     const e = Math.min(1, state.energy * 0.8 + this.cue.drive * 0.4);
     const pulse = 0.7 + this.cue.pulse * 0.3;
     const lift = 1 + state.bloom * 0.65;
-    const geometricBloom = state.reduced ? 0 : state.bloom;
-    const highCombo = state.combo >= 25 || Boolean(state.overdriveActive);
+    const quiet = state.reduced || state.feel.preset === "calm";
+    const geometricBloom = quiet ? 0 : state.bloom;
+    const reaction = !quiet && !state.demo && (state.status === "playing" || state.status === "paused")
+      ? state.crowdReaction : null;
+    const elapsed = reaction ? (state.t - reaction.time) / state.speed : -1;
 
     for (const c of this.crowd) {
       const gallery = c.y < 0.55;
+      const inSideRows = !gallery && (c.x < 0.19 || c.x > 0.81);
+      const s = c.s * Math.min(1, w / 600);
+      const response = inSideRows && reaction && elapsed > 0 && elapsed < 2.35
+        ? crowd * crowdWave(reaction, elapsed, (c.y - 0.69) * 1.5 + c.phase * 0.016 + (c.x > 0.81 ? 0.08 : 0))
+        : 0;
+      const rise = response * s * 4.5;
       const twinkle = state.reduced
         ? 0.7
         : 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(this.cue.clock * (gallery ? 1.7 : 2.4) + c.phase));
       // Foreground silhouettes stay in the wings, behind the opaque highway.
-      if (!gallery && (c.x < 0.19 || c.x > 0.81)) {
-        const sway =
-          state.reduced || state.feel.preset === "calm"
-            ? 0
-            : Math.sin(this.cue.clock * 1.4 + c.phase) * 2;
+      if (inSideRows) {
+        const sway = quiet ? 0 : Math.sin(this.cue.clock * 1.4 + c.phase) * 2;
         const x = c.x * w + sway;
-        const y = c.y * h;
-        const s = c.s * Math.min(1, w / 600);
+        const y = c.y * h - rise;
         ctx.globalAlpha = crowd * 0.94;
         ctx.fillStyle = "#080d14";
-        ctx.strokeStyle = hexA(c.phase > 3 ? "#c4a882" : "#8fd4c4", 0.28 + e * 0.26);
+        ctx.strokeStyle = hexA(c.phase > 3 ? "#c4a882" : "#8fd4c4", 0.28 + e * 0.26 + response * 0.22);
         ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.arc(x, y - s * 14, s * 3.8, 0, Math.PI * 2);
@@ -790,27 +796,32 @@ export class StageRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // A few phones catch the stage wash above the silhouettes. Their
-        // positions are seeded and their brightness follows the song clock.
-        if (c.phase > 4.65) {
+        // The same few raised phones catch more light during the wave.
+        if (c.phase > 4.65 || (c.phase > 3.95 && response > 0.025)) {
           const phoneX = x + (c.phase > 5.45 ? 1 : -1) * s * 8;
-          const phoneY = y - s * 24;
-          ctx.globalAlpha = crowd * (0.3 + twinkle * 0.55);
+          const phoneY = y - s * (24 + response * 8);
+          const idlePhone = c.phase > 4.65 ? 0.3 + twinkle * 0.55 : 0;
+          ctx.globalAlpha = crowd * Math.min(1, idlePhone + response * 0.8);
           ctx.fillStyle = c.phase > 5.45 ? "#efe8dc" : state.activeVenue?.accentColor || "#c4a882";
-          ctx.fillRect(phoneX - s * 0.8, phoneY - s * 1.6, s * 1.6, s * 3.2);
+          const width = s * (1.6 + response * 0.7);
+          ctx.fillRect(phoneX - width / 2, phoneY - s * 1.6, width, s * 3.2);
           ctx.globalAlpha = crowd * 0.94;
         }
 
-        // High combo waving arms animation
-        if (highCombo && !state.reduced) {
-          const armWave = Math.sin(this.cue.clock * 7 + c.phase) * s * 6;
-          ctx.strokeStyle = hexA(state.activeVenue?.primaryColor || "#8fd4c4", 0.55);
-          ctx.lineWidth = s * 1.4;
+        if (response > 0.025) {
+          // Draw the audience wave in the wings, underneath the instrument
+          // layer. Each row lifts and settles from the same song-clock cue.
+          const reach = s * (11 + response * 18);
+          const drift = Math.sin(this.cue.clock * 5 + c.phase) * s * response * 3;
+          ctx.strokeStyle = hexA(state.activeVenue?.accentColor || "#c4a882", response * 0.94);
+          ctx.lineWidth = 1 + s * 0.7;
           ctx.beginPath();
           ctx.moveTo(x - s * 6, y - s * 4);
-          ctx.lineTo(x - s * 10, y - s * 18 + armWave);
+          ctx.lineTo(x - s * 10, y - reach * 0.55);
+          ctx.lineTo(x - s * 8 + drift, y - reach);
           ctx.moveTo(x + s * 6, y - s * 4);
-          ctx.lineTo(x + s * 10, y - s * 18 - armWave);
+          ctx.lineTo(x + s * 10, y - reach * 0.55);
+          ctx.lineTo(x + s * 8 + drift, y - reach);
           ctx.stroke();
         }
       }
@@ -819,7 +830,7 @@ export class StageRenderer {
       ctx.beginPath();
       ctx.arc(
         c.x * w,
-        c.y * h - geometricBloom * (gallery ? 2 : 4),
+        c.y * h - geometricBloom * (gallery ? 2 : 4) - rise,
         c.s * (1 + geometricBloom * 0.24),
         0,
         Math.PI * 2,

@@ -12,6 +12,11 @@ export type ConcertCue = {
 };
 
 export type OverdriveCue = { level: number; phase: number | null };
+export type CrowdReaction = { kind: "streak" | "overdrive"; time: number; strength: number };
+
+const CROWD_STREAKS = new Map([
+  [10, 0.4], [25, 0.62], [50, 0.78], [100, 0.9], [200, 1],
+]);
 
 const LOOKS = [
   ["#8fd4c4", "#c4a882"],
@@ -91,6 +96,28 @@ export function overdriveCue(beatPosition: number, charge: number, quiet: boolea
   const level = lights * (quiet ? 0.36 : 0.48 + 0.52 * remaining);
   const beat = Number.isFinite(beatPosition) ? Math.max(0, beatPosition) : 0;
   return { level, phase: quiet ? null : (beat % 2) / 2 };
+}
+
+export function nextCrowdReaction(
+  current: CrowdReaction | null, kind: CrowdReaction["kind"], time: number, speed: number, combo = 0,
+): CrowdReaction | null {
+  const strength = kind === "overdrive" ? 1 : CROWD_STREAKS.get(combo) ?? 0;
+  if (!strength || !Number.isFinite(time) || time < 0) return current;
+  const since = current ? (time - current.time) / speed : Infinity;
+  // A cluster of multi-player milestones plays as one wave. Let a stronger
+  // streak or Overdrive take over and give an Overdrive wave room to peak.
+  const interval = current?.kind === "overdrive" ? 1.2 : 0.6;
+  if (kind === "streak" && current && current.strength >= strength && since >= 0 && since < interval) return current;
+  return { kind, time, strength };
+}
+
+export function crowdWave(reaction: CrowdReaction, elapsed: number, delay: number): number {
+  const length = reaction.kind === "overdrive" ? 1.7 : 1.25;
+  const progress = (elapsed - delay) / length;
+  if (!(progress > 0 && progress < 1)) return 0;
+  // A quick lift, then a longer settle into the room's normal motion.
+  const phase = progress < 0.25 ? progress * 2 : 0.5 + (progress - 0.25) / 1.5;
+  return reaction.strength * Math.sin(Math.PI * phase) ** 2;
 }
 
 /** Small poses rotate and compress around the feet while following the beat grid. */

@@ -1,12 +1,33 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { concertCue, overdriveCue, performerPose } from "./concert-cues.ts";
+import { concertCue, crowdWave, nextCrowdReaction, overdriveCue, performerPose } from "./concert-cues.ts";
 
 const song = {
   bpm: 120,
   beats: [0.2, 0.7, 1.2, 1.7, 2.2].map((time, i) => ({ time, bar: i % 4 === 0 })),
   sections: [{ time: 0, name: "Intro" }, { time: 1.2, name: "Verse" }],
 };
+
+it("responds to earned milestones and keeps the strongest nearby crowd cue", () => {
+  assert.equal(nextCrowdReaction(null, "streak", 1, 1, 24), null);
+  assert.equal(nextCrowdReaction(null, "streak", -0.2, 1, 25), null);
+  const streak = nextCrowdReaction(null, "streak", 1, 0.75, 25)!;
+  assert.equal(nextCrowdReaction(streak, "streak", 1.2, 0.75, 25), streak);
+  const stronger = nextCrowdReaction(streak, "streak", 1.3, 0.75, 50)!;
+  assert.ok(stronger.strength > streak.strength);
+  const boost = nextCrowdReaction(stronger, "overdrive", 1.4, 0.75)!;
+  assert.equal(boost.kind, "overdrive");
+  assert.equal(nextCrowdReaction(boost, "streak", 1.7, 0.75, 100), boost);
+  assert.equal(nextCrowdReaction(boost, "streak", 2.6, 0.75, 25)?.kind, "streak");
+});
+
+it("staggers the wave by row and settles it back to idle", () => {
+  const reaction = nextCrowdReaction(null, "overdrive", 1, 1)!;
+  assert.equal(crowdWave(reaction, 0.15, 0.3), 0);
+  assert.ok(crowdWave(reaction, 0.15, 0) > 0);
+  assert.ok(crowdWave(reaction, 0.725, 0.3) > crowdWave(reaction, 0.725, 0));
+  assert.equal(crowdWave(reaction, 2.1, 0.3), 0);
+});
 
 it("pulses at authored beats, respects their offset, and accents bars", () => {
   assert.equal(concertCue(song, 0.1, false).pulse, 0);

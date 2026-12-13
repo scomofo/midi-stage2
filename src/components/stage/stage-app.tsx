@@ -69,6 +69,7 @@ import {
 } from "@/lib/midi-stage/engine";
 import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi-stage/feel";
 import { catalog } from "@/lib/midi-stage/songs";
+import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
 import { nextStrum, suggestedStrum, type StrumDirection } from "@/lib/midi-stage/strum-guide";
 import { summarizeTiming } from "@/lib/midi-stage/timing-summary";
@@ -110,6 +111,7 @@ type Bag = {
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
+  crowdReaction: CrowdReaction | null;
   energy: number;
   trauma: number;
   reduced: boolean;
@@ -129,6 +131,11 @@ type Bag = {
   feelLane: number;
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
+
+function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], combo?: number) {
+  if (b.status !== "playing" || b.demo) return;
+  b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, b.audio.songAt(), b.speed, combo);
+}
 
 function loadBest(key: string) {
   try {
@@ -312,6 +319,7 @@ export function StageApp() {
       particles: [],
       flashes: [],
       callouts: [],
+      crowdReaction: null,
       energy: 0.35,
       trauma: 0,
       reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -350,6 +358,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.crowdReaction = null;
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
       // Keep the full song's lanes/keyboard mapping while narrowing targets.
@@ -388,16 +397,24 @@ export function StageApp() {
     }
     const judge = b.judges.get(p.id);
     const combo = judge?.stats.combo ?? 0;
-    if (feelNow.callouts && (grade === "perfect" || grade === "great" || grade === "good") && [10, 25, 50, 100, 200].includes(combo)) {
-      b.callouts.push({
-        player: p.id,
-        grade: "perfect",
-        delta: 0,
-        until: now + 0.9,
-        text: `${combo} STREAK`,
-      });
+    const landed = grade === "perfect" || grade === "great" || grade === "good";
+    if (landed && [10, 25, 50, 100, 200].includes(combo)) {
+      recordCrowdReaction(b, "streak", combo);
+      if (feelNow.callouts) {
+        b.callouts.push({
+          player: p.id,
+          grade: "perfect",
+          delta: 0,
+          until: now + 0.9,
+          text: `${combo} STREAK`,
+        });
+      }
+      if (combo >= 25 && !b.demo && b.status === "playing" && b.audio.songAt() >= 0) {
+        const level = Math.log2(combo / 25);
+        b.audio.crowdCheer(0.75 + level * 0.2, 0.32 + level * 0.11);
+      }
     }
-    if (grade === "perfect" || grade === "great" || grade === "good") {
+    if (landed) {
       if (lane !== undefined) {
         b.flashes.push({ player: p.id, lane, until: now + 0.16, kind: "hit" });
         b.padFlash.set(`${p.id}:${lane}`, now + 0.16);
@@ -791,6 +808,8 @@ export function StageApp() {
     }
     if (triggered) {
       b.audio.overdriveSting();
+      b.audio.crowdCheer(1.5, 0.78);
+      recordCrowdReaction(b, "overdrive");
       b.bloom = 1.0;
       setToast("Overdrive active · your current multiplier is doubled.");
     }
@@ -898,7 +917,7 @@ export function StageApp() {
     setCareerData(updatedData);
     if (newlyUnlocked.length > 0) {
       setUnlockedToast(newlyUnlocked[0]!);
-      b.audio.crowdCheer(3.2, 1.0);
+      if (!b.demo && !b.practice) b.audio.crowdCheer(1.9, 0.7);
     }
 
     const completed: SessionResults = {
@@ -1088,7 +1107,11 @@ export function StageApp() {
 
   useEffect(() => {
     if (!feelHydrated) return;
-    if (bag.current) bag.current.feel = feel;
+    const b = bag.current;
+    if (b) {
+      b.feel = feel;
+      b.audio.setCrowdLevel(feel.preset === "calm" ? 0 : feel.crowd);
+    }
     saveFeel(feel);
   }, [feel, feelHydrated]);
 
@@ -1211,6 +1234,7 @@ export function StageApp() {
         particles: b.particles,
         flashes: b.flashes,
         callouts: b.callouts,
+        crowdReaction: b.crowdReaction,
         pressed: b.pressed,
         reduced: b.reduced,
         feel: b.feel,
