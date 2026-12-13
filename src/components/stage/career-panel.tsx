@@ -3,10 +3,8 @@ import { Button } from "@/components/ui/button";
 import {
   VENUES,
   ACHIEVEMENTS,
-  loadCareerData,
   getTotalStars,
   getUnlockedVenues,
-  setSelectedVenue,
   type CareerData,
 } from "@/lib/midi-stage/career";
 import { cn } from "@/lib/utils";
@@ -14,11 +12,10 @@ import { cn } from "@/lib/utils";
 type CareerPanelProps = {
   data: CareerData;
   onClose: () => void;
-  onSelectVenue?: (venueId: string) => void;
+  onSelectVenue: (venueId: string) => void;
 };
 
-export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) {
-  const careerData = data || loadCareerData();
+export function CareerPanel({ data: careerData, onClose, onSelectVenue }: CareerPanelProps) {
   const totalStars = getTotalStars(careerData);
   const unlockedVenues = getUnlockedVenues(totalStars);
   const selectedVenueId = careerData.selectedVenueId || "garage";
@@ -64,10 +61,7 @@ export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) 
                 <div
                   key={venue.id}
                   onClick={() => {
-                    if (isUnlocked) {
-                      setSelectedVenue(venue.id);
-                      onSelectVenue?.(venue.id);
-                    }
+                    if (isUnlocked) onSelectVenue(venue.id);
                   }}
                   className={cn(
                     "flex items-center justify-between rounded-xl p-3.5 shadow-[0_0_0_1px_rgba(239,232,220,0.08)] transition-all cursor-pointer",

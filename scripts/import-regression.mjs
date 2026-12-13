@@ -328,30 +328,68 @@ try {
   await page.getByRole('heading', { level: 2, name: 'Open Stage', exact: true }).waitFor();
   await assertReady();
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openLibrary();
-  await upload(chartFile('Mobile Rehearsal'));
-  await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).waitFor();
-  await assertPreviewFocused('Mobile Rehearsal');
-  await page.getByRole('status').filter({ hasText: 'Song removed from your setlist.' }).waitFor({ state: 'hidden' });
-  await frames();
-  const previewBounds = await dialog.getByRole('heading', { level: 3, name: 'Mobile Rehearsal', exact: true }).boundingBox();
-  const addBounds = await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).boundingBox();
-  assert.ok(previewBounds && previewBounds.y >= 0 && previewBounds.y + previewBounds.height <= 844,
-    'mobile file processing must bring the preview into view without manual scrolling');
-  assert.ok(addBounds && addBounds.y >= 0 && addBounds.y + addBounds.height <= 844,
-    'the compact mobile chart preview must reveal Add to setlist');
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false,
-    'mobile import preview must not overflow horizontally');
-  const bounds = await dialog.boundingBox();
-  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391, 'mobile dialog must fit the viewport');
-  await screenshot('import-preview-mobile.png');
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
+  phase = 'editing the shared library from two tabs';
+  const peer = await page.context().newPage();
+  peer.on('pageerror', (error) => errors.push(error.message));
+  const peerDialog = peer.getByRole('dialog', { name: 'Your songs', exact: true });
+  const addFromPeer = async (title) => {
+    const importButton = peer.getByRole('button', { name: 'Import songs', exact: true });
+    if (!await importButton.isVisible()) await peer.getByRole('button', { name: 'Open setlist', exact: true }).click();
+    await importButton.click();
+    await peerDialog.getByLabel('Choose song file', { exact: true }).setInputFiles(chartFile(title));
+    await peerDialog.getByRole('button', { name: 'Add to setlist', exact: true }).click();
+    await peerDialog.waitFor({ state: 'hidden' });
+    await peer.getByRole('heading', { level: 2, name: title, exact: true }).waitFor();
+  };
+  const savedTabCharts = () => page.evaluate(() => JSON.parse(localStorage.getItem('midi-stage/song-library'))
+    .entries.map((entry) => entry.chart.title).filter((title) => title.startsWith('Tab ')));
+  try {
+    await peer.goto(url, { waitUntil: 'domcontentloaded' });
+    await peer.getByRole('button', { name: 'Start set', exact: true }).waitFor();
+    await openLibrary();
+    await upload(chartFile('Tab One'));
+    await add('Tab One');
+    await addFromPeer('Tab Two');
+    assert.deepEqual(await savedTabCharts(), ['Tab One', 'Tab Two']);
+
+    await openLibrary();
+    await dialog.getByRole('button', { name: 'Remove Tab One', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Remove song', exact: true }).click();
+    await dialog.getByRole('button', { name: 'Play Tab One', exact: true }).waitFor({ state: 'hidden' });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await addFromPeer('Tab Three');
+    assert.deepEqual(await savedTabCharts(), ['Tab Two', 'Tab Three']);
+  } finally {
+    await peer.close();
+  }
+
+  if (!process.argv.includes('--desktop-only')) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openLibrary();
+    await upload(chartFile('Mobile Rehearsal'));
+    await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).waitFor();
+    await assertPreviewFocused('Mobile Rehearsal');
+    await page.getByRole('status').filter({ hasText: 'Song removed from your setlist.' }).waitFor({ state: 'hidden' });
+    await frames();
+    const previewBounds = await dialog.getByRole('heading', { level: 3, name: 'Mobile Rehearsal', exact: true }).boundingBox();
+    const addBounds = await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).boundingBox();
+    assert.ok(previewBounds && previewBounds.y >= 0 && previewBounds.y + previewBounds.height <= 844,
+      'mobile file processing must bring the preview into view without manual scrolling');
+    assert.ok(addBounds && addBounds.y >= 0 && addBounds.y + addBounds.height <= 844,
+      'the compact mobile chart preview must reveal Add to setlist');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false,
+      'mobile import preview must not overflow horizontally');
+    const bounds = await dialog.boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 391, 'mobile dialog must fit the viewport');
+    await screenshot('import-preview-mobile.png');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  }
   assert.equal(await page.evaluate(() => window.midiPermissionRequests), 0,
     'local file imports must not request MIDI hardware permission');
   assert.deepEqual(errors, []);
-  console.log('PASS: JSON/MIDI preview and import; focused preview/error recovery; stable keyboard focus; busy library controls; invalid/unsupported file isolation; keyboard scoring and sustain; difficulty-safe chart data; duplicate prevention; reload persistence; populated part selection; safe removal; unrelated removal preserves paused take; Escape; local import without MIDI permission; mobile preview visibility');
+  console.log('PASS: JSON/MIDI preview and import; focused preview/error recovery; stable keyboard focus; busy library controls; invalid/unsupported file isolation; keyboard scoring and sustain; difficulty-safe chart data; duplicate prevention; reload persistence; populated part selection; safe removal; unrelated removal preserves paused take; cross-tab import and removal; Escape; local import without MIDI permission.', process.argv.includes('--desktop-only') ? 'Desktop only.' : 'Includes mobile preview visibility.');
 } catch (error) {
   // Print the original exception before attempting optional diagnostics. CI may
   // not have /workspace, and an unavailable screenshot must never replace it.

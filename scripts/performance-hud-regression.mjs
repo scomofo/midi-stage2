@@ -46,6 +46,24 @@ try {
   };
   const active = () => page.evaluate(() => [...window.hudProbe.live.judges.values()].some((j) => j.overdriveActive));
   const stings = () => page.evaluate(() => window.hudProbe.stings);
+  const readCareer = () => page.evaluate(() => JSON.parse(localStorage.getItem('midi-stage-career-v1')));
+  const finishScoredSet = async () => {
+    await page.waitForFunction(() => window.hudProbe.live?.status === 'playing');
+    const score = await page.evaluate(() => {
+      const { live } = window.hudProbe;
+      const judges = [...live.judges.values()];
+      for (const judge of judges) judge.updateOverdrive(10);
+      const judge = judges.find((candidate) => candidate.notes.some((note) => !note.state));
+      const note = judge.notes.find((candidate) => !candidate.state);
+      judge.hit(note.time, note.lane, 'career-check', note.pitch);
+      judge.release('career-check', note.time + note.duration);
+      window.hudProbe.time = live.song.duration + 1;
+      return judge.stats.score;
+    });
+    assert.ok(score > 0, 'scored set earned points');
+    await page.locator('[data-session-overlay="results"]').waitFor();
+    return score;
+  };
   assert.equal(await boost.isDisabled(), true, 'ready cannot activate');
   await transport.getByRole('button', { name: 'Start set', exact: true }).click();
   await page.waitForFunction(() => window.hudProbe.live?.status === 'playing');
@@ -120,8 +138,10 @@ try {
     await page.screenshot({ path: `${output}/overdrive-paused-laptop.png` });
   }
   await transport.getByRole('button', { name: 'Resume', exact: true }).click();
-  await page.evaluate(() => { window.hudProbe.time = window.hudProbe.live.song.duration + 1; });
-  await page.locator('[data-session-overlay="results"]').waitFor();
+  const firstScore = await finishScoredSet();
+  const firstCareer = await readCareer();
+  assert.equal(firstCareer.totalScore, firstScore);
+  assert.ok(firstCareer.unlockedAchievements.includes('overdrive_master'), 'expired boost earns the career achievement');
   await settle();
   assert.equal(Number(await meter.getAttribute('value')), 0, 'completed sets do not advertise a live boost');
   assert.equal(await page.locator('.stage-overdrive').getAttribute('data-active'), 'false');
@@ -129,14 +149,24 @@ try {
   await settle();
   assert.equal(Number(await meter.getAttribute('value')), 0, 'reset clears charge');
   await page.evaluate(() => { window.hudProbe.time = 0.1; });
+  await transport.getByRole('button', { name: 'Start set', exact: true }).click();
+  const secondScore = await finishScoredSet();
+  const secondCareer = await readCareer();
+  assert.equal(secondCareer.totalScore, firstScore + secondScore, 'consecutive sets accumulate career points');
+  assert.ok(secondCareer.unlockedAchievements.includes('overdrive_master'));
+  await page.getByRole('button', { name: 'Reset set', exact: true }).click();
+  await page.evaluate(() => { window.hudProbe.time = 0.1; });
   await page.getByRole('button', { name: 'Watch the house', exact: true }).click();
   await page.waitForFunction(() => window.hudProbe.live?.demo && window.hudProbe.live.status === 'playing');
   await charge(100);
   assert.equal(await boost.isDisabled(), true, 'autoplay cannot activate boost');
   await page.keyboard.press('Shift+Enter');
   assert.equal(await active(), false);
+  await page.evaluate(() => { window.hudProbe.time = window.hudProbe.live.song.duration + 1; });
+  await page.locator('[data-session-overlay="results"]').waitFor();
+  assert.deepEqual(await readCareer(), secondCareer, 'autoplay cannot award performance credit');
   assert.deepEqual(errors, []);
-  console.log('Performance HUD: charge threshold, count-in, shortcut, pause/resume, focus ownership, desktop/laptop layout, keyboard button activation, completion, reset and autoplay passed.');
+  console.log('Performance HUD: charge threshold, count-in, shortcut, pause/resume, focus ownership, desktop/laptop layout, keyboard button activation, completion, reset, autoplay and career credit passed.');
 } finally {
   await browser.close();
 }

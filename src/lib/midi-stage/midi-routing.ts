@@ -125,22 +125,25 @@ function identityMatches(route: MidiRoute, input: MidiLiveInput): boolean {
 /**
  * Re-link saved per-device assignments after the browser's opaque device ids
  * change. When a stored input id is still live, the remembered name and
- * manufacturer are refreshed. When it is gone but exactly one live input
- * matches the remembered identity, the assignment follows it. Zero or several
- * matches leave the route untouched so the existing "disconnected device" UI
- * keeps asking the player to choose.
+ * manufacturer are refreshed. A missing id follows a matching input only when
+ * the input has no saved assignment and only one missing id can claim it.
+ * Ambiguous matches keep the existing "disconnected device" UI.
  */
 export function remapMidiRouteInputIds(
   routes: MidiRoutes,
   liveInputs: readonly MidiLiveInput[],
 ): { routes: MidiRoutes; changed: boolean; remapped: MidiRemap[] } {
+  const deviceRoutes = Object.values(routes).filter((route) => route.mode === "device");
+  const savedInputIds = new Set(deviceRoutes.map((route) => route.inputId));
+  const liveById = new Map(liveInputs.map((input) => [input.id, input]));
+  const disconnectedRoutes = deviceRoutes.filter((route) => !liveById.has(route.inputId));
   const next: MidiRoutes = { ...routes };
   let changed = false;
   const remapped: MidiRemap[] = [];
   for (const instrument of INSTRUMENTS) {
-    const route = next[instrument];
+    const route = routes[instrument];
     if (route.mode !== "device") continue;
-    const live = liveInputs.find((input) => input.id === route.inputId);
+    const live = liveById.get(route.inputId);
     if (live) {
       const name = live.name.trim();
       const manufacturer = live.manufacturer.trim();
@@ -148,15 +151,16 @@ export function remapMidiRouteInputIds(
         next[instrument] = {
           ...route,
           inputName: name,
-          ...(manufacturer ? { inputManufacturer: manufacturer } : {}),
+          inputManufacturer: manufacturer || undefined,
         };
         changed = true;
       }
       continue;
     }
-    const candidates = liveInputs.filter((input) => identityMatches(route, input));
+    const candidates = liveInputs.filter((input) => !savedInputIds.has(input.id) && identityMatches(route, input));
     if (candidates.length !== 1) continue;
     const match = candidates[0];
+    if (disconnectedRoutes.some((other) => other.inputId !== route.inputId && identityMatches(other, match))) continue;
     next[instrument] = { ...route, inputId: match.id };
     remapped.push({ instrument, name: match.name.trim() || "MIDI device" });
     changed = true;

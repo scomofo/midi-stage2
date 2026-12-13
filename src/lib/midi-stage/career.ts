@@ -126,13 +126,6 @@ export const ACHIEVEMENTS: Achievement[] = [
   },
 ];
 
-export function setSelectedVenue(venueId: string, currentData?: CareerData): CareerData {
-  const data = currentData || loadCareerData();
-  const next = { ...data, selectedVenueId: venueId };
-  saveCareerData(next);
-  return next;
-}
-
 export type CareerData = {
   songStars: Record<string, number>; // songId -> best stars
   unlockedAchievements: string[]; // achievementIds
@@ -142,10 +135,10 @@ export type CareerData = {
 
 const CAREER_STORAGE_KEY = "midi-stage-career-v1";
 
-export function loadCareerData(): CareerData {
+export function loadCareerData(fallback: CareerData = { songStars: {}, unlockedAchievements: [], totalScore: 0, selectedVenueId: "garage" }): CareerData {
   try {
     const raw = localStorage.getItem(CAREER_STORAGE_KEY);
-    if (!raw) return { songStars: {}, unlockedAchievements: [], totalScore: 0, selectedVenueId: "garage" };
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     return {
       songStars: parsed.songStars || {},
@@ -154,7 +147,7 @@ export function loadCareerData(): CareerData {
       selectedVenueId: parsed.selectedVenueId || "garage",
     };
   } catch {
-    return { songStars: {}, unlockedAchievements: [], totalScore: 0, selectedVenueId: "garage" };
+    return fallback;
   }
 }
 
@@ -177,7 +170,8 @@ export function getUnlockedVenues(totalStars: number): Venue[] {
 
 export function checkNewAchievements(
   currentData: CareerData,
-  session: {
+  session: { mode: "practice" | "autoplay" } | {
+    mode: "performance";
     songId: string;
     accuracy: number;
     stars: number;
@@ -187,16 +181,15 @@ export function checkNewAchievements(
     isGuitar: boolean;
   },
 ): { updatedData: CareerData; newlyUnlocked: Achievement[] } {
+  if (session.mode === "practice" || (session.mode === "autoplay" && currentData.unlockedAchievements.includes("first_gig"))) {
+    return { updatedData: currentData, newlyUnlocked: [] };
+  }
   const nextData: CareerData = {
     songStars: { ...currentData.songStars },
     unlockedAchievements: [...currentData.unlockedAchievements],
-    totalScore: currentData.totalScore + session.score,
+    totalScore: currentData.totalScore,
     selectedVenueId: currentData.selectedVenueId || "garage",
   };
-
-  if (session.stars > (nextData.songStars[session.songId] || 0)) {
-    nextData.songStars[session.songId] = session.stars;
-  }
 
   const newlyUnlocked: Achievement[] = [];
 
@@ -209,19 +202,18 @@ export function checkNewAchievements(
   };
 
   grant("first_gig");
-  if (session.overdriveActivated) grant("overdrive_master");
-  if (session.accuracy >= 95) grant("flawless_virtuoso");
-  if (session.maxCombo >= 100) grant("century_streak");
-  if (session.isGuitar) grant("guitar_hero");
-
-  const starsNow = getTotalStars(nextData);
-  if (starsNow >= VENUES[VENUES.length - 1]!.starsRequired) {
-    grant("tour_legend");
+  if (session.mode === "performance") {
+    nextData.totalScore += session.score;
+    if (session.stars > (nextData.songStars[session.songId] || 0)) {
+      nextData.songStars[session.songId] = session.stars;
+    }
+    if (session.overdriveActivated) grant("overdrive_master");
+    if (session.accuracy >= 95) grant("flawless_virtuoso");
+    if (session.maxCombo >= 100) grant("century_streak");
+    if (session.isGuitar) grant("guitar_hero");
+    if (getTotalStars(nextData) >= VENUES[VENUES.length - 1]!.starsRequired) grant("tour_legend");
+    if (nextData.selectedVenueId === "world-arena") grant("world_arena_rockstar");
   }
-  if (nextData.selectedVenueId === "world-arena") {
-    grant("world_arena_rockstar");
-  }
 
-  saveCareerData(nextData);
   return { updatedData: nextData, newlyUnlocked };
 }

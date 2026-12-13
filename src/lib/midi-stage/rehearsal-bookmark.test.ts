@@ -205,6 +205,19 @@ describe("rehearsal bookmark resolution", () => {
     const invalid = { ...bookmark(), setup: { ...bookmark().setup, repeat: undefined } };
     assert.equal(resolveRehearsalBookmark(invalid as unknown as RehearsalBookmark, [song()]), null);
   });
+
+  it("restores an imported mixed string chart with or without the guitar part enabled", () => {
+    const mixed = song({ original: false, guitarMode: "strings" });
+    mixed.parts.push({
+      id: "guitar", name: "Guitar", type: "guitar", channel: 1,
+      notes: [{ time: 13, duration: 0.2, pitch: 64, velocity: 90, guitarPosition: { string: 1, fret: 0 } }],
+    });
+    const saved = bookmark();
+    saved.setup.enabledPlayers = ["keys"];
+    assert.deepEqual(resolveRehearsalBookmark(saved, [mixed])?.bookmark.setup.enabledPlayers, ["keys"]);
+    saved.setup.enabledPlayers = ["keys", "guitar"];
+    assert.deepEqual(resolveRehearsalBookmark(saved, [mixed])?.bookmark.setup.enabledPlayers, ["keys", "guitar"]);
+  });
 });
 
 

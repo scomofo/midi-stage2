@@ -15,6 +15,20 @@ function note(time: number, pitch: number, duration = 1, velocity = 80): Note {
   return { time, pitch, duration, velocity };
 }
 
+it("remembers successful Overdrive activation after it expires", () => {
+  const chart = makeChart(fixture([note(1, 60)]), player("keys"));
+  const judge = new Judge(chart, { difficulty: "standard", speed: 1, drums: false, onJudge: () => {} });
+
+  assert.equal(judge.triggerOverdrive(), false);
+  assert.equal(judge.overdriveActivated, false);
+  judge.overdriveMeter = 30;
+  assert.equal(judge.triggerOverdrive(), true);
+  assert.equal(judge.overdriveActive, true);
+  judge.updateOverdrive(3);
+  assert.equal(judge.overdriveActive, false);
+  assert.equal(judge.overdriveActivated, true);
+});
+
 describe("rhythm-only charts", () => {
   for (const type of ["drums", "keys", "guitar", "bass"] as const) {
     it(`accepts any MIDI note on the ${type} rhythm lane without requiring a hold`, () => {

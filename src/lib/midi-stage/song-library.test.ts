@@ -11,6 +11,8 @@ import {
   prepareChartImport,
   saveSongLibrary,
   songFromSavedChart,
+  updateSongLibrary,
+  visibleSongLibrary,
   type SavedChart,
 } from "./song-library.ts";
 
@@ -224,5 +226,45 @@ describe("imported song library", () => {
     assert.match(result.warning!, /too large/);
     assert.equal(storage.getItem(SONG_LIBRARY_KEY), old);
     assert.equal(large.chart.parts[1]!.notes.length, 30000, "the in-memory chart remains playable");
+  });
+
+  it("applies edits to the current saved rows even if a tab has a stale snapshot", () => {
+    const storage = memoryStorage();
+    const first = imported();
+    const second = imported({ title: "Second tab" });
+    const third = imported({ title: "After removal" });
+    const stale = [first];
+    saveSongLibrary(stale, storage);
+
+    updateSongLibrary((entries) => addLibraryEntry(entries, second), [], storage);
+    assert.deepEqual(loadSongLibrary(storage).entries, [first, second]);
+
+    updateSongLibrary((entries) => entries.filter(({ id }) => id !== first.id), stale, storage);
+    updateSongLibrary((entries) => addLibraryEntry(entries, third), stale, storage);
+    assert.deepEqual(loadSongLibrary(storage).entries, [second, third]);
+  });
+
+  it("keeps the saved chart while unavailable backing audio plays for the current visit", () => {
+    const storage = memoryStorage();
+    const chart = imported();
+    const backed = { ...chart, audio: true, fileName: "backing.wav" };
+    saveSongLibrary([chart], storage);
+
+    const result = updateSongLibrary(() => null, [], storage);
+    assert.equal(result.saved, false);
+    assert.match(result.warning!, /this visit only/);
+    assert.deepEqual(visibleSongLibrary(result.entries, new Map([[chart.id, backed]])), [backed]);
+    assert.deepEqual(loadSongLibrary(storage).entries, [chart]);
+  });
+
+  it("does not overwrite durable storage when reading the current rows fails", () => {
+    const chart = imported();
+    const storage = {
+      getItem() { throw new Error("Storage read failed"); },
+      setItem() { assert.fail("the stale snapshot must never be written"); },
+    };
+    const result = updateSongLibrary(() => assert.fail("a read is required before editing"), [chart], storage);
+    assert.equal(result.saved, false);
+    assert.deepEqual(result.entries, [chart]);
   });
 });
