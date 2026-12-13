@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { checkGraphicsAudio } from './graphics-audio.mjs';
 
 const url = process.argv[2] || 'http://127.0.0.1:8082';
+const desktopOnly = process.argv.includes('--desktop-only');
 const output = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
 if (output) {
   assert.ok(output.startsWith('/workspace/screenshots/'));
@@ -54,9 +55,11 @@ try {
   assert.equal(await page.evaluate(() => window.liveGraphics.state.judges.get('guitar') === window.strumJudge), true,
     'toggling arrows during play must not rebuild the scoring session');
   if (output) await page.screenshot({ path: `${output}/concert-desktop.png`, fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  if (output) await page.screenshot({ path: `${output}/concert-mobile.png`, fullPage: true });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (!desktopOnly) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (output) await page.screenshot({ path: `${output}/concert-mobile.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.waitForTimeout(200);
   const pausedCue = await page.getByLabel('Next suggested strum', { exact: true }).innerText();
@@ -155,7 +158,8 @@ try {
       renderer.resize();
       const song = makeOpenStage('expert');
       if (mode === 'rhythm' || mode === 'strum-rhythm') song.matching = 'rhythm';
-      const players = defaultPlayers().map((p) => ({ ...p, enabled: mode === 'band' || mode === 'miss-band' || mode === 'strum-band' || p.id === (mode === 'strum-guitar' ? 'guitar' : 'keys') }));
+      const fullBand = ['band', 'miss-band', 'hit-band', 'overdrive', 'strum-band'].includes(mode);
+      const players = defaultPlayers().map((p) => ({ ...p, enabled: fullBand || p.id === (mode === 'strum-guitar' ? 'guitar' : 'keys') }));
       const judges = new Map(players.filter((p) => p.enabled).map((p) => [p.id,
         new Judge(makeChart(song, p), { speed: 1, difficulty: 'standard', drums: p.type === 'drums', onJudge() {} })]));
       const state = { song, players, judges, status: 'playing', demo: false,
@@ -293,11 +297,57 @@ try {
       }
       // Hit feedback uses the real spawn path and stays anchored after resize.
       const g = renderer.geom.get(mode === 'strum-guitar' ? 'guitar' : 'keys');
-      const point = g.point(0.5, 1);
       if (mode === 'hit') {
-        spawnHitJuice(state.particles, 'perfect', point.x, point.y, '#8fd4c4', reduced, 'keys', 0, 100);
+        spawnHitJuice(state.particles, 'perfect', 'keys', 0, '#8fd4c4', reduced, state.feel.juice, 100);
         state.particles.forEach((p) => { p.life = p.max * 0.18; });
         state.flashes.push({ player: 'keys', lane: 0, until: 10.2, kind: 'hit' });
+      }
+      if (mode === 'hit-band') {
+        const before = renderer.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const lane = g.n - 1;
+        const point = g.point(lane + 0.5, 1);
+        spawnHitJuice(state.particles, 'perfect', 'keys', lane, '#8fd4c4', reduced, 0);
+        if (state.particles.length) throw Error('Zero hit effects still spawn particles');
+        spawnHitJuice(state.particles, 'perfect', 'keys', lane, '#8fd4c4', reduced, state.feel.juice);
+        for (const p of state.particles) {
+          p.life = 0.08;
+          p.x += p.vx * p.life;
+          p.y += p.vy * p.life;
+        }
+        renderer.draw(state);
+        const after = renderer.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let changed = 0;
+        for (let i = 0; i < before.length; i += 4) {
+          if (before[i] === after[i] && before[i + 1] === after[i + 1] && before[i + 2] === after[i + 2]) continue;
+          const x = (i / 4 % canvas.width) / renderer.dpr;
+          const y = Math.floor(i / 4 / canvas.width) / renderer.dpr;
+          changed++;
+          if (Math.abs(x - point.x) > point.width / g.n || y < point.y - 36) {
+            throw Error('The outer-lane hit effects escaped the strike area');
+          }
+        }
+        if (reduced ? changed !== 0 : changed === 0) throw Error('Hit visibility did not respect reduced motion');
+        const stress = [];
+        for (let i = 0; i < 100; i++) spawnHitJuice(stress, 'perfect', 'keys', lane, '#8fd4c4', false, 1, 100);
+        if (stress.length > 224) throw Error('Hit effects exceed their particle budget');
+      }
+      if (mode === 'overdrive') {
+        const off = canvas.toDataURL();
+        state.overdriveActive = true;
+        state.overdriveMeter = 64;
+        renderer.draw(state);
+        const active = canvas.toDataURL();
+        if (active === off) throw Error('Overdrive needs visible lighting');
+        renderer.draw({ ...state, now: 123 });
+        if (canvas.toDataURL() !== active) throw Error('Overdrive lighting drifted from the song clock');
+        if (state.particles.length !== 0) throw Error('Overdrive must not emit highway particles');
+        // The crowd has a separate control and also responds to Overdrive.
+        const lightsOff = { ...state, feel: { ...state.feel, lights: 0, crowd: 0 } };
+        renderer.draw(lightsOff);
+        const unlit = canvas.toDataURL();
+        renderer.draw({ ...lightsOff, overdriveActive: false });
+        if (canvas.toDataURL() !== unlit) throw Error('Overdrive ignored the stage light setting');
+        renderer.draw(state);
       }
       if (mode === 'hit') {
         state.callouts.push(
@@ -366,9 +416,12 @@ try {
     };
   });
   const results = [];
-  for (const [width, height] of [[1100, 600], [366, 420]]) {
+  const sizes = desktopOnly ? [[1100, 600]] : [[1100, 600], [366, 420]];
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width: Math.max(390, width), height: Math.max(844, height) });
-    for (const mode of ['chords', 'rhythm', 'band', 'miss-band', 'hit', 'sustain', 'calm', 'strum-guitar', 'strum-rhythm', 'strum-band']) {
+    const modes = ['chords', 'rhythm', 'band', 'miss-band', 'hit', 'sustain', 'calm', 'strum-guitar', 'strum-rhythm', 'strum-band'];
+    if (width === 1100) modes.push('hit-band', 'overdrive');
+    for (const mode of modes) {
       results.push(await page.evaluate(([w, h, m]) => window.renderGraphics(w, h, m), [width, height, mode]));
       if (output) {
         // Export the fixed fixture canvas itself; it is independent of the
@@ -380,6 +433,10 @@ try {
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'chords', true), [width, height]));
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'sustain', true), [width, height]));
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'miss-band', true), [width, height]));
+    if (width === 1100) {
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'hit-band', true), [width, height]));
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'overdrive', true), [width, height]));
+    }
   }
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, audio, results }, null, 2));

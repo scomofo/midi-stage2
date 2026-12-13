@@ -143,8 +143,8 @@ export type Particle = {
   max: number;
   color: string;
   size: number;
-  kind: "spark" | "ring" | "burst" | "float" | "shock" | "ember" | "pyro";
-  player?: Instrument;
+  kind: "spark" | "impact" | "float" | "ember";
+  player: Instrument;
   lane?: number;
   text?: string;
 };

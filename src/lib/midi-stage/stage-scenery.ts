@@ -1,4 +1,5 @@
 import type { Venue } from "./career";
+import type { OverdriveCue } from "./concert-cues";
 
 export type StageSceneryState = {
   activeVenue?: Venue;
@@ -23,6 +24,101 @@ function hexA(hex: string, alpha: number) {
 function noise(value: number) {
   const x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
+}
+
+const OVERDRIVE_WINGS = [
+  { side: -1, tint: "#ffbb70", core: "#ffecd5" },
+  { side: 1, tint: "#c19aff", core: "#efe1ff" },
+].map(({ side, tint, core }) => ({
+  side, tint, core,
+  sparks: Array.from({ length: 19 }, (_, index) => {
+    const seed = index + side * 13;
+    const bright = index % 4 === 0;
+    return {
+      delay: noise(seed + 21) * 0.24,
+      rise: 0.48 + noise(seed + 47) * 0.52,
+      travel: (noise(seed + 92) - 0.5) * 0.94,
+      spread: (noise(seed + 8) - 0.5) * 8,
+      color: bright ? core : tint,
+      width: bright ? 1.7 : 1.05,
+    };
+  }),
+}));
+
+/** Practical light cues live in the wings, behind the performers and notes. */
+export function paintOverdriveLighting(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  { level, phase }: OverdriveCue,
+  juice: number,
+  pyroIntensity: number,
+) {
+  if (level <= 0) return;
+  const pulse = phase === null ? 0 : Math.sin(Math.PI * phase) ** 2;
+  const baseY = h * 0.61;
+  const beamTop = h * 0.09;
+  const intensity = level * (0.74 + 0.26 * pulse);
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  for (const { side, tint, core, sparks } of OVERDRIVE_WINGS) {
+    const mountX = w * (0.5 + side * 0.416);
+    const footX = w * (0.5 + side * 0.36);
+    const spread = Math.min(74, w * 0.056);
+    const beam = ctx.createLinearGradient(mountX, beamTop, footX, baseY);
+    beam.addColorStop(0, hexA(core, intensity * 0.56));
+    beam.addColorStop(0.23, hexA(tint, intensity * 0.25));
+    beam.addColorStop(1, hexA(tint, 0));
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(mountX - 3, beamTop);
+    ctx.lineTo(mountX + 3, beamTop);
+    ctx.lineTo(footX + spread, baseY);
+    ctx.lineTo(footX - spread, baseY);
+    ctx.fill();
+
+    // A steady fixture and floor bounce distinguish the boost even when motion is off.
+    ctx.fillStyle = hexA(core, level * 0.72);
+    ctx.fillRect(mountX - 3.5, beamTop - 2, 7, 2);
+    ctx.fillStyle = hexA(tint, level * 0.3);
+    ctx.fillRect(mountX - 11, beamTop - 3, 22, 1);
+    ctx.save();
+    ctx.translate(footX, baseY);
+    ctx.scale(1, 0.24);
+    const pool = ctx.createRadialGradient(0, 0, 1, 0, 0, spread);
+    pool.addColorStop(0, hexA(core, intensity * 0.35));
+    pool.addColorStop(0.28, hexA(tint, intensity * 0.34));
+    pool.addColorStop(1, hexA(tint, 0));
+    ctx.fillStyle = pool;
+    ctx.fillRect(-spread, -spread, spread * 2, spread * 2);
+    ctx.restore();
+
+    if (phase === null || juice <= 0) continue;
+    // Derive trajectories from the beat so the fountain is bounded and freezes
+    // with the song. It stays near the wings even when several lanes are enabled.
+    const sparkCount = Math.min(sparks.length, Math.round(7 + 3 * pyroIntensity));
+    for (let i = 0; i < sparkCount; i++) {
+      const spark = sparks[i]!;
+      const age = (phase - spark.delay) / 0.66;
+      if (age <= 0 || age >= 1) continue;
+      const rise = h * (0.13 + 0.056 * pyroIntensity) * spark.rise;
+      const travel = spark.travel * spread;
+      const x = footX + spark.spread + travel * age;
+      const y = baseY - rise * (2.65 * age - 1.8 * age * age);
+      const tailAge = Math.max(0, age - 0.07);
+      ctx.globalAlpha = juice * level * Math.sin(Math.PI * age) ** 0.7;
+      ctx.strokeStyle = spark.color;
+      ctx.lineWidth = spark.width;
+      ctx.beginPath();
+      ctx.moveTo(footX + spark.spread + travel * tailAge, baseY - rise * (2.65 * tailAge - 1.8 * tailAge * tailAge));
+      ctx.lineTo(x, y);
+      ctx.stroke();
+      ctx.fillStyle = core;
+      ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
 }
 
 /** Dynamic venue identity, composited over the cached architectural shell. */

@@ -1,4 +1,4 @@
-import type { Song } from "./types";
+import type { Instrument, Song } from "./types";
 
 export type MusicEnergy = { level: number; bass: number };
 export type ConcertCue = {
@@ -9,6 +9,8 @@ export type ConcertCue = {
   primary: string;
   secondary: string;
 };
+
+export type OverdriveCue = { level: number; phase: number | null };
 
 const LOOKS = [
   ["#8fd4c4", "#c4a882"],
@@ -61,4 +63,28 @@ export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time:
     primary: blend(previous[0], look[0], fade),
     secondary: blend(previous[1], look[1], fade),
   };
+}
+
+/** Keep the boost look tied to song position, including across pause and resume. */
+export function overdriveCue(beatPosition: number, charge: number, quiet: boolean, lights: number): OverdriveCue {
+  const remaining = Math.min(100, Math.max(0, Number.isFinite(charge) ? charge : 0)) / 100;
+  const level = lights * (quiet ? 0.36 : 0.48 + 0.52 * remaining);
+  const beat = Number.isFinite(beatPosition) ? Math.max(0, beatPosition) : 0;
+  return { level, phase: quiet ? null : (beat % 2) / 2 };
+}
+
+/** Small poses rotate and compress around the feet while following the beat grid. */
+export function performerPose(instrument: Instrument, beat: number, strike: number) {
+  const beatAngle = beat * Math.PI * 2;
+  const response = strike * strike;
+  switch (instrument) {
+    case "keys":
+      return { lean: Math.sin(beatAngle) * 0.012 + response * 0.017, scaleX: 1, scaleY: 1 - response * 0.021 };
+    case "drums":
+      return { lean: Math.sin(beatAngle * 2) * 0.008, scaleX: 1 + response * 0.025, scaleY: 1 - Math.cos(beatAngle) ** 4 * 0.012 - response * 0.038 };
+    case "guitar":
+      return { lean: Math.sin(beatAngle * 0.5) * 0.019 - response * 0.03, scaleX: 1, scaleY: 1 + response * 0.012 };
+    case "bass":
+      return { lean: Math.sin(beatAngle * 0.25) * 0.016 + response * 0.018, scaleX: 1 + response * 0.013, scaleY: 1 - response * 0.026 };
+  }
 }

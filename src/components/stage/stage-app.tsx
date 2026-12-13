@@ -407,14 +407,8 @@ export function StageApp() {
       if (feelNow.hitsShake && feelNow.shake > 0) {
         b.trauma = Math.min(0.4, b.trauma + (grade === "perfect" ? 0.16 : 0.1) * feelNow.shake);
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
       const color = (lane === undefined ? undefined : judge?.lanes[lane]?.color) || "#8fd4c4";
-      spawnHitJuice(b.particles, grade, x, y, color, b.reduced, p.id, lane, feelNow.floaters ? score : 0, feelNow.juice, feelNow.floaters);
+      spawnHitJuice(b.particles, grade, p.id, lane, color, b.reduced, feelNow.juice, feelNow.floaters ? score : 0);
       if (pitch != null) {
         b.sounding.add(pitch);
         setTimeout(() => b.sounding.delete(pitch), 180);
@@ -425,19 +419,12 @@ export function StageApp() {
       // Pitch-only MIDI cannot tell us which physical string was played.
       // An extra without an authored lane gets neutral feedback, not low E.
       if (lane !== undefined) b.flashes.push({ player: p.id, lane, until: now + 0.12, kind: "miss" });
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
-      spawnHitJuice(b.particles, grade, x, y, "#d36a6a", b.reduced, p.id, lane, 0, feelNow.juice, false);
+      spawnHitJuice(b.particles, grade, p.id, lane, "#d36a6a", b.reduced, feelNow.juice);
       if (pitch != null) {
         b.wrong.add(pitch);
         setTimeout(() => b.wrong.delete(pitch), 280);
       }
     }
-    if (b.particles.length > 280) b.particles.splice(0, b.particles.length - 280);
   }
 
   function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number) {
@@ -603,20 +590,15 @@ export function StageApp() {
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "perfect", delta: 0, until: now + 0.7, text: "perfect" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
       spawnHitJuice(
         b.particles,
         "perfect",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        color,
-        b.reduced,
         p.id,
         lane,
-        b.feel.floaters ? 100 : 0,
+        color,
+        b.reduced,
         b.feel.juice,
-        b.feel.floaters,
+        b.feel.floaters ? 100 : 0,
       );
     } else {
       if (b.feel.shake > 0) b.trauma = Math.min(0.55, b.trauma + 0.32 * b.feel.shake);
@@ -624,21 +606,7 @@ export function StageApp() {
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "miss", delta: 0, until: now + 0.7, text: "miss" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      spawnHitJuice(
-        b.particles,
-        "miss",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        "#d36a6a",
-        b.reduced,
-        p.id,
-        lane,
-        0,
-        b.feel.juice,
-        false,
-      );
+      spawnHitJuice(b.particles, "miss", p.id, lane, "#d36a6a", b.reduced, b.feel.juice);
     }
   }
   useEffect(() => {
@@ -1207,8 +1175,6 @@ export function StageApp() {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
           p.vy += 18 * dt;
-        } else if (p.kind === "float") {
-          p.y += p.vy * dt;
         }
       }
       b.particles = b.particles.filter((p) => p.life < p.max);

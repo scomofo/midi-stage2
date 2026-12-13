@@ -1,6 +1,6 @@
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { concertCue } from "./concert-cues.ts";
+import { concertCue, overdriveCue, performerPose } from "./concert-cues.ts";
 
 const song = {
   bpm: 120,
@@ -45,4 +45,35 @@ it("handles empty beat/section lists and stops pulsing beyond the grid", () => {
   assert.equal(empty.pulse, 0);
   assert.equal(empty.primary, "#8fd4c4");
   assert.equal(concertCue(song, 20, false).pulse, 0);
+});
+
+it("repeats Overdrive choreography every two beats and dims as charge is used", () => {
+  const full = overdriveCue(0.4, 100, false, 0.8);
+  assert.ok(Math.abs(full.phase! - 0.2) < 1e-10);
+  assert.ok(Math.abs(overdriveCue(2.4, 100, false, 0.8).phase! - full.phase!) < 1e-10);
+  assert.ok(overdriveCue(0.4, 30, false, 0.8).level < full.level);
+  assert.equal(overdriveCue(0.4, 140, false, 0.8).level, full.level);
+});
+
+it("keeps quiet Overdrive steady and honors lights off", () => {
+  const quiet = overdriveCue(0, 100, true, 0.8);
+  assert.equal(quiet.phase, null);
+  assert.ok(quiet.level > 0 && quiet.level < 0.4);
+  assert.deepEqual(overdriveCue(12, 30, true, 0.8), quiet);
+  assert.equal(overdriveCue(2, 100, false, 0).level, 0);
+  assert.equal(overdriveCue(2, 100, true, 0).level, 0);
+});
+
+it("gives keys, drums, guitar and bass distinct hit poses at the same beat", () => {
+  const instruments = ["keys", "drums", "guitar", "bass"] as const;
+  const poses = instruments.map((instrument) => performerPose(instrument, 3.4, 1));
+  assert.equal(new Set(poses.map((pose) => JSON.stringify(pose))).size, instruments.length);
+  for (const instrument of instruments) {
+    const rest = performerPose(instrument, 3.4, 0);
+    const release = performerPose(instrument, 3.4, 0.5);
+    const attack = performerPose(instrument, 3.4, 1);
+    assert.notDeepEqual(performerPose(instrument, 3.3, 0), rest);
+    assert.ok(Math.abs(release.scaleY - rest.scaleY) < Math.abs(attack.scaleY - rest.scaleY));
+    assert.ok(Math.abs(attack.lean) < 0.06 && attack.scaleY > 0.94 && attack.scaleY < 1.03);
+  }
 });

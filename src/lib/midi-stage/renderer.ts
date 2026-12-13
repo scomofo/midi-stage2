@@ -5,10 +5,10 @@ import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
 import { getPerformerAtlas, PERFORMER_CELLS, type PerformerAtlas } from "./performer-assets";
 import { suggestedStrum } from "./strum-guide";
-import { concertCue, type ConcertCue, type MusicEnergy } from "./concert-cues";
+import { concertCue, overdriveCue, performerPose, type ConcertCue, type MusicEnergy } from "./concert-cues";
 import { nextVisibleLaneTimes, rendererBeatStart, rendererNoteWindow } from "./renderer-window";
 import type { Venue } from "./career";
-import { paintBackline, paintVenueScenery } from "./stage-scenery";
+import { paintBackline, paintOverdriveLighting, paintVenueScenery } from "./stage-scenery";
 
 const GRADE_COLOR: Record<Grade, string> = {
   perfect: "#8fd4c4",
@@ -29,6 +29,12 @@ const GRADE_LABEL: Record<Grade, string> = {
 };
 
 const STRING_GAUGES = [0, 1, 1.15, 1.3, 1.7, 2.1, 2.6] as const;
+const BAND_FIGURES = [
+  { id: "keys", x: 0.35 },
+  { id: "drums", x: 0.45 },
+  { id: "guitar", x: 0.58 },
+  { id: "bass", x: 0.68 },
+] as const;
 
 type Geom = {
   point: (
@@ -229,16 +235,20 @@ export class StageRenderer {
     ctx.scale(1 + punch, 1 + punch);
     ctx.translate(-w * 0.5, -h * 0.5);
 
-    this.cue = concertCue(state.song, state.t, state.reduced || state.feel.preset === "calm", state.music);
+    const quiet = state.reduced || state.feel.preset === "calm";
+    this.cue = concertCue(state.song, state.t, quiet, state.music);
     this.paintHouse(state);
     this.paintSpots(state);
     this.paintCrowd(state);
     this.paintTruss(state);
+    if (state.overdriveActive && state.feel.lights > 0) {
+      const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
+      const boost = overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights);
+      paintOverdriveLighting(ctx, w, h, boost, state.feel.juice, state.activeVenue?.pyroIntensity ?? 1);
+    }
     paintBackline(ctx, w, h, state);
     this.paintBand(state);
-    if (state.overdriveActive) this.paintPyrotechnics(state);
     const geom = this.paintHighways(state);
-    this.paintParticles(state, geom);
     this.paintVignette(state);
     // Judgment text stays readable on the apron, outside the stage lighting.
     this.paintCallouts(state, geom);
@@ -930,55 +940,35 @@ export class StageRenderer {
     }
   }
 
-  private paintPyrotechnics(state: DrawState) {
-    const { w, h } = this;
-    if (state.reduced) return;
-    const pyroMult = state.activeVenue?.pyroIntensity ?? 1.0;
-    const leftX = w * 0.12;
-    const rightX = w * 0.88;
-    const midX = w * 0.5;
-    const baseY = h * 0.72;
-    if (Math.random() < 0.6 * Math.min(2.0, pyroMult)) {
-      const positions = pyroMult >= 1.5 ? [leftX, midX, rightX] : [leftX, rightX];
-      for (const px of positions) {
-        const count = Math.round(3 * pyroMult);
-        for (let i = 0; i < count; i++) {
-          state.particles.push({
-            x: px + (Math.random() - 0.5) * 20,
-            y: baseY,
-            vx: (Math.random() - 0.5) * 50,
-            vy: -180 - Math.random() * 160 * pyroMult,
-            life: 0,
-            max: 0.4 + Math.random() * 0.35,
-            color: Math.random() < 0.33 ? "#ffd700" : Math.random() < 0.5 ? "#ff5500" : "#ffffff",
-            size: 2.5 + Math.random() * 3.5,
-            kind: "pyro",
-          });
-        }
-      }
-    }
-  }
-
   private paintBand(state: DrawState) {
     const { ctx, w, h } = this;
     const size = Math.min(120, w * 0.2, h * 0.24);
-    const figures: { id: Instrument; x: number }[] = [
-      { id: "keys", x: 0.35 },
-      { id: "drums", x: 0.45 },
-      { id: "guitar", x: 0.58 },
-      { id: "bass", x: 0.68 },
-    ];
-    const animated = !state.reduced && state.feel.preset !== "calm";
-    for (const f of figures) {
+    const y = h * 0.25 - size;
+    const atlas = this.bandAtlas.image;
+    const animated = state.status === "playing" && state.t >= 0 && !state.reduced && state.feel.preset !== "calm";
+    const beat = state.song.beats.length ? this.cue.beatPosition : state.t * state.song.bpm / 60;
+    for (const f of BAND_FIGURES) {
       const on = state.players.some((p) => p.id === f.id && p.enabled);
-      const struck =
-        on &&
-        state.flashes.some((fl) => fl.player === f.id && fl.kind === "hit" && fl.until > state.now);
-      const bob = animated && on ? Math.sin(((state.t * state.song.bpm) / 60) * Math.PI) * 1.2 : 0;
-      ctx.globalAlpha = on ? 1 : 0.58;
       const x = w * f.x - size / 2;
-      const y = h * 0.25 - size + bob - (animated && struck ? 2.5 : 0);
-      const atlas = this.bandAtlas.image;
+      ctx.save();
+      ctx.globalAlpha = on ? 1 : 0.58;
+      if (animated && on) {
+        let strike = 0;
+        for (let index = state.flashes.length - 1; index >= 0; index--) {
+          const flash = state.flashes[index]!;
+          if (flash.player !== f.id || flash.kind !== "hit" || flash.until <= state.now) continue;
+          strike = clamp((flash.until - state.now) / 0.16, 0, 1);
+          break;
+        }
+        const pose = performerPose(f.id, beat, strike);
+        // The atlas leaves a sixteenth of each cell transparent below the feet.
+        const plantedY = y + size * (atlas ? 15 / 16 : 0.86);
+        const plantedX = x + size / 2;
+        ctx.translate(plantedX, plantedY);
+        ctx.rotate(pose.lean);
+        ctx.scale(pose.scaleX, pose.scaleY);
+        ctx.translate(-plantedX, -plantedY);
+      }
       if (atlas) {
         const cell = atlas.naturalWidth / 2;
         const [column, row] = PERFORMER_CELLS[f.id];
@@ -991,8 +981,8 @@ export class StageRenderer {
         }
         ctx.drawImage(art, x, y, size, size);
       }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
   }
 
   private paintHighways(state: DrawState) {
@@ -1037,7 +1027,8 @@ export class StageRenderer {
         return { x: cx + (side - 0.5) * p.railW, y: p.y };
       };
       const progress = (nt: number) => 1 - (nt - t) / look;
-      geom.set(p.id, { point, n: laneCount, hit, cx, bw });
+      const playerGeom = { point, n: laneCount, hit, cx, bw };
+      geom.set(p.id, playerGeom);
 
       const tl = rail(0, 0);
       const tr = rail(1, 0);
@@ -1266,6 +1257,7 @@ export class StageRenderer {
       ctx.restore();
 
       const beatPulse = state.reduced ? 0 : 0.5 + 0.5 * Math.abs(Math.sin(t * (state.song.bpm / 60) * Math.PI));
+      this.paintHitEffects(state, p.id, playerGeom);
       const compactHints = h < 500;
       const strikeW = point(0, 1).width;
       for (let lane = 0; lane < laneCount; lane++) {
@@ -1602,81 +1594,72 @@ export class StageRenderer {
     return geom;
   }
 
-  private paintParticles(state: DrawState, geom: Map<Instrument, Geom>) {
+  private paintHitEffects(state: DrawState, player: Instrument, geom: Geom) {
+    if (state.reduced || state.particles.length === 0) return;
     const { ctx } = this;
-    if (state.reduced) return;
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    for (const p of state.particles) {
-      const life = p.life / p.max;
-      const fade = Math.max(0, 1 - life);
-      ctx.globalAlpha = fade;
-      if (p.kind === "ring" || p.kind === "shock" || p.kind === "burst" || p.kind === "float") {
-        const g = p.player ? geom.get(p.player) : undefined;
-        const origin = g ? g.point((p.lane ?? 0) + 0.5, 1) : { x: p.x, y: p.y };
-        const hx = origin.x;
-        const hy = g ? g.hit : p.y;
-        if (p.kind === "float") {
-          ctx.globalAlpha = fade;
-          this.text(p.text || "", hx, hy - 28 - life * 36, p.size, p.color, "800");
-        } else if (p.kind === "burst") {
-          const glow = ctx.createRadialGradient(hx, hy, 1, hx, hy, 12 + life * 38);
-          glow.addColorStop(0, hexA("#f4fff5", 0.65 * fade));
-          glow.addColorStop(0.22, hexA(p.color, 0.38 * fade));
-          glow.addColorStop(1, hexA(p.color, 0));
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy, 10 + life * 44, 6 + life * 17, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Short radial streaks give the attack a crisp star-shaped core;
-          // they disappear before the slower timing ring expands.
-          if (life < 0.42) {
-            const rayFade = 1 - life / 0.42;
-            ctx.strokeStyle = hexA("#f4fff5", rayFade * 0.85);
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            for (let ray = 0; ray < 8; ray++) {
-              const angle = ray * Math.PI / 4;
-              const inner = 5 + life * 12;
-              const outer = inner + (10 + ray % 3 * 3) * rayFade;
-              ctx.moveTo(hx + Math.cos(angle) * inner, hy + Math.sin(angle) * inner * 0.38);
-              ctx.lineTo(hx + Math.cos(angle) * outer, hy + Math.sin(angle) * outer * 0.38);
-            }
-            ctx.stroke();
-          }
-        } else {
-          const grow = p.kind === "shock" ? 18 + life * 54 : 10 + life * 28;
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.kind === "shock" ? 3.2 * (1 - life) : 2;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy, grow, grow * 0.38, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.strokeStyle = hexA("#efe8dc", fade * 0.42);
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy - 1, grow * 0.82, grow * 0.28, 0, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-      } else if (p.kind === "pyro") {
-        ctx.fillStyle = p.color;
+    for (const particle of state.particles) {
+      if (particle.player !== player || particle.life >= particle.max) continue;
+      const life = particle.life / particle.max;
+      const fade = 1 - life;
+      const anchor = geom.point(particle.lane === undefined ? geom.n / 2 : particle.lane + 0.5, 1);
+      const laneWidth = anchor.width / geom.n;
+      const scale = clamp(laneWidth / 60, 0.22, 1);
+      ctx.globalAlpha = fade * fade;
+
+      if (particle.kind === "impact") {
+        const radius = Math.min(laneWidth * 0.48, 52);
+        const ring = radius * (0.38 + 0.62 * (1 - fade * fade));
+        const rise = life * 17 * scale;
+        const strength = particle.size;
+        const glow = ctx.createRadialGradient(anchor.x, anchor.y, 0, anchor.x, anchor.y, radius);
+        glow.addColorStop(0, hexA("#fff5d9", 0.46 * strength));
+        glow.addColorStop(0.36, hexA(particle.color, 0.54 * strength));
+        glow.addColorStop(1, hexA(particle.color, 0));
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * Math.max(0.2, 1 - life), 0, Math.PI * 2);
+        ctx.ellipse(anchor.x, anchor.y, radius, radius * 0.5, 0, 0, Math.PI * 2);
         ctx.fill();
-      } else {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(0.7, p.size * (1 - life) * 0.65);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
-        ctx.stroke();
-        if (life < 0.38) {
-          ctx.fillStyle = hexA("#efe8dc", fade * 0.65);
-          ctx.fillRect(p.x - 0.7, p.y - 0.7, 1.4, 1.4);
+
+        // Opposed arcs open around the strike plate. The note face is drawn
+        // afterwards, so the impact never paints over the next attack.
+        ctx.strokeStyle = hexA(particle.color, 0.78 * strength);
+        ctx.lineWidth = 1 + strength * 1.35;
+        for (const angle of [-Math.PI, 0]) {
+          ctx.beginPath();
+          ctx.ellipse(anchor.x, anchor.y + rise, ring, ring * 0.34,
+            0, angle + 0.12, angle + Math.PI * 0.79);
+          ctx.stroke();
         }
+        if (strength >= 0.8 && life < 0.55) {
+          const inner = radius * 0.28;
+          const outer = ring * 0.96;
+          ctx.strokeStyle = "#fff2cb";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(anchor.x - inner, anchor.y - 1);
+          ctx.lineTo(anchor.x - outer, anchor.y - 5 * scale);
+          ctx.moveTo(anchor.x + inner, anchor.y - 1);
+          ctx.lineTo(anchor.x + outer, anchor.y - 5 * scale);
+          ctx.stroke();
+        }
+      } else if (particle.kind === "float") {
+        this.text(particle.text ?? "", anchor.x, anchor.y - 22 - life * 25,
+          Math.min(particle.size, Math.max(10, laneWidth * 0.45)), particle.color, "800");
+      } else {
+        const x = anchor.x + particle.x * scale;
+        const y = anchor.y + particle.y * Math.max(0.42, scale);
+        const trail = particle.kind === "spark" ? 0.024 : 0.044;
+        ctx.strokeStyle = particle.color;
+        ctx.lineWidth = Math.max(0.65, particle.size * fade * Math.sqrt(scale));
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - particle.vx * trail * scale, y - particle.vy * trail * scale);
+        ctx.stroke();
       }
     }
     ctx.restore();
-    ctx.globalAlpha = 1;
   }
 
   private paintCallouts(state: DrawState, geom: Map<Instrument, Geom>) {
@@ -1837,124 +1820,55 @@ export class StageRenderer {
 export function spawnHitJuice(
   particles: Particle[],
   grade: Grade,
-  x: number,
-  y: number,
+  player: Instrument,
+  lane: number | undefined,
   color: string,
   reduced: boolean,
-  player?: Instrument,
-  lane?: number,
-  score?: number,
-  juice = 1,
-  floaters = true,
+  juice: number,
+  score = 0,
 ) {
-  if (reduced) return;
-  const amp = Math.max(0, juice);
-  const count = Math.round(
-    (grade === "perfect"
-      ? 22
-      : grade === "great"
-        ? 14
-        : grade === "good"
-          ? 8
-          : grade === "miss" || grade === "extra"
-            ? 6
-            : 0) * amp,
-  );
-  if (count <= 0 && amp < 0.08) return;
-  const sparkColor = grade === "miss" || grade === "extra" ? "#d36a6a" : color;
+  if (reduced || juice <= 0.05 || grade === "release") return;
+  const amp = clamp(juice, 0, 1);
+  const missed = grade === "miss" || grade === "extra";
+  const strength = grade === "perfect" ? 1 : grade === "great" ? 0.68 : 0.4;
+  const count = Math.round((missed ? 4 : 6 + 14 * strength) * amp);
   for (let i = 0; i < count; i++) {
-    const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-    const sp = 50 + Math.random() * 110;
+    const side = i % 2 === 0 ? -1 : 1;
+    const angle = (Math.random() - 0.3) * 1.7;
+    const speed = 50 + Math.random() * (missed ? 42 : 105);
     particles.push({
-      x,
-      y,
-      vx: Math.cos(ang) * sp,
-      vy: Math.sin(ang) * sp - 50,
-      life: 0,
-      max: 0.35 + Math.random() * 0.28,
-      color: sparkColor,
-      size: 1.6 + Math.random() * 2.4,
-      kind: "spark",
+      x: 0, y: 0,
+      vx: side * Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed + 18,
+      life: 0, max: 0.19 + Math.random() * 0.21,
+      color: !missed && grade === "perfect" && i % 5 === 0 ? "#fff2cb" : color,
+      size: 0.85 + Math.random() * 1.4,
+      kind: "spark", player, lane,
     });
   }
-  if (amp < 0.08) return;
-  if (grade === "perfect" || grade === "great" || grade === "good") {
-    if (player != null && lane != null) {
+  if (!missed && lane !== undefined) {
+    particles.push({
+      x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 0.23 + strength * 0.16,
+      color, size: strength * amp, kind: "impact", player, lane,
+    });
+    if (score > 0) {
       particles.push({
-        x: lane,
-        y: 0,
-        vx: 0,
-        vy: 0,
-        life: 0,
-        max: 0.38,
-        color,
-        size: 1,
-        kind: "ring",
-        player,
-        lane,
+        x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 0.62,
+        color, size: 15, kind: "float", player, lane, text: `+${score}`,
       });
-      if (amp > 0.35) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          life: 0,
-          max: 0.22,
-          color,
-          size: 1,
-          kind: "burst",
-          player,
-          lane,
-        });
-      }
-      if (grade === "perfect" && amp > 0.55) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          life: 0,
-          max: 0.5,
-          color: "#efe8dc",
-          size: 1,
-          kind: "shock",
-          player,
-          lane,
-        });
-      }
-      if (score && floaters) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: -40,
-          life: 0,
-          max: 0.7,
-          color,
-          size: 16,
-          kind: "float",
-          player,
-          lane,
-          text: `+${score}`,
-        });
-      }
     }
-    if (grade === "perfect" && amp > 0.45) {
-      const embers = Math.round(6 * amp);
-      for (let i = 0; i < embers; i++) {
+    if (grade === "perfect" && amp > 0.5) {
+      for (let i = 0; i < Math.round(5 * amp); i++) {
         particles.push({
-          x: x + (Math.random() - 0.5) * 30,
-          y,
-          vx: (Math.random() - 0.5) * 24,
-          vy: -40 - Math.random() * 50,
-          life: 0,
-          max: 0.55 + Math.random() * 0.25,
-          color: i % 2 ? "#efe8dc" : color,
-          size: 1.4 + Math.random() * 1.6,
-          kind: "ember",
+          x: (Math.random() - 0.5) * 26, y: 0,
+          vx: (Math.random() - 0.5) * 42, vy: -32 - Math.random() * 55,
+          life: 0, max: 0.36 + Math.random() * 0.18,
+          color: "#fff2cb", size: 1 + Math.random(),
+          kind: "ember", player, lane,
         });
       }
     }
   }
+  const overflow = particles.length - 224;
+  if (overflow > 0) particles.splice(0, overflow);
 }
