@@ -431,6 +431,7 @@ try {
   await dialog.getByRole('button', { name: 'Remove FLAC Rehearsal', exact: true }).click();
   await dialog.getByRole('button', { name: 'Remove song', exact: true }).click();
   await dialog.getByRole('button', { name: 'Play FLAC Rehearsal', exact: true }).waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Choose song file"]')?.disabled === false);
   await upload({ name: 'FLAC Rehearsal.midistage.json', mimeType: 'application/json', buffer: Buffer.from(exportedFlac) });
   await add('FLAC Rehearsal');
   await openLibrary();

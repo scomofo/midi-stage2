@@ -56,7 +56,8 @@ function midiFile(name, keys = true) {
 }
 
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
 const errors = [];
 const navigations = [];
 let phase = 'initializing browser';
@@ -329,10 +330,11 @@ try {
   await assertReady();
 
   phase = 'editing the shared library from two tabs';
-  const peer = await page.context().newPage();
+  const peer = await context.newPage();
   peer.on('pageerror', (error) => errors.push(error.message));
   const peerDialog = peer.getByRole('dialog', { name: 'Your songs', exact: true });
   const addFromPeer = async (title) => {
+    await peer.bringToFront();
     const importButton = peer.getByRole('button', { name: 'Import songs', exact: true });
     if (!await importButton.isVisible()) await peer.getByRole('button', { name: 'Open setlist', exact: true }).click();
     await importButton.click();
@@ -346,12 +348,14 @@ try {
   try {
     await peer.goto(url, { waitUntil: 'domcontentloaded' });
     await peer.getByRole('button', { name: 'Start set', exact: true }).waitFor();
+    await page.bringToFront();
     await openLibrary();
     await upload(chartFile('Tab One'));
     await add('Tab One');
     await addFromPeer('Tab Two');
     assert.deepEqual(await savedTabCharts(), ['Tab One', 'Tab Two']);
 
+    await page.bringToFront();
     await openLibrary();
     await dialog.getByRole('button', { name: 'Remove Tab One', exact: true }).click();
     await dialog.getByRole('button', { name: 'Remove song', exact: true }).click();

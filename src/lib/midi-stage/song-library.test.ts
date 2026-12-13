@@ -267,4 +267,12 @@ describe("imported song library", () => {
     assert.equal(result.saved, false);
     assert.deepEqual(result.entries, [chart]);
   });
+
+  it("recovers from an invalid saved payload by reimporting the original chart", () => {
+    const chart = imported();
+    const storage = memoryStorage("{malformed");
+    const result = updateSongLibrary((entries) => addLibraryEntry(entries, chart), [], storage);
+    assert.equal(result.saved, true);
+    assert.deepEqual(loadSongLibrary(storage).entries, [chart]);
+  });
 });
