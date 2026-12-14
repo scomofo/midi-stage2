@@ -121,3 +121,20 @@ it("gives keys, drums, guitar and bass distinct hit poses at the same beat", () 
     assert.ok(Math.abs(attack.lean) < 0.06 && attack.scaleY > 0.94 && attack.scaleY < 1.03);
   }
 });
+
+it("opens the rig at a chorus and settles into the bridge on the song clock", () => {
+  const show = { ...song, sections: [
+    { name: "Verse", time: 0 }, { name: "Chorus", time: 1.2 }, { name: "Bridge", time: 3 },
+  ] };
+  const width = (t: number) => concertCue(show, t, false).lift;
+  assert.equal(width(1.2), width(0.9));
+  assert.ok(width(1.7) > width(1.2) && width(1.7) < width(2.2));
+  assert.ok(width(4) < width(0.9));
+  assert.equal(concertCue(show, 2, true).lift, concertCue(show, 4, true).lift);
+  const imported = { ...song, sections: [] };
+  assert.notEqual(concertCue(imported, 0.2, false).lift, concertCue(imported, 4.2, false).lift);
+  const mix = concertCue(show, 1.7, false, { bass: 5, level: NaN });
+  assert.equal(mix.bass, 1);
+  assert.equal(mix.level, 0);
+  assert.equal(mix.lift, width(1.7));
+});

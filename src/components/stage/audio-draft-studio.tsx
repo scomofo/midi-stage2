@@ -13,6 +13,16 @@ import { GuitarChordSuggestions } from "./guitar-chord-suggestions";
 import "./audio-draft-studio.css";
 
 const QUEUE_SIZE = 40;
+
+// The draft strip stays on the applied chart while edits move in the roll.
+function noteBounds(row: AudioReviewRow, from: number, span: number) {
+  const start = Number(row.time), end = start + Number(row.duration);
+  if (!Number.isFinite(end) || end <= from || start >= from + span || end <= start) return null;
+  const left = Math.max(0, (start - from) / span * 100);
+  const right = Math.min(100, (end - from) / span * 100);
+  return { left: `${left}%`, width: `${right - left}%` };
+}
+
 export function AudioDraftStudio({ chart, instrument, audioFile, buffer, disabled, onApply, onPendingChange, originalChart, guitarCandidates, guitarReviewDecisions }: {
   chart: SharedChart; instrument: AudioReviewInstrument; audioFile?: File; buffer?: AudioBuffer; disabled: boolean;
   onApply: (chart: SharedChart, decisions?: GuitarCandidateDecisions) => void; onPendingChange: (pending: boolean) => void; originalChart?: SharedChart;
@@ -137,10 +147,13 @@ export function AudioDraftStudio({ chart, instrument, audioFile, buffer, disable
   const lanes = instrument === "guitar" ? [1, 2, 3, 4, 5, 6] : instrument === "drums" ? DRUMS.map((lane) => lane.pitch)
     : [...new Set(rows.map(pitch).filter(Number.isFinite))].sort((a, b) => b - a);
   const laneOf = (row: AudioReviewRow) => instrument === "guitar" ? Number(row.string) : pitch(row);
-  const visibleNotes = rows.filter((row) => Number(row.time) < viewStart + span && Number(row.time) + Number(row.duration) > viewStart);
+  const applied = useMemo(() => audioReviewRows(chart, instrument), [chart, instrument]);
+  const selectedBounds = selected && noteBounds(selected, viewStart, span);
+  const cursor = playhead !== null && playhead >= viewStart && playhead <= viewStart + span
+    ? { left: `${(playhead - viewStart) / span * 100}%` } : null;
   const audition = { chart, instrument, buffer, pending: dirty, startRequest, selectedTime: Number(selected?.time), selectedPitch: selected ? pitch(selected) : undefined, suggestion: candidate, onPosition: setPlayhead };
 
-  return <section className="audio-draft-studio" aria-label={`${name} review studio`}>
+  return <section className="audio-draft-studio" data-instrument={instrument} aria-label={`${name} review studio`}>
     <header className="studio-heading">
       <div><p className="studio-eyebrow">REVIEW STUDIO</p><h4>Review the {name} draft</h4>
         <p>Listen, select a note, make it yours. Amber notes are a good place to start.</p></div>
@@ -156,28 +169,43 @@ export function AudioDraftStudio({ chart, instrument, audioFile, buffer, disable
             <span className="studio-mono">{span.toFixed(1)}s</span>
             <Button size="icon" variant="ghost" aria-label="Zoom in timeline" disabled={windowSize <= 1} onClick={() => zoom(Math.max(1, windowSize / 2))}><ZoomIn size={16} /></Button></div>
         </div>
-        <div className="studio-time-ruler" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <span key={i}>{(viewStart + span * i / 4).toFixed(2)}s</span>)}</div>
-        <button type="button" className="studio-waveform-seek" aria-label="Seek preview on recording waveform" disabled={disabled || dirty}
-          onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const fraction = event.detail === 0 ? 0 : Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)); setStartRequest((last) => ({ time: Math.max(0, Math.min(chart.duration - 0.02, viewStart + fraction * span)), key: (last?.key ?? 0) + 1 })); }}>
-          <AudioReviewWaveform buffer={buffer} from={viewStart} span={span} audioOffset={chart.audioOffset} />
-        </button>
+        <div className="studio-recording">
+          <div className="studio-time-ruler" aria-hidden="true">{Array.from({ length: 5 }, (_, i) => <span key={i} style={{ left: `${i * 25}%` }}>{(viewStart + span * i / 4).toFixed(2)}s</span>)}</div>
+          <button type="button" className="studio-waveform-seek" aria-label="Seek preview on recording waveform" disabled={disabled || dirty}
+            onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); const fraction = event.detail === 0 ? 0 : Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)); setStartRequest((last) => ({ time: Math.max(0, Math.min(chart.duration - 0.02, viewStart + fraction * span)), key: (last?.key ?? 0) + 1 })); }}>
+            <span className="studio-track-label" aria-hidden="true">Audio</span>
+            <AudioReviewWaveform buffer={buffer} from={viewStart} span={span} audioOffset={chart.audioOffset} />
+            {selectedBounds && buffer && <i className="studio-selection" data-review={needsAudioReview(selected)} style={selectedBounds} />}
+            {cursor && <i className="studio-waveform-cursor" style={cursor} />}
+          </button>
+          <div className="studio-applied" role="img" aria-label="Applied draft before current edits">
+            <span className="studio-track-label">Draft</span>
+            {applied.map((row) => {
+              const bounds = noteBounds(row, viewStart, span);
+              return bounds && <i key={row.id} data-review={needsAudioReview(row)} data-selected={row.id === selectedId} style={bounds} />;
+            })}
+            {cursor && <i className="studio-waveform-cursor" style={cursor} />}
+          </div>
+        </div>
+        <p className="studio-roll-caption">{dirty ? "Unapplied edits" : "Note editor"}</p>
         <div ref={roll} className="studio-roll" role="group" tabIndex={0} aria-label="Note timeline. Use left and right arrows to select notes."
           onKeyDown={(event) => {
             if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); const row = rows[Math.max(0, Math.min(rows.length - 1, selectedIndex + (event.key === "ArrowLeft" ? -1 : 1)))]; if (row) select(row); }
           }}>
           <div className="studio-roll-content" style={{ height: Math.max(1, lanes.length) * 30 }}>
-            {lanes.map((lane, i) => <div className="studio-lane" key={lane} style={{ top: i * 30 }}>
+            {lanes.map((lane, i) => <div className="studio-lane" data-active={selected && lane === laneOf(selected)} key={lane} style={{ top: i * 30 }}>
               <span>{instrument === "guitar" ? `${lane} · ${noteName(chart.guitarTuning![6 - lane]!)}` : instrument === "drums" ? DRUMS.find((drum) => drum.pitch === lane)!.short : noteName(lane)}</span>
             </div>)}
             <div className="studio-gems">
-              {visibleNotes.map((row) => {
-                const lane = lanes.indexOf(laneOf(row)), time = Number(row.time), length = Number(row.duration);
-                if (lane < 0 || !Number.isFinite(time) || !Number.isFinite(length)) return null;
-                const left = Math.max(0, (time - viewStart) / span * 100), right = Math.min(100, (time + length - viewStart) / span * 100);
-                return <button type="button" key={row.id} className="studio-gem" aria-label={`Select ${label.toLowerCase()} ${rows.indexOf(row) + 1}: ${describe(row)} at ${time.toFixed(3)} seconds`}
+              {rows.map((row, index) => {
+                const bounds = noteBounds(row, viewStart, span);
+                if (!bounds) return null;
+                const lane = lanes.indexOf(laneOf(row));
+                if (lane < 0) return null;
+                return <button type="button" key={row.id} className="studio-gem" aria-label={`Select ${label.toLowerCase()} ${index + 1}: ${describe(row)} at ${Number(row.time).toFixed(3)} seconds`}
                   aria-pressed={row.id === selectedId} data-review={needsAudioReview(row)} disabled={disabled} onClick={() => select(row)}
-                  style={{ left: `${left}%`, width: `${Math.max(0.5, right - left)}%`, top: lane * 30 + 4 }}>
+                  style={{ ...bounds, top: lane * 30 + 4 }}>
                   {instrument === "guitar" ? row.fret : instrument === "drums" ? "●" : noteName(pitch(row))}
                 </button>;
               })}
@@ -186,7 +214,7 @@ export function AudioDraftStudio({ chart, instrument, audioFile, buffer, disable
                 style={{ left: `${Math.max(0, (candidate.time - viewStart) / span * 100)}%`,
                   width: `${Math.max(0.5, (Math.min(viewStart + span, candidate.time + candidate.estimatedDuration) - Math.max(viewStart, candidate.time)) / span * 100)}%`,
                   top: lanes.indexOf(Number(proposed.string)) * 30 + 4 }}>?</div> : null}
-              {playhead !== null && playhead >= viewStart && playhead <= viewStart + span ? <div className="studio-playhead" style={{ left: `${(playhead - viewStart) / span * 100}%` }} /> : null}
+              {cursor && <div className="studio-playhead" style={cursor} />}
             </div>
           </div>
         </div>
