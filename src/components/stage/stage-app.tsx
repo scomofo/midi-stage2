@@ -1988,7 +1988,7 @@ export function StageApp() {
           </span>
           <div>
             <div className="font-display whitespace-nowrap text-lg sm:text-[1.35rem] font-semibold tracking-[-0.04em] leading-none">
-              MIDI <span className="text-accent">/</span> STAGE 2
+              MIDI <span className="text-accent">/</span> STAGE<span className="hidden lg:inline"> 2</span>
             </div>
             <div className="mt-1 hidden sm:block text-[10px] font-medium tracking-[0.18em] text-muted">REAL INSTRUMENTS. REAL PLAY.</div>
           </div>
