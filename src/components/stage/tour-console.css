@@ -141,8 +141,7 @@
     border: 0;
     box-shadow: none;
   }
-  .stage-focused.stage-performing .stage-transport button:disabled,
-  .stage-focused.stage-performing .stage-transport button[aria-label="Reset set"] { display: none; }
+  .stage-focused.stage-performing .stage-transport button:disabled { display: none; }
   .stage-focused.stage-performing .stage-transport button {
     border-radius: var(--radius-sm);
     padding-inline: 12px;
