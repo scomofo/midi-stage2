@@ -1,10 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { ArrowRight, Cable, Eye, Keyboard, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Difficulty, Instrument } from "@/lib/midi-stage/types";
+import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
 import type { PracticeRecommendation } from "@/lib/midi-stage/practice-recommendation";
+import { VENUES } from "@/lib/midi-stage/career";
+import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
+import { ShowPoster } from "./show-poster";
 
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
@@ -112,6 +115,8 @@ function RecentTiming({ parts, guitarMode = false, realGuitar = false }: Pick<Se
 type SessionOverlayProps = {
   mode: "ready" | "paused" | "results";
   songName: string;
+  song?: Song;
+  venueId?: string;
   nextSongName: string;
   busy: boolean;
   demo: boolean;
@@ -258,6 +263,8 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOver
 }
 
 export function SessionOverlay({
+  song,
+  venueId,
   mode,
   songName,
   nextSongName,
@@ -283,7 +290,10 @@ export function SessionOverlay({
   onPractice,
   allowPauseFocus = true,
 }: SessionOverlayProps) {
+  const venue = VENUES.find((place) => place.id === venueId) ?? VENUES[0]!;
+  const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
+  const passage = isResults ? results.practice ?? results.recommendation?.section : practice;
   const isPaused = mode === "paused";
   const needsGuitarMidi = (realGuitar || scoredGuitar) && !guitarMidiReady;
   const resultsVisible = Boolean(isResults);
@@ -327,6 +337,29 @@ export function SessionOverlay({
         aria-labelledby="session-heading"
         aria-busy={busy}
       >
+        <div className="session-ticket">
+          <ShowPoster venueId={venue.id} song={song} />
+          <div className="session-ticket-info">
+            <span className="session-ticket-label">{venue.name}</span>
+            <p className="session-song">{songName}</p>
+            {sections.length > 1 ? (
+              <div className="session-ticket-ribbon" aria-hidden="true">
+                {sections.map((section) => (
+                  <i key={section.id} data-marked={section.start === passage?.start} style={{ flexGrow: section.end - section.start }} />
+                ))}
+              </div>
+            ) : null}
+            {isResults && passage ? <span className="session-ticket-passage">
+              {results.practice ? "Practice" : "Try again"} · {passage.name} · {formatTime(passage.start)}–{formatTime(passage.end)}
+            </span> : null}
+          </div>
+          {isResults ? (
+            <dl className="session-headline-stats">
+              <div><dt>Accuracy</dt><dd>{Math.round(results.accuracy)}<small>%</small></dd></div>
+              <div><dt>Best streak</dt><dd>{results.combo}<small> notes</small></dd></div>
+            </dl>
+          ) : null}
+        </div>
         {isResults ? (
           <>
             <div className="session-eyebrow">
@@ -352,119 +385,108 @@ export function SessionOverlay({
               {results.practice ? ` ${results.practice.name}, take ${results.practice.pass}. Practice score not saved.` : ""}
               {!results.practice && results.newBest && !results.bestSaved ? " Could not save your personal best on this device. Your score is still shown here." : ""}
             </p>
-            <p className="session-song">{songName}</p>
             <p className="session-run-context">{runContext}</p>
             {results.practice ? <PracticeSummary practice={results.practice} /> : null}
 
-            <div className="session-score-block">
-              <span className="session-score-label">
-                {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"}
-              </span>
-              <strong className="session-score">{results.score.toLocaleString()}</strong>
-              <div
-                className="session-stars"
-                role="img"
-                aria-label={`${results.stars} out of 5 stars`}
-              >
-                {Array.from({ length: 5 }, (_, index) => (
-                  <Star
-                    key={index}
-                    size={18}
-                    className={index < results.stars ? "is-earned" : ""}
-                    aria-hidden="true"
-                  />
-                ))}
-              </div>
-              {results.demo ? (
-                <span className="session-save-note">{realGuitar ? "PLAY ALONG · UNSCORED" : "AUTOPLAY · NOT SAVED"}</span>
-              ) : results.practice ? (
-                <span className="session-save-note">PRACTICE · NOT SAVED</span>
-              ) : results.newBest && !results.bestSaved ? (
-                <>
-                  <span className="session-save-note">Score not saved</span>
-                  <span className="session-save-note">
-                    Could not save your personal best on this device. Your score is still shown here.
+            <div className="session-results-grid">
+              <div className="session-results-summary">
+                <div className="session-score-block">
+                  <span className="session-score-label">
+                    {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"}
                   </span>
-                </>
-              ) : results.newBest ? (
-                <span className="session-personal-best">
-                  <Trophy size={14} aria-hidden="true" /> New personal best
-                  {results.previousBest > 0
-                    ? ` · +${(results.score - results.previousBest).toLocaleString()}`
-                    : ""}
-                </span>
-              ) : results.previousBest > 0 ? (
-                <span className="session-save-note">
-                  Personal best {results.previousBest.toLocaleString()}
-                </span>
-              ) : null}
-            </div>
+                  <strong className="session-score">{results.score.toLocaleString()}</strong>
+                  <div
+                    className="session-stars"
+                    role="img"
+                    aria-label={`${results.stars} out of 5 stars`}
+                  >
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <Star
+                        key={index}
+                        size={18}
+                        className={index < results.stars ? "is-earned" : ""}
+                        aria-hidden="true"
+                      />
+                    ))}
+                  </div>
+                  {results.demo ? (
+                    <span className="session-save-note">{realGuitar ? "PLAY ALONG · UNSCORED" : "AUTOPLAY · NOT SAVED"}</span>
+                  ) : results.practice ? (
+                    <span className="session-save-note">PRACTICE · NOT SAVED</span>
+                  ) : results.newBest && !results.bestSaved ? (
+                    <>
+                      <span className="session-save-note">Score not saved</span>
+                      <span className="session-save-note">
+                        Could not save your personal best on this device. Your score is still shown here.
+                      </span>
+                    </>
+                  ) : results.newBest ? (
+                    <span className="session-personal-best">
+                      <Trophy size={14} aria-hidden="true" /> New personal best
+                      {results.previousBest > 0
+                        ? ` · +${(results.score - results.previousBest).toLocaleString()}`
+                        : ""}
+                    </span>
+                  ) : results.previousBest > 0 ? (
+                    <span className="session-save-note">
+                      Personal best {results.previousBest.toLocaleString()}
+                    </span>
+                  ) : null}
+                </div>
 
-            <dl className="session-headline-stats">
-              <div>
-                <dt>Accuracy</dt>
-                <dd>
-                  {Math.round(results.accuracy)}
-                  <small>%</small>
-                </dd>
+                <div className="session-actions">
+                  <Button type="button" onClick={realGuitar && results.demo ? onDemo : needsGuitarMidi ? onConnectGuitar : onRestart} disabled={busy || guitarConnecting} data-session-primary>
+                    <RotateCcw size={16} aria-hidden="true" />
+                    {busy ? "Preparing…" : realGuitar && results.demo ? "Play along again" : needsGuitarMidi ? "Connect guitar MIDI" : "Play again"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={onNext}
+                    disabled={busy}
+                    title={nextSongName ? `Play ${nextSongName}` : undefined}
+                  >
+                    Next song
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+                {nextSongName ? <p className="session-next-song">Up next: {nextSongName}</p> : null}
+                <dl className="session-judgements" aria-label="Note breakdown">
+                  <div>
+                    <dt>Perfect</dt>
+                    <dd>{results.perfect}</dd>
+                  </div>
+                  <div>
+                    <dt>Great</dt>
+                    <dd>{results.great}</dd>
+                  </div>
+                  <div>
+                    <dt>Good</dt>
+                    <dd>{results.good}</dd>
+                  </div>
+                  <div>
+                    <dt>Missed</dt>
+                    <dd>{results.miss}</dd>
+                  </div>
+                </dl>
+                <p className="session-detail-stats">
+                  {results.extra} extra {realGuitar ? results.extra === 1 ? "note" : "notes" : guitarMode ? results.extra === 1 ? "strum" : "strums" : results.extra === 1 ? "press" : "presses"}
+                  {!rhythm && results.holds + results.holdBreaks > 0
+                    ? ` · ${results.holds} holds completed · ${results.holdBreaks} broken`
+                    : ""}
+                </p>
               </div>
-              <div>
-                <dt>Best streak</dt>
-                <dd>
-                  {results.combo}
-                  <small> notes</small>
-                </dd>
+              <div className="session-results-review">
+                {!results.demo && !results.practice && results.recommendation && onPractice ? (
+                  <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
+                ) : null}
+                {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
+                <div className="session-practice-tip">
+                  <span>{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>
+                  <p>{practiceTip(results, rhythm, guitarMode, realGuitar)}</p>
+                </div>
               </div>
-            </dl>
-            <div className="session-actions">
-              <Button type="button" onClick={realGuitar && results.demo ? onDemo : needsGuitarMidi ? onConnectGuitar : onRestart} disabled={busy || guitarConnecting} data-session-primary>
-                <RotateCcw size={16} aria-hidden="true" />
-                {busy ? "Preparing…" : realGuitar && results.demo ? "Play along again" : needsGuitarMidi ? "Connect guitar MIDI" : "Play again"}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={onNext}
-                disabled={busy}
-                title={nextSongName ? `Play ${nextSongName}` : undefined}
-              >
-                Next song
-                <ArrowRight size={16} aria-hidden="true" />
-              </Button>
             </div>
-            {nextSongName ? <p className="session-next-song">Up next: {nextSongName}</p> : null}
-            <dl className="session-judgements" aria-label="Note breakdown">
-              <div>
-                <dt>Perfect</dt>
-                <dd>{results.perfect}</dd>
-              </div>
-              <div>
-                <dt>Great</dt>
-                <dd>{results.great}</dd>
-              </div>
-              <div>
-                <dt>Good</dt>
-                <dd>{results.good}</dd>
-              </div>
-              <div>
-                <dt>Missed</dt>
-                <dd>{results.miss}</dd>
-              </div>
-            </dl>
-            <p className="session-detail-stats">
-              {results.extra} extra {realGuitar ? results.extra === 1 ? "note" : "notes" : guitarMode ? results.extra === 1 ? "strum" : "strums" : results.extra === 1 ? "press" : "presses"}
-              {!rhythm && results.holds + results.holdBreaks > 0
-                ? ` · ${results.holds} holds completed · ${results.holdBreaks} broken`
-                : ""}
-            </p>
-            {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
-            <div className="session-practice-tip">
-              <span>{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>
-              <p>{practiceTip(results, rhythm, guitarMode, realGuitar)}</p>
-            </div>
-            {!results.demo && !results.practice && results.recommendation && onPractice ? (
-              <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
-            ) : null}
             <Button
               type="button"
               variant="ghost"
@@ -481,7 +503,6 @@ export function SessionOverlay({
               <Pause size={14} aria-hidden="true" /> {practice ? "PRACTICE PAUSED" : "SET PAUSED"}{demo ? " · AUTOPLAY" : ""}
             </div>
             <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1} aria-describedby="session-pause-status session-pause-description">Take a breath.</h2>
-            <p className="session-song">{songName}</p>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description" id="session-pause-description">
               {realGuitar
@@ -513,7 +534,6 @@ export function SessionOverlay({
           <>
             <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : "YOUR NEXT SESSION"}</div>
             <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>Take the stage.</h2>
-            <p className="session-song">{songName}</p>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description">
               {realGuitar

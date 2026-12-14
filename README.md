@@ -6,6 +6,22 @@ A browser MIDI rhythm game — real instruments, real play. Built with
 is the React rewrite of the vanilla-JS
 [`midi-stage`](https://github.com/scomofo/midi-stage).
 
+![Open Stage at sunset in Sunburst Amphitheater](screenshots/world-tour-sunburst.jpg)
+
+## World Tour
+
+Play full sets to collect stars. Open **World Tour** to preview five stages and
+select any venue you’ve unlocked. The Rehearsal Garage is open from the start.
+At 12 stars you can play the sunset show at **Sunburst Amphitheater**, shown
+above with a scripted keys performance. Practice and autoplay leave your career
+records alone.
+
+**Focus stage** gives the band and highways the full width of the window.
+The beams, crowd and performers follow the song while the strike line stays put.
+Choose **The room → Calm** for a still stage, or switch off **Tour scenery**
+to play in the original club. See [World Tour graphics](docs/concert-graphics.md)
+for the visual cues and desktop test guide.
+
 ## How it works
 
 - Pick a song from the setlist and a lineup of 1–4 players (drums, keys,
@@ -48,6 +64,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:transcription-benchmark` | Real desktop audio imports vs pinned independent references; [method and limits](docs/transcription-benchmark.md) |
 | `npm run test:guitar` | Authored strings/frets, exact-pitch MIDI, arcade strums, holds and touch |
 | `npm run test:guitar-import` | Desktop MusicXML/string-fret imports, correction/export, reload and exact-pitch playback |
+| `npm run test:tour` | World Tour selection, replay scores, motion settings and strike alignment |
 | `npm run test:graphics` | Concert rendering, lane targets, reduced motion and saved/live strum arrows |
 
 ## Player experience
@@ -84,8 +101,6 @@ settings panel pauses the set. Resume is deliberate. The game bundles its fonts
 locally, and the keyboard/piano controls support focus and touch cancellation.
 See `docs/player-polish.md` for the acceptance boundary.
 
-The [concert graphics pass](docs/concert-graphics.md) adds richer highways and
-club scenery, song-synced lighting, section color fades and backing-audio response.
 A next-strum cue stays readable above the highway. **Strum arrows** offers an optional, saved ↓ down / ↑ up practice
 pattern on guitar and rhythm charts. These are beat-grid suggestions, not
 directions detected from imported recordings or an additional scoring rule.

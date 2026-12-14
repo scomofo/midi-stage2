@@ -450,71 +450,99 @@ export function createClubArt(w: number, h: number, dpr: number): HTMLCanvasElem
   return canvas;
 }
 
+/** Rasterize the bevel, halo and family-specific marks once. The visible
+ * face spans 164 × 48 within a padded 224 × 104 texture, centered on its hit. */
 export function createNoteArt(
   color: string,
-  drum: boolean,
+  instrument: Instrument | "rhythm",
+  lane: number,
   strum?: StrumDirection,
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
-  canvas.width = 192;
-  canvas.height = 80;
+  canvas.width = 224;
+  canvas.height = 104;
   const c = canvas.getContext("2d")!;
+  c.translate(112, 52);
+  const drum = instrument === "drums";
   const face = (y: number, inset: number) => {
+    const w = 82 - inset;
+    const h = 24 - inset * 0.65;
     c.beginPath();
-    if (drum) c.ellipse(96, y, 80 - inset, 25 - inset * 0.2, 0, 0, Math.PI * 2);
-    else {
-      c.moveTo(30 + inset, y - 23);
-      c.lineTo(162 - inset, y - 23);
-      c.lineTo(178 - inset, y);
-      c.lineTo(161 - inset, y + 23);
-      c.lineTo(31 + inset, y + 23);
-      c.lineTo(14 + inset, y);
+    if (drum) {
+      c.ellipse(0, y, w, h, 0, 0, Math.PI * 2);
+    } else if (instrument === "bass") {
+      c.roundRect(-w, y - h, 2 * w, 2 * h, 8);
+    } else {
+      const bevel = instrument === "guitar" ? 26 : 14;
+      c.moveTo(bevel - w, y - h);
+      c.lineTo(w - bevel, y - h);
+      c.lineTo(w, y);
+      c.lineTo(w - bevel, y + h);
+      c.lineTo(bevel - w, y + h);
+      c.lineTo(-w, y);
       c.closePath();
     }
   };
-  face(47, 0);
-  c.fillStyle = "#03070d";
+  face(5, 0);
+  c.fillStyle = "#080c17";
+  c.shadowColor = color;
+  c.shadowBlur = 22;
   c.fill();
+  c.shadowBlur = 0;
   c.strokeStyle = color;
   c.lineWidth = 2;
   c.stroke();
-  const bevel = c.createLinearGradient(0, 13, 0, 65);
-  bevel.addColorStop(0, "#f6f3e7");
-  bevel.addColorStop(0.2, color);
-  bevel.addColorStop(0.7, color);
-  bevel.addColorStop(1, "#18262d");
-  face(37, 0);
+  const bevel = c.createLinearGradient(0, -24, 0, 24);
+  bevel.addColorStop(0, "#fffbee");
+  bevel.addColorStop(0.24, color);
+  bevel.addColorStop(0.8, color);
+  bevel.addColorStop(1, "#435362");
+  face(0, 0);
   c.fillStyle = bevel;
   c.fill();
-  c.strokeStyle = "rgba(245,246,236,0.85)";
-  c.lineWidth = 1.5;
+  c.strokeStyle = "rgba(255,255,255,0.86)";
+  c.lineWidth = 2.4;
   c.stroke();
-  face(36, 8);
-  c.fillStyle = "rgba(6,17,26,0.28)";
+  face(0, 9);
+  c.fillStyle = strum ? "#152134" : "rgba(10,16,32,0.28)";
   c.fill();
+  c.fillStyle = c.strokeStyle = "#fffdf0";
+  c.lineWidth = 6;
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  c.beginPath();
   if (strum) {
-    // Explicit hand-motion arrow, separate from the note's travel direction.
-    const tip = strum === "down" ? 50 : 23;
-    const tail = strum === "down" ? 23 : 50;
-    const wing = strum === "down" ? 39 : 34;
-    c.strokeStyle = "#f4fff5";
-    c.lineWidth = 5;
-    c.lineCap = "round";
-    c.lineJoin = "round";
-    c.beginPath();
-    c.moveTo(96, tail);
-    c.lineTo(96, tip);
-    c.moveTo(80, wing);
-    c.lineTo(96, tip);
-    c.lineTo(112, wing);
+    const direction = strum === "down" ? 1 : -1;
+    c.moveTo(0, -14 * direction);
+    c.lineTo(0, 14 * direction);
+    c.moveTo(-20, 0);
+    c.lineTo(0, 14 * direction);
+    c.lineTo(20, 0);
     c.stroke();
+  } else if (drum && lane === 1) {
+    // Snare dot, twin toms, cymbal slashes and kick bar follow the drum map.
+    c.ellipse(0, 0, 15, 10, 0, 0, Math.PI * 2);
+    c.fill();
+  } else if (drum && lane === 3) {
+    for (const x of [-17, 17]) {
+      c.moveTo(x + 10, 0);
+      c.arc(x, 0, 10, 0, Math.PI * 2);
+    }
+    c.fill();
+  } else if (drum && lane >= 2) {
+    const count = lane === 2 ? 1 : lane - 2;
+    for (let i = 0; i < count; i++) {
+      const x = (i - (count - 1) / 2) * 25;
+      c.moveTo(x - 10, 10);
+      c.lineTo(x + 10, -10);
+    }
+    c.stroke();
+  } else if (instrument === "bass") {
+    c.fillRect(-46, -10, 92, 6);
+    c.fillRect(-46, 4, 92, 6);
   } else {
-    c.fillStyle = "#f4fff5";
-    c.beginPath();
-    c.roundRect(50, 29, 92, 8, 4);
+    c.roundRect(-46, -4, 92, 8, 4);
     c.fill();
   }
-  c.fillStyle = "rgba(255,255,255,0.35)";
-  c.fillRect(40, 18, 112, 2);
   return canvas;
 }

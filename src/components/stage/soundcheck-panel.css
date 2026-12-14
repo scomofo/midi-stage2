@@ -1,0 +1,38 @@
+.soundcheck-label {
+  margin-left: auto;
+  color: var(--color-accent);
+  font: 600 .6875rem var(--font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.soundcheck-route {
+  display: grid;
+  grid-template-columns: 7.5rem repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.soundcheck-route > p { grid-column: 2 / -1; }
+.soundcheck-instrument {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 600;
+}
+.soundcheck-instrument small {
+  display: block;
+  font: 500 .625rem var(--font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.soundcheck-route[data-active="true"] {
+  background: color-mix(in srgb, var(--color-accent) 6%, transparent);
+  border-color: var(--color-accent);
+}
+.soundcheck-route[data-active="true"] .soundcheck-instrument {
+  color: var(--color-accent);
+}
+.soundcheck-route[data-active="true"] svg {
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--color-accent) 65%, transparent));
+}

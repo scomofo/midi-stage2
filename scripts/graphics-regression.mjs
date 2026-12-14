@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { checkGraphicsAudio } from './graphics-audio.mjs';
 
 const url = process.argv[2] || 'http://127.0.0.1:8082';
+const desktopOnly = process.argv.includes('--desktop-only');
 const output = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
 if (output) {
   assert.ok(output.startsWith('/workspace/screenshots/'));
@@ -45,6 +46,7 @@ try {
   await page.getByRole('button', { name: 'Focus stage', exact: true }).click();
   await page.waitForTimeout(2500);
   await page.waitForFunction(() => window.liveGraphics?.state.strumGuide === true);
+  assert.equal(await page.evaluate(() => window.liveGraphics.state.crowdReaction), null, 'autoplay must not earn a crowd response');
   await page.waitForFunction(() => document.querySelector('[aria-label="Next suggested strum"]')?.textContent.includes('NEXT STRUM'));
   await page.evaluate(() => { window.strumJudge = window.liveGraphics.state.judges.get('guitar'); });
   await strum.uncheck();
@@ -54,9 +56,11 @@ try {
   assert.equal(await page.evaluate(() => window.liveGraphics.state.judges.get('guitar') === window.strumJudge), true,
     'toggling arrows during play must not rebuild the scoring session');
   if (output) await page.screenshot({ path: `${output}/concert-desktop.png`, fullPage: true });
-  await page.setViewportSize({ width: 390, height: 844 });
-  if (output) await page.screenshot({ path: `${output}/concert-mobile.png`, fullPage: true });
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  if (!desktopOnly) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (output) await page.screenshot({ path: `${output}/concert-mobile.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.waitForTimeout(200);
   const pausedCue = await page.getByLabel('Next suggested strum', { exact: true }).innerText();
@@ -103,12 +107,15 @@ try {
   await assertCue('following');
   assert.equal(await page.evaluate(() => window.cueBoundary.note.state), 2, 'cue must advance when the judge marks a miss');
   await page.evaluate(() => {
-    const { next, keys } = window.cueBoundary;
+    const { judge, next, keys } = window.cueBoundary;
+    judge.stats.combo = 9;
     window.cueClock = next.time;
     document.body.dispatchEvent(new KeyboardEvent('keydown', { code: keys[next.lane], bubbles: true }));
     document.body.dispatchEvent(new KeyboardEvent('keyup', { code: keys[next.lane], bubbles: true }));
     if (next.state !== 1) throw Error('The next cue must still accept real keyboard scoring');
   });
+  await page.waitForFunction(() => window.liveGraphics.state.crowdReaction?.kind === 'streak' &&
+    window.liveGraphics.state.crowdReaction.time === window.cueBoundary.next.time);
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.evaluate(async () => {
     const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
@@ -155,13 +162,15 @@ try {
       renderer.resize();
       const song = makeOpenStage('expert');
       if (mode === 'rhythm' || mode === 'strum-rhythm') song.matching = 'rhythm';
-      const players = defaultPlayers().map((p) => ({ ...p, enabled: mode === 'band' || mode === 'miss-band' || mode === 'strum-band' || p.id === (mode === 'strum-guitar' ? 'guitar' : 'keys') }));
+      const fullBand = ['band', 'miss-band', 'hit-band', 'sustain-band', 'overdrive', 'section', 'crowd', 'strum-band'].includes(mode);
+      const players = defaultPlayers().map((p) => ({ ...p, enabled: fullBand || p.id === (mode === 'strum-guitar' ? 'guitar' : 'keys') }));
       const judges = new Map(players.filter((p) => p.enabled).map((p) => [p.id,
         new Judge(makeChart(song, p), { speed: 1, difficulty: 'standard', drums: p.type === 'drums', onJudge() {} })]));
       const state = { song, players, judges, status: 'playing', demo: false,
         speed: 1, t: 21.8, now: 10, energy: 0.72, trauma: 0, bloom: 0, combo: 12,
         particles: [], flashes: [], callouts: [], pressed: new Map(), reduced,
         feel: withPreset(mode === 'calm' ? 'calm' : 'house'), strumGuide: mode.startsWith('strum-') };
+      if (mode === 'section') state.t = song.sections[1].time + 0.36;
       if (mode === 'band') {
         const bank = { image: null, ready: Promise.resolve() };
         const delayed = new StageRenderer(canvas, bank);
@@ -293,11 +302,185 @@ try {
       }
       // Hit feedback uses the real spawn path and stays anchored after resize.
       const g = renderer.geom.get(mode === 'strum-guitar' ? 'guitar' : 'keys');
-      const point = g.point(0.5, 1);
+      if (mode === 'sustain-band') {
+        const player = players.find((entry) => entry.id === 'keys');
+        const makeSustainJudge = () => new Judge(makeChart(song, player), {
+          speed: 1, difficulty: 'standard', drums: false, onJudge() {},
+        });
+        const judge = state.judges.get('keys');
+        const note = judge.notes.filter((entry) => entry.duration >= 1.8).at(-1);
+        if (!note) throw Error('Band fixture needs a long sustain');
+        judge.hit(note.time, note.lane, 'band-sustain');
+        state.t = note.time + 0.65;
+        const ctx = renderer.ctx;
+        const originals = Object.fromEntries(['beginPath', 'moveTo', 'lineTo', 'stroke', 'drawImage']
+          .map((name) => [name, ctx[name]]));
+        const outcome = renderer.paintHoldOutcome;
+        const melodicArt = new Set([...renderer.noteArt].filter(([key]) => key.includes(':false:')).map(([, art]) => art));
+        let path, markers, events, outcomes;
+        ctx.beginPath = function () { path = []; return originals.beginPath.call(this); };
+        for (const name of ['moveTo', 'lineTo']) ctx[name] = function (x, y) {
+          path.push([x, y]);
+          return originals[name].call(this, x, y);
+        };
+        ctx.stroke = function (...args) {
+          if (path.length === 3 && this.lineJoin === 'round' && String(this.strokeStyle).startsWith('rgba(232, 255, 244,')) {
+            markers.push(path);
+            events.push('sustain');
+          }
+          return originals.stroke.apply(this, args);
+        };
+        ctx.drawImage = function (art, ...args) {
+          if (melodicArt.has(art)) events.push('note');
+          return originals.drawImage.call(this, art, ...args);
+        };
+        renderer.paintHoldOutcome = function (...args) {
+          outcomes.push({ x: args[0], y: args[1], complete: args[3], animated: args[5] });
+          return outcome.apply(this, args);
+        };
+        const capture = (scene) => {
+          path = []; markers = []; events = []; outcomes = [];
+          renderer.draw(scene);
+          return { markers, events, outcomes };
+        };
+        try {
+          const held = capture(state);
+          if (reduced ? held.markers.length !== 0 : held.markers.length === 0) throw Error('Sustain movement did not respect reduced motion');
+          if (!reduced) {
+            if (new Set(held.markers.map((marker) => JSON.stringify(marker))).size !== held.markers.length) {
+              throw Error('The same held note drew duplicate sustain markers');
+            }
+            if (!held.events.includes('note') || held.events.lastIndexOf('sustain') > held.events.indexOf('note')) {
+              throw Error('Sustain markers must draw behind incoming melodic note faces');
+            }
+            const edge = [0, 1].flatMap((depth) => [g.point(note.lane, depth).x, g.point(note.lane + 1, depth).x]);
+            if (held.markers.flat().some(([x, y]) => x < Math.min(...edge) || x > Math.max(...edge) || y >= g.hit)) {
+              throw Error('Sustain markers escaped the held lane');
+            }
+            const frozen = capture({ ...state, status: 'paused', now: 89 });
+            if (JSON.stringify(frozen.markers) !== JSON.stringify(held.markers)) throw Error('Sustain markers moved while paused');
+            const advanced = capture({ ...state, t: state.t + 0.11 });
+            if (JSON.stringify(advanced.markers) === JSON.stringify(held.markers)) throw Error('Sustain markers did not follow the song clock');
+            if (capture({ ...state, feel: withPreset('calm') }).markers.length ||
+              capture({ ...state, feel: { ...state.feel, trails: 0 } }).markers.length) {
+              throw Error('Calm or Trails Off still added sustain motion');
+            }
+          }
+          for (const complete of [true, false]) {
+            const testJudge = makeSustainJudge();
+            testJudge.hit(note.time, note.lane, 'outcome');
+            const at = complete ? note.time + note.duration - 0.06 : note.time + 0.42;
+            if (complete) testJudge.tick(at);
+            else testJudge.release('outcome', at);
+            const scene = { ...state, t: at + 0.05, judges: new Map(state.judges).set('keys', testJudge) };
+            const strike = g.point(note.lane + 0.5, 1);
+            const { outcomes: result } = capture(scene);
+            if (result.length !== 1 || result[0].complete !== complete || result[0].animated === reduced ||
+              result[0].x !== strike.x || result[0].y !== strike.y) throw Error('Sustain outcome did not match the Judge or strike lane');
+            if (capture({ ...scene, t: at + 0.5 }).outcomes.length) throw Error('Sustain outcome did not expire');
+          }
+        } finally {
+          renderer.paintHoldOutcome = outcome;
+          for (const [name, fn] of Object.entries(originals)) ctx[name] = fn;
+        }
+        renderer.draw(state);
+      }
       if (mode === 'hit') {
-        spawnHitJuice(state.particles, 'perfect', point.x, point.y, '#8fd4c4', reduced, 'keys', 0, 100);
+        spawnHitJuice(state.particles, 'perfect', 'keys', 0, '#8fd4c4', reduced, state.feel.juice, 100);
         state.particles.forEach((p) => { p.life = p.max * 0.18; });
         state.flashes.push({ player: 'keys', lane: 0, until: 10.2, kind: 'hit' });
+      }
+      if (mode === 'hit-band') {
+        const before = renderer.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const lane = g.n - 1;
+        const point = g.point(lane + 0.5, 1);
+        spawnHitJuice(state.particles, 'perfect', 'keys', lane, '#8fd4c4', reduced, 0);
+        if (state.particles.length) throw Error('Zero hit effects still spawn particles');
+        spawnHitJuice(state.particles, 'perfect', 'keys', lane, '#8fd4c4', reduced, state.feel.juice);
+        for (const p of state.particles) {
+          p.life = 0.08;
+          p.x += p.vx * p.life;
+          p.y += p.vy * p.life;
+        }
+        renderer.draw(state);
+        const after = renderer.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let changed = 0;
+        for (let i = 0; i < before.length; i += 4) {
+          if (before[i] === after[i] && before[i + 1] === after[i + 1] && before[i + 2] === after[i + 2]) continue;
+          const x = (i / 4 % canvas.width) / renderer.dpr;
+          const y = Math.floor(i / 4 / canvas.width) / renderer.dpr;
+          changed++;
+          if (Math.abs(x - point.x) > point.width / g.n || y < point.y - 36) {
+            throw Error('The outer-lane hit effects escaped the strike area');
+          }
+        }
+        if (reduced ? changed !== 0 : changed === 0) throw Error('Hit visibility did not respect reduced motion');
+        const stress = [];
+        for (let i = 0; i < 100; i++) spawnHitJuice(stress, 'perfect', 'keys', lane, '#8fd4c4', false, 1, 100);
+        if (stress.length > 224) throw Error('Hit effects exceed their particle budget');
+      }
+      if (mode === 'overdrive') {
+        const off = canvas.toDataURL();
+        state.overdriveActive = true;
+        state.overdriveMeter = 64;
+        renderer.draw(state);
+        const active = canvas.toDataURL();
+        if (active === off) throw Error('Overdrive needs visible lighting');
+        renderer.draw({ ...state, now: 123 });
+        if (canvas.toDataURL() !== active) throw Error('Overdrive lighting drifted from the song clock');
+        if (state.particles.length !== 0) throw Error('Overdrive must not emit highway particles');
+        // The crowd has a separate control and also responds to Overdrive.
+        const lightsOff = { ...state, feel: { ...state.feel, lights: 0, crowd: 0 } };
+        renderer.draw(lightsOff);
+        const unlit = canvas.toDataURL();
+        renderer.draw({ ...lightsOff, overdriveActive: false });
+        if (canvas.toDataURL() !== unlit) throw Error('Overdrive ignored the stage light setting');
+        renderer.draw(state);
+      }
+      if (mode === 'crowd') {
+        const originalCrowd = renderer.crowd;
+        const ctx = renderer.ctx;
+        renderer.crowd = [{ x: 0.11, y: 0.85, s: 2, phase: 5.4 },
+          { x: 0.89, y: 0.84, s: 2, phase: 4.8 }, { x: 0.5, y: 0.94, s: 1.8, phase: 3 }];
+        const reaction = { kind: 'overdrive', time: state.t - 0.68, strength: 1 };
+        const active = { ...state, crowdReaction: reaction };
+        const paused = { ...active, status: 'paused' };
+        const crowdPixels = (scene) => {
+          renderer.draw(scene);
+          ctx.setTransform(renderer.dpr, 0, 0, renderer.dpr, 0, 0);
+          ctx.clearRect(0, 0, width, height);
+          renderer.paintCrowd(scene);
+          return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        };
+        const equal = (before, after) => before.every((value, i) => value === after[i]);
+        try {
+          const before = crowdPixels(state);
+          const after = crowdPixels(active);
+          let left = 0;
+          let right = 0;
+          for (let i = 0; i < before.length; i += 4) {
+            if (before[i] === after[i] && before[i + 1] === after[i + 1] && before[i + 2] === after[i + 2] &&
+              before[i + 3] === after[i + 3]) continue;
+            const x = (i / 4 % canvas.width) / canvas.width;
+            if (x < 0.24) left++;
+            else if (x > 0.76) right++;
+            else throw Error('Crowd reaction reached into the middle of the stage');
+          }
+          if (reduced ? left || right : !left || !right) throw Error('Crowd reaction did not respect motion settings');
+          if (!equal(crowdPixels(paused), crowdPixels({ ...paused, now: 123 }))) throw Error('Crowd animation drifted while paused');
+          const afterSongTime = { ...active, t: state.t + 2.4 };
+          if (!equal(crowdPixels(afterSongTime), crowdPixels({ ...afterSongTime, crowdReaction: null }))) {
+            throw Error('Crowd reaction did not settle after the wave');
+          }
+          const calm = { ...active, feel: withPreset('calm') };
+          if (!equal(crowdPixels(calm), crowdPixels({ ...calm, crowdReaction: null }))) throw Error('Crowd reacted in Calm');
+          const off = { ...active, feel: { ...active.feel, crowd: 0 } };
+          if (crowdPixels(off).some((value) => value !== 0)) throw Error('Crowd Off still drew audience pixels');
+        } finally {
+          renderer.crowd = originalCrowd;
+        }
+        state.crowdReaction = reaction;
+        renderer.draw(state);
       }
       if (mode === 'hit') {
         state.callouts.push(
@@ -311,7 +494,7 @@ try {
           labels.push(label);
           if (label === 'PERFECT') {
             const point = this.getTransform().transformPoint({ x: args[0], y: args[1] });
-            gradePositions.push(point.y / renderer.dpr);
+            gradePositions.push({ x: point.x / renderer.dpr, y: point.y / renderer.dpr });
           }
           return text.call(this, label, ...args);
         };
@@ -319,7 +502,11 @@ try {
         if (labels.filter((label) => label === 'PERFECT').length !== 1 || labels.includes('GREAT') || !labels.includes('25 STREAK')) {
           throw Error('Chord judgments overlap or hide the streak milestone');
         }
-        if (gradePositions.some((y) => y <= g.hit + 24 || y >= height - 20)) {
+        if (width >= 1000) {
+          if (gradePositions.some(({ x, y }) => x <= width * 0.78 || x >= width || y <= height * 0.4 || y >= g.hit)) {
+            throw Error('Solo judgment must stay in the right wing, clear of the highway');
+          }
+        } else if (gradePositions.some(({ y }) => y <= g.hit + 24 || y >= height - 20)) {
           throw Error('Hit feedback must stay below the note path and above the footer');
         }
       }
@@ -366,9 +553,12 @@ try {
     };
   });
   const results = [];
-  for (const [width, height] of [[1100, 600], [366, 420]]) {
+  const sizes = desktopOnly ? [[1100, 600]] : [[1100, 600], [366, 420]];
+  for (const [width, height] of sizes) {
     await page.setViewportSize({ width: Math.max(390, width), height: Math.max(844, height) });
-    for (const mode of ['chords', 'rhythm', 'band', 'miss-band', 'hit', 'sustain', 'calm', 'strum-guitar', 'strum-rhythm', 'strum-band']) {
+    const modes = ['chords', 'rhythm', 'band', 'miss-band', 'hit', 'sustain', 'calm', 'strum-guitar', 'strum-rhythm', 'strum-band'];
+    if (width === 1100) modes.push('hit-band', 'overdrive', 'sustain-band', 'section', 'crowd');
+    for (const mode of modes) {
       results.push(await page.evaluate(([w, h, m]) => window.renderGraphics(w, h, m), [width, height, mode]));
       if (output) {
         // Export the fixed fixture canvas itself; it is independent of the
@@ -380,6 +570,12 @@ try {
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'chords', true), [width, height]));
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'sustain', true), [width, height]));
     results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'miss-band', true), [width, height]));
+    if (width === 1100) {
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'hit-band', true), [width, height]));
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'overdrive', true), [width, height]));
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'sustain-band', true), [width, height]));
+      results.push(await page.evaluate(([w, h]) => window.renderGraphics(w, h, 'crowd', true), [width, height]));
+    }
   }
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ ok: true, audio, results }, null, 2));

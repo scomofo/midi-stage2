@@ -194,10 +194,15 @@ try {
     const dispatched = p.clicks.filter((event) => event.generation === generation);
     if (dispatched.length !== 4 || !dispatched[0].accent) throw Error('Count-in must dispatch four actual Web Audio clicks');
   });
-  const noBestAccess = async () => assert.deepEqual(await page.evaluate(() => {
-    const p = window.practiceProbe;
-    return { reads: p.bestReads, writes: p.bestWrites };
-  }), { reads: [], writes: [] }, 'Practice must neither read nor write full-song personal records');
+  const careerBeforePractice = await page.evaluate(() => localStorage.getItem('midi-stage-career-v1'));
+  const noBestAccess = async () => {
+    assert.equal(await page.evaluate(() => localStorage.getItem('midi-stage-career-v1')), careerBeforePractice,
+      'practice takes must not earn World Tour stars or achievements');
+    assert.deepEqual(await page.evaluate(() => {
+      const p = window.practiceProbe;
+      return { reads: p.bestReads, writes: p.bestWrites };
+    }), { reads: [], writes: [] }, 'Practice must neither read nor write full-song personal records');
+  };
   const importFile = async (file, title) => {
     const opener = page.getByRole('button', { name: 'Import songs', exact: true });
     if (!await opener.isVisible()) await page.getByRole('button', { name: 'Open setlist', exact: true }).click();

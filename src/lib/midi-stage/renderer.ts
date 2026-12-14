@@ -1,14 +1,17 @@
+import { createTourArt } from "./tour-art";
+import { paintTourBand } from "./tour-band";
+import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
-import { Judge, clamp, currentHarmony, keyLabel, KEYS } from "./engine";
+import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
 import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
 import { getPerformerAtlas, PERFORMER_CELLS, type PerformerAtlas } from "./performer-assets";
 import { suggestedStrum } from "./strum-guide";
-import { concertCue, type ConcertCue, type MusicEnergy } from "./concert-cues";
+import { preceding, concertCue, crowdWave, overdriveCue, performerPose, type ConcertCue, type CrowdReaction, type MusicEnergy } from "./concert-cues";
 import { nextVisibleLaneTimes, rendererBeatStart, rendererNoteWindow } from "./renderer-window";
 import type { Venue } from "./career";
-import { paintBackline, paintVenueScenery } from "./stage-scenery";
+import { paintBackline, paintOverdriveLighting, paintSectionTransition, paintVenueScenery } from "./stage-scenery";
 
 const GRADE_COLOR: Record<Grade, string> = {
   perfect: "#8fd4c4",
@@ -29,6 +32,12 @@ const GRADE_LABEL: Record<Grade, string> = {
 };
 
 const STRING_GAUGES = [0, 1, 1.15, 1.3, 1.7, 2.1, 2.6] as const;
+const BAND_FIGURES = [
+  { id: "keys", x: 0.35 },
+  { id: "drums", x: 0.45 },
+  { id: "guitar", x: 0.58 },
+  { id: "bass", x: 0.68 },
+] as const;
 
 type Geom = {
   point: (
@@ -42,6 +51,7 @@ type Geom = {
 };
 
 export type DrawState = {
+  tour?: boolean;
   song: Song;
   players: Player[];
   judges: Map<Instrument, Judge>;
@@ -54,6 +64,7 @@ export type DrawState = {
   trauma: number;
   bloom: number;
   combo: number;
+  crowdReaction?: CrowdReaction | null;
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
@@ -79,6 +90,12 @@ function noise(n: number) {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
+
+const BREAKUP = Array.from({ length: 18 }, (_, i) => ({
+  x: (noise(i * 3.17 + 1.4) - 0.5) * 1.85,
+  y: (noise(i * 5.91 + 2.2) - 0.5) * 1.85,
+  size: 0.1 + noise(i * 2.4) * 0.24,
+}));
 
 const MOVING_HEADS = [
   { i: 1, tint: "#c4a882", park: 0.21, spread: 0.12 },
@@ -146,7 +163,8 @@ export class StageRenderer {
   crowd: { x: number; y: number; s: number; phase: number }[] = [];
   geom = new Map<Instrument, Geom>();
   active: Player[] = [];
-  private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: "#8fd4c4", secondary: "#c4a882" };
+  private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, lift: 0.26, bass: 0, level: 0, primary: "#8fd4c4", secondary: "#c4a882", sectionProgress: null };
+  private sceneryKey = "";
   private clubArt: HTMLCanvasElement | null = null;
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
@@ -196,7 +214,19 @@ export class StageRenderer {
     this.dpr = dpr;
     this.canvas.width = Math.round(this.w * this.dpr);
     this.canvas.height = Math.round(this.h * this.dpr);
-    this.clubArt = this.w > 0 && this.h > 0 ? createClubArt(this.w, this.h, this.dpr) : null;
+    this.clubArt = null;
+    this.sceneryKey = "";
+  }
+
+  private scenery(state: DrawState) {
+    const key = state.tour === false ? "classic" : state.activeVenue?.id ?? "garage";
+    if (!this.clubArt || key !== this.sceneryKey) {
+      this.clubArt = state.tour === false
+        ? createClubArt(this.w, this.h, this.dpr)
+        : createTourArt(key, this.w, this.h, this.dpr);
+      this.sceneryKey = key;
+    }
+    return this.clubArt;
   }
 
   hitTest(x: number, y: number): { player: Player; lane: number } | null {
@@ -220,30 +250,55 @@ export class StageRenderer {
     if (!w || !h) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const shake = state.reduced ? 0 : state.trauma * state.trauma * state.feel.shake;
+    const quiet = state.reduced || state.feel.preset === "calm";
+    // Keep every layer, including the classic room and its adjustable heads,
+    // immune to hit-driven camera and lighting changes in quiet modes.
+    if (quiet) state = { ...state, reduced: true, bloom: 0, trauma: 0, energy: 0.32 };
+    const tour = state.tour !== false;
+    const backdrop = this.scenery(state);
+    const shake = quiet ? 0 : state.trauma * state.trauma * state.feel.shake;
     const ox = shake ? (noise(state.now * 41) - 0.5) * 8 * shake : 0;
     const oy = shake ? (noise(state.now * 53 + 2) - 0.5) * 6 * shake : 0;
-    const punch = state.reduced ? 0 : state.bloom * 0.012 * state.feel.punch;
+    const punch = quiet ? 0 : state.bloom * 0.012 * state.feel.punch;
+    this.cue = concertCue(state.song, state.t, quiet, state.music);
+    const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
+    const boost = state.overdriveActive && state.feel.lights > 0
+      ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
+
     ctx.save();
+    if (shake) {
+      ctx.fillStyle = "#080b12";
+      ctx.fillRect(0, 0, w, h);
+    }
     ctx.translate(w * 0.5 + ox, h * 0.5 + oy);
     ctx.scale(1 + punch, 1 + punch);
     ctx.translate(-w * 0.5, -h * 0.5);
-
-    this.cue = concertCue(state.song, state.t, state.reduced || state.feel.preset === "calm", state.music);
-    this.paintHouse(state);
+    if (tour) {
+      ctx.drawImage(backdrop, 0, 0, w, h);
+      const dim = 0.35 * (1 - state.feel.lights) + (state.t < 0 && !quiet ? 0.4 : 0);
+      ctx.fillStyle = hexA("#060b17", dim);
+      ctx.fillRect(0, 0, w, h);
+      paintTourRig(ctx, w, h, state, this.cue, boost);
+    } else {
+      this.paintHouse(state);
+      this.paintTruss(state);
+      paintSectionTransition(ctx, w, h, this.cue, state.feel.lights * (boost ? 0.32 : 1));
+    }
+    // The original user-adjustable moving heads and gobos sit over the house rig.
     this.paintSpots(state);
-    this.paintCrowd(state);
-    this.paintTruss(state);
-    paintBackline(ctx, w, h, state);
+    if (boost) {
+      paintOverdriveLighting(ctx, w, tour ? h * 0.68 : h, boost, state.feel.juice, state.activeVenue?.pyroIntensity ?? 1);
+    }
+    if (!tour) paintBackline(ctx, w, h, state);
     this.paintBand(state);
-    if (state.overdriveActive) this.paintPyrotechnics(state);
-    const geom = this.paintHighways(state);
-    this.paintParticles(state, geom);
-    this.paintVignette(state);
-    // Judgment text stays readable on the apron, outside the stage lighting.
-    this.paintCallouts(state, geom);
-
+    this.paintCrowd(state);
+    if (!tour) this.paintVignette(state);
     ctx.restore();
+
+    // Keep the projection and all feedback in the same coordinates as hitTest.
+    if (tour) paintTourLabel(ctx, w, h, state);
+    const geom = this.paintHighways(state);
+    this.paintCallouts(state, geom);
   }
 
   private paintHouse(state: DrawState) {
@@ -523,8 +578,9 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalCompositeOperation = "screen";
+    const fullRig = state.players.filter((p) => p.enabled).length < 3;
     for (const c of MOVING_HEADS) {
-      const { originX, aimX, landY } = aimHead(cue, state.reduced, t, w, h, c);
+      const { originX, aimX, landY } = aimHead(cue, state.reduced, t, w, state.tour === false ? h : h * 0.46, c);
       const pulse = 0.68 + this.cue.pulse * 0.22 + this.cue.drive * 0.1;
       const tint = c.i % 2 ? this.cue.secondary : this.cue.primary;
       const a = (0.12 + e * 0.1 + state.bloom * 0.16) * lights * pulse;
@@ -561,7 +617,7 @@ export class StageRenderer {
         state.reduced,
         1,
       );
-      if (gobo !== "open") {
+      if (fullRig && gobo !== "open") {
         this.paintGobo(
           ctx,
           gobo,
@@ -685,11 +741,11 @@ export class StageRenderer {
     ctx.fillStyle = hexA(tint, a * 0.72);
 
     if (pattern === "breakup") {
-      for (let i = 0; i < 18; i++) {
+      for (let i = 0; i < BREAKUP.length; i++) {
         const wobble = live && motion === "drift" ? Math.sin(t * 1.1 + i) * rx * 0.04 : 0;
-        const px = (noise(i * 3.17 + 1.4) - 0.5) * rx * 1.85 + wobble;
-        const py = (noise(i * 5.91 + 2.2) - 0.5) * ry * 1.85;
-        const s = 0.1 + noise(i * 2.4) * 0.24;
+        const { x, y, size: s } = BREAKUP[i]!;
+        const px = x * rx + wobble;
+        const py = y * ry;
         ctx.beginPath();
         ctx.ellipse(px, py, rx * s, ry * s * 0.7, i * 0.7, 0, Math.PI * 2);
         ctx.fill();
@@ -741,31 +797,37 @@ export class StageRenderer {
 
   private paintCrowd(state: DrawState) {
     const { ctx, w, h } = this;
+    if (state.tour !== false) return paintTourAudience(ctx, w, h, state, this.cue);
     const crowd = state.feel.crowd;
     if (crowd < 0.03) return;
     const e = Math.min(1, state.energy * 0.8 + this.cue.drive * 0.4);
     const pulse = 0.7 + this.cue.pulse * 0.3;
     const lift = 1 + state.bloom * 0.65;
-    const geometricBloom = state.reduced ? 0 : state.bloom;
-    const highCombo = state.combo >= 25 || Boolean(state.overdriveActive);
+    const quiet = state.reduced || state.feel.preset === "calm";
+    const geometricBloom = quiet ? 0 : state.bloom;
+    const reaction = !quiet && !state.demo && (state.status === "playing" || state.status === "paused")
+      ? state.crowdReaction : null;
+    const elapsed = reaction ? (state.t - reaction.time) / state.speed : -1;
 
     for (const c of this.crowd) {
       const gallery = c.y < 0.55;
+      const inSideRows = !gallery && (c.x < 0.19 || c.x > 0.81);
+      const s = c.s * Math.min(1, w / 600);
+      const response = inSideRows && reaction && elapsed > 0 && elapsed < 2.35
+        ? crowd * crowdWave(reaction, elapsed, (c.y - 0.69) * 1.5 + c.phase * 0.016 + (c.x > 0.81 ? 0.08 : 0))
+        : 0;
+      const rise = response * s * 4.5;
       const twinkle = state.reduced
         ? 0.7
         : 0.32 + 0.68 * (0.5 + 0.5 * Math.sin(this.cue.clock * (gallery ? 1.7 : 2.4) + c.phase));
       // Foreground silhouettes stay in the wings, behind the opaque highway.
-      if (!gallery && (c.x < 0.19 || c.x > 0.81)) {
-        const sway =
-          state.reduced || state.feel.preset === "calm"
-            ? 0
-            : Math.sin(this.cue.clock * 1.4 + c.phase) * 2;
+      if (inSideRows) {
+        const sway = quiet ? 0 : Math.sin(this.cue.clock * 1.4 + c.phase) * 2;
         const x = c.x * w + sway;
-        const y = c.y * h;
-        const s = c.s * Math.min(1, w / 600);
+        const y = c.y * h - rise;
         ctx.globalAlpha = crowd * 0.94;
         ctx.fillStyle = "#080d14";
-        ctx.strokeStyle = hexA(c.phase > 3 ? "#c4a882" : "#8fd4c4", 0.28 + e * 0.26);
+        ctx.strokeStyle = hexA(c.phase > 3 ? "#c4a882" : "#8fd4c4", 0.28 + e * 0.26 + response * 0.22);
         ctx.lineWidth = 0.8;
         ctx.beginPath();
         ctx.arc(x, y - s * 14, s * 3.8, 0, Math.PI * 2);
@@ -779,27 +841,32 @@ export class StageRenderer {
         ctx.fill();
         ctx.stroke();
 
-        // A few phones catch the stage wash above the silhouettes. Their
-        // positions are seeded and their brightness follows the song clock.
-        if (c.phase > 4.65) {
+        // The same few raised phones catch more light during the wave.
+        if (c.phase > 4.65 || (c.phase > 3.95 && response > 0.025)) {
           const phoneX = x + (c.phase > 5.45 ? 1 : -1) * s * 8;
-          const phoneY = y - s * 24;
-          ctx.globalAlpha = crowd * (0.3 + twinkle * 0.55);
+          const phoneY = y - s * (24 + response * 8);
+          const idlePhone = c.phase > 4.65 ? 0.3 + twinkle * 0.55 : 0;
+          ctx.globalAlpha = crowd * Math.min(1, idlePhone + response * 0.8);
           ctx.fillStyle = c.phase > 5.45 ? "#efe8dc" : state.activeVenue?.accentColor || "#c4a882";
-          ctx.fillRect(phoneX - s * 0.8, phoneY - s * 1.6, s * 1.6, s * 3.2);
+          const width = s * (1.6 + response * 0.7);
+          ctx.fillRect(phoneX - width / 2, phoneY - s * 1.6, width, s * 3.2);
           ctx.globalAlpha = crowd * 0.94;
         }
 
-        // High combo waving arms animation
-        if (highCombo && !state.reduced) {
-          const armWave = Math.sin(this.cue.clock * 7 + c.phase) * s * 6;
-          ctx.strokeStyle = hexA(state.activeVenue?.primaryColor || "#8fd4c4", 0.55);
-          ctx.lineWidth = s * 1.4;
+        if (response > 0.025) {
+          // Draw the audience wave in the wings, underneath the instrument
+          // layer. Each row lifts and settles from the same song-clock cue.
+          const reach = s * (11 + response * 18);
+          const drift = Math.sin(this.cue.clock * 5 + c.phase) * s * response * 3;
+          ctx.strokeStyle = hexA(state.activeVenue?.accentColor || "#c4a882", response * 0.94);
+          ctx.lineWidth = 1 + s * 0.7;
           ctx.beginPath();
           ctx.moveTo(x - s * 6, y - s * 4);
-          ctx.lineTo(x - s * 10, y - s * 18 + armWave);
+          ctx.lineTo(x - s * 10, y - reach * 0.55);
+          ctx.lineTo(x - s * 8 + drift, y - reach);
           ctx.moveTo(x + s * 6, y - s * 4);
-          ctx.lineTo(x + s * 10, y - s * 18 - armWave);
+          ctx.lineTo(x + s * 10, y - reach * 0.55);
+          ctx.lineTo(x + s * 8 + drift, y - reach);
           ctx.stroke();
         }
       }
@@ -808,7 +875,7 @@ export class StageRenderer {
       ctx.beginPath();
       ctx.arc(
         c.x * w,
-        c.y * h - geometricBloom * (gallery ? 2 : 4),
+        c.y * h - geometricBloom * (gallery ? 2 : 4) - rise,
         c.s * (1 + geometricBloom * 0.24),
         0,
         Math.PI * 2,
@@ -930,55 +997,39 @@ export class StageRenderer {
     }
   }
 
-  private paintPyrotechnics(state: DrawState) {
-    const { w, h } = this;
-    if (state.reduced) return;
-    const pyroMult = state.activeVenue?.pyroIntensity ?? 1.0;
-    const leftX = w * 0.12;
-    const rightX = w * 0.88;
-    const midX = w * 0.5;
-    const baseY = h * 0.72;
-    if (Math.random() < 0.6 * Math.min(2.0, pyroMult)) {
-      const positions = pyroMult >= 1.5 ? [leftX, midX, rightX] : [leftX, rightX];
-      for (const px of positions) {
-        const count = Math.round(3 * pyroMult);
-        for (let i = 0; i < count; i++) {
-          state.particles.push({
-            x: px + (Math.random() - 0.5) * 20,
-            y: baseY,
-            vx: (Math.random() - 0.5) * 50,
-            vy: -180 - Math.random() * 160 * pyroMult,
-            life: 0,
-            max: 0.4 + Math.random() * 0.35,
-            color: Math.random() < 0.33 ? "#ffd700" : Math.random() < 0.5 ? "#ff5500" : "#ffffff",
-            size: 2.5 + Math.random() * 3.5,
-            kind: "pyro",
-          });
-        }
-      }
-    }
-  }
-
   private paintBand(state: DrawState) {
     const { ctx, w, h } = this;
     const size = Math.min(120, w * 0.2, h * 0.24);
-    const figures: { id: Instrument; x: number }[] = [
-      { id: "keys", x: 0.35 },
-      { id: "drums", x: 0.45 },
-      { id: "guitar", x: 0.58 },
-      { id: "bass", x: 0.68 },
-    ];
-    const animated = !state.reduced && state.feel.preset !== "calm";
-    for (const f of figures) {
+    const y = h * 0.25 - size;
+    const beat = state.song.beats.length ? this.cue.beatPosition : state.t * state.song.bpm / 60;
+    const atlas = this.bandAtlas.image;
+    if (state.tour !== false && atlas) {
+      paintTourBand(ctx, w, h, state, beat, atlas);
+      return;
+    }
+    const animated = state.status === "playing" && state.t >= 0 && !state.reduced && state.feel.preset !== "calm";
+    for (const f of BAND_FIGURES) {
       const on = state.players.some((p) => p.id === f.id && p.enabled);
-      const struck =
-        on &&
-        state.flashes.some((fl) => fl.player === f.id && fl.kind === "hit" && fl.until > state.now);
-      const bob = animated && on ? Math.sin(((state.t * state.song.bpm) / 60) * Math.PI) * 1.2 : 0;
-      ctx.globalAlpha = on ? 1 : 0.58;
       const x = w * f.x - size / 2;
-      const y = h * 0.25 - size + bob - (animated && struck ? 2.5 : 0);
-      const atlas = this.bandAtlas.image;
+      ctx.save();
+      ctx.globalAlpha = on ? 1 : 0.58;
+      if (animated && on) {
+        let strike = 0;
+        for (let index = state.flashes.length - 1; index >= 0; index--) {
+          const flash = state.flashes[index]!;
+          if (flash.player !== f.id || flash.kind !== "hit" || flash.until <= state.now) continue;
+          strike = clamp((flash.until - state.now) / 0.16, 0, 1);
+          break;
+        }
+        const pose = performerPose(f.id, beat, strike);
+        // The atlas leaves a sixteenth of each cell transparent below the feet.
+        const plantedY = y + size * (atlas ? 15 / 16 : 0.86);
+        const plantedX = x + size / 2;
+        ctx.translate(plantedX, plantedY);
+        ctx.rotate(pose.lean);
+        ctx.scale(pose.scaleX, pose.scaleY);
+        ctx.translate(-plantedX, -plantedY);
+      }
       if (atlas) {
         const cell = atlas.naturalWidth / 2;
         const [column, row] = PERFORMER_CELLS[f.id];
@@ -991,8 +1042,8 @@ export class StageRenderer {
         }
         ctx.drawImage(art, x, y, size, size);
       }
+      ctx.restore();
     }
-    ctx.globalAlpha = 1;
   }
 
   private paintHighways(state: DrawState) {
@@ -1000,10 +1051,16 @@ export class StageRenderer {
     const active = state.players.filter((p) => p.enabled);
     const pw = w / Math.max(1, active.length);
     const hit = h * 0.78;
-    const far = h * 0.2;
+    const tour = state.tour !== false;
+    const wideSolo = tour && active.length === 1 && w >= 1000;
+    const boosted = tour && state.overdriveActive && state.feel.lights > 0;
+    const far = h * (tour ? 0.345 : 0.2);
     const look = 2.7 * state.speed;
     const geom = new Map<Instrument, Geom>();
     const t = state.t;
+    const quiet = state.reduced || state.feel.preset === "calm";
+    const animateSustains = !quiet && state.feel.trails > 0;
+    const sustainBeat = state.song.beats.length ? this.cue.beatPosition : t * state.song.bpm / 60;
     this.active = active;
 
     active.forEach((p, pi) => {
@@ -1011,6 +1068,7 @@ export class StageRenderer {
       if (!judge) return;
       const lanes = judge.lanes;
       const laneCount = lanes.length;
+      if (!laneCount) return;
       const strings = p.type === "guitar" && state.song.guitarMode === "strings";
       const cx = pw * (pi + 0.5);
       const bw = Math.min(
@@ -1018,8 +1076,10 @@ export class StageRenderer {
         active.length === 1 ? 720 : 520,
       );
       const tw = bw * 0.28;
+      const drums = p.type === "drums" && state.song.matching !== "rhythm";
+      const apron = wideSolo ? 1.26 : 1.14;
       const point = (lane: number, progress: number) => {
-        const f = clamp(progress, -0.08, 1.18);
+        const f = clamp(progress, -0.08, Math.max(apron, 1.18));
         const depth = Math.pow(Math.max(0, f), 1.72);
         const railW = tw + (bw - tw) * depth;
         const gutter = Math.max(12, railW * 0.06);
@@ -1037,18 +1097,25 @@ export class StageRenderer {
         return { x: cx + (side - 0.5) * p.railW, y: p.y };
       };
       const progress = (nt: number) => 1 - (nt - t) / look;
-      geom.set(p.id, { point, n: laneCount, hit, cx, bw });
+      const playerGeom = { point, n: laneCount, hit, cx, bw };
+      geom.set(p.id, playerGeom);
 
       const tl = rail(0, 0);
       const tr = rail(1, 0);
-      const bl = rail(0, 1.14);
-      const br = rail(1, 1.14);
+      const bl = rail(0, apron);
+      const br = rail(1, apron);
 
-      const hot = state.combo >= 20;
+      const hot = !tour && state.combo >= 20;
+      const railColor = hot ? "#c4a882" : tour ? "#99e5dc" : "#8fd4c4";
+      // Even the flared apron and its glows belong to this player alone.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(pi * pw, 0, pw, h);
+      ctx.clip();
       const track = ctx.createLinearGradient(0, far, 0, hit);
-      track.addColorStop(0, strings ? "#303330" : "#24343d");
-      track.addColorStop(0.3, strings ? "#1c2221" : "#101c26");
-      track.addColorStop(1, strings ? "#0e1518" : "#070d16");
+      track.addColorStop(0, strings ? "#303330" : tour ? "#27303c" : "#24343d");
+      track.addColorStop(0.3, strings ? "#1c2221" : tour ? "#101826" : "#101c26");
+      track.addColorStop(1, strings ? "#0e1518" : tour ? "#0c1322" : "#070d16");
       this.poly(
         [
           [tl.x, tl.y],
@@ -1057,7 +1124,7 @@ export class StageRenderer {
           [bl.x, bl.y],
         ],
         track,
-        hexA(hot ? "#c4a882" : "#8fd4c4", 0.38 + state.bloom * 0.25),
+        hexA(railColor, 0.38 + state.bloom * 0.25),
         1.6,
       );
 
@@ -1080,7 +1147,7 @@ export class StageRenderer {
 
       // Machined rail edges have physical width without moving the hit line.
       for (const side of [0, 1]) {
-        const near = rail(side, 1.14);
+        const near = rail(side, apron);
         const distant = rail(side, 0);
         const out = side === 0 ? -1 : 1;
         const metal = ctx.createLinearGradient(distant.x, distant.y, near.x, near.y);
@@ -1097,16 +1164,36 @@ export class StageRenderer {
           ],
           metal,
         );
-      }
+        const tint = boosted ? side === 0 ? "#ffc36a" : "#d5abff" : railColor;
+        ctx.strokeStyle = hexA(tint, tour ? 0.94 : 0.55 + state.bloom * 0.3);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(distant.x, distant.y);
+        ctx.lineTo(near.x, near.y);
+        ctx.stroke();
 
-      ctx.strokeStyle = hexA(hot ? "#c4a882" : "#8fd4c4", 0.55 + state.bloom * 0.3);
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(tl.x, tl.y);
-      ctx.lineTo(bl.x, bl.y);
-      ctx.moveTo(tr.x, tr.y);
-      ctx.lineTo(br.x, br.y);
-      ctx.stroke();
+        if (tour && bw >= 260) {
+          // Scale the notch lengths with the projected gutter. Two batched
+          // paths give us the large and small divisions on the same rail.
+          const startGap = (tw - point(0, 0).width) / 2;
+          const endGap = (point(0, apron).railW - point(0, apron).width) / 2;
+          for (const major of [true, false]) {
+            ctx.beginPath();
+            for (let tick = 0; tick < 32; tick++) {
+              if ((tick % 4 === 0) !== major) continue;
+              const fraction = tick / 32;
+              const gap = startGap + (endGap - startGap) * fraction;
+              const x = distant.x + (near.x - distant.x) * fraction;
+              const y = distant.y + (near.y - distant.y) * fraction;
+              ctx.moveTo(x - out * 3, y);
+              ctx.lineTo(x - out * gap * (major ? 0.63 : 0.38), y);
+            }
+            ctx.strokeStyle = hexA(tint, major ? 0.72 : 0.3);
+            ctx.lineWidth = major ? 1.8 : 1;
+            ctx.stroke();
+          }
+        }
+      }
 
       const nextAt = nextVisibleLaneTimes(judge.notes, laneCount, t, look);
       const heldLanes = new Set<number>();
@@ -1125,8 +1212,8 @@ export class StageRenderer {
       for (let i = 0; i < laneCount; i++) {
         const a = point(i, 0);
         const b = point(i + 1, 0);
-        const c = point(i + 1, 1.1);
-        const d = point(i, 1.1);
+        const c = point(i + 1, apron);
+        const d = point(i, apron);
         this.poly(
           [
             [a.x, a.y],
@@ -1136,6 +1223,7 @@ export class StageRenderer {
           ],
           strings
             ? i % 2 ? "rgba(239,232,220,0.018)" : "rgba(0,0,0,0.035)"
+            : tour ? i % 2 ? "rgba(3,9,29,0.38)" : "rgba(6,10,23,0.08)"
             : i % 2 ? "rgba(143,212,196,0.07)" : "rgba(0,0,0,0.18)",
         );
 
@@ -1153,10 +1241,10 @@ export class StageRenderer {
               [c.x, c.y],
               [d.x, d.y],
             ],
-            hexA(lanes[i]!.color, 0.08 + k * 0.22),
+            hexA(lanes[i]!.color, tour ? k * 0.12 : 0.08 + k * 0.22),
           );
         }
-        if ((flash || pressing) && flash?.kind !== "miss") {
+        if ((flash || pressing) && flash?.kind !== "miss" && flash?.kind !== "extra") {
           const aa = point(i, 0.7);
           const bb = point(i + 1, 0.7);
           this.poly(
@@ -1166,12 +1254,12 @@ export class StageRenderer {
               [c.x, c.y],
               [d.x, d.y],
             ],
-            hexA(lanes[i]!.color, flash ? 0.32 : 0.16),
+            hexA(lanes[i]!.color, (flash ? 0.32 : 0.16) * (tour ? 0.44 : 1)),
           );
         }
         if (strings) {
           const stringTop = point(i + 0.5, 0);
-          const stringBottom = point(i + 0.5, 1.14);
+          const stringBottom = point(i + 0.5, apron);
           const string = lanes[i]!.guitarString ?? 1;
           const gauge = STRING_GAUGES[string];
           const wound = string >= 4;
@@ -1204,13 +1292,13 @@ export class StageRenderer {
 
       for (let i = 0; i <= laneCount; i++) {
         const a = point(i, 0);
-        const b = point(i, 1.14);
+        const b = point(i, apron);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.strokeStyle = i === 0 || i === laneCount
-          ? "rgba(239,232,220,0.32)"
-          : strings ? "rgba(239,232,220,0.025)" : "rgba(239,232,220,0.1)";
+          ? boosted ? i === 0 ? "#ffc36a" : "#d5abff" : "rgba(239,232,220,0.32)"
+          : strings ? "rgba(239,232,220,0.025)" : "rgba(194,209,224,0.17)";
         ctx.lineWidth = i === 0 || i === laneCount ? 1.8 : 0.9;
         ctx.stroke();
       }
@@ -1234,6 +1322,14 @@ export class StageRenderer {
         ctx.stroke();
       }
 
+      if (tour) {
+        const fade = ctx.createLinearGradient(0, hit + 8, 0, h);
+        fade.addColorStop(0, "rgba(6,8,17,0)");
+        fade.addColorStop(0.5, "rgba(6,8,17,0.7)");
+        fade.addColorStop(1, "rgba(6,8,17,0.97)");
+        ctx.fillStyle = fade;
+        ctx.fillRect(pi * pw, hit + 8, pw, h - hit);
+      }
       const a = rail(0, 1);
       const b = rail(1, 1);
       if (strings) {
@@ -1254,77 +1350,100 @@ export class StageRenderer {
         ], plate, "rgba(239,232,220,0.28)", 0.8);
       }
       ctx.save();
-      ctx.shadowColor = hot ? "#c4a882" : "#8fd4c4";
+      ctx.shadowColor = boosted ? "#ffc36a" : railColor;
       ctx.shadowBlur =
         (28 + state.energy * 22 + state.bloom * 36) * (0.25 + 0.75 * state.feel.trails);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.strokeStyle = "rgba(239,232,220,1)";
-      ctx.lineWidth = 3.4 + state.bloom * 3.2 * state.feel.trails;
+      ctx.lineWidth = tour ? 3.5 : 3.4 + state.bloom * 3.2 * state.feel.trails;
       ctx.stroke();
       ctx.restore();
 
-      const beatPulse = state.reduced ? 0 : 0.5 + 0.5 * Math.abs(Math.sin(t * (state.song.bpm / 60) * Math.PI));
-      const compactHints = h < 500;
+      const beatPulse = quiet ? 0 : 0.5 + 0.5 * Math.abs(Math.sin(t * (state.song.bpm / 60) * Math.PI));
+      const compactHints = !wideSolo && h < 500;
+      const hintOffset = wideSolo ? clamp(h * 0.056, 30, 42) : 24;
+      const bindingOffset = wideSolo ? clamp(h * 0.091, 49, 68) : 39;
       const strikeW = point(0, 1).width;
       for (let lane = 0; lane < laneCount; lane++) {
         const mid = point(lane + 0.5, 1);
         const lw = strikeW / laneCount;
         const rx = Math.min(lw * 0.36, laneCount === 1 ? 64 : 32);
         const flash = laneFlashes.get(lane);
-        const missed = flash?.kind === "miss";
+        const missed = flash?.kind === "miss" || flash?.kind === "extra";
         const pressing =
           (state.pressed.get(`${p.id}:${lane}`) || 0) > state.now || heldLanes.has(lane);
         const soon = Number.isFinite(nextAt[lane]) ? progress(nextAt[lane]!) : -1;
         const live = Boolean(flash || pressing);
-        const squash = state.reduced || missed ? 1 : live ? 1.28 : soon > 0.88 ? 1.1 : 1 + beatPulse * 0.04;
+        const squash = quiet || missed || tour ? 1 : live ? 1.28 : soon > 0.88 ? 1.1 : 1 + beatPulse * 0.04;
         const tint = missed ? GRADE_COLOR.miss : lanes[lane]!.color;
         const housingW = Math.max(1, Math.min(rx + 5, lw * 0.46 - 0.6));
-        const housingH = Math.min(12, Math.max(5, lw * 0.35));
+        const housingH = Math.min(tour ? 16 : 12, Math.max(5, lw * 0.32));
         const receptorH = Math.min(8, Math.max(3, lw * 0.24));
         const receptorW = Math.min(rx * squash, Math.max(1, lw / 2 - 1.5));
-        ctx.beginPath();
-        ctx.ellipse(mid.x, hit + Math.min(4, housingH / 3), housingW, housingH, 0, 0, Math.PI * 2);
-        ctx.fillStyle = "#05090e";
-        ctx.fill();
-        ctx.strokeStyle = "#647777";
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(mid.x, hit, receptorW, receptorH / squash, 0, 0, Math.PI * 2);
-        ctx.fillStyle = missed
-          ? "#05090e"
-          : live
-          ? hexA(tint, 0.62)
-          : soon > 0.82
-            ? hexA(tint, 0.22)
-            : "rgba(8,10,14,0.92)";
-        ctx.fill();
-        ctx.strokeStyle = hexA(tint, live ? 1 : soon > 0.7 ? 0.9 : 0.75);
-        ctx.lineWidth = live ? 2.6 : 1.5;
-        ctx.stroke();
-        if (missed) {
-          // A stable minus mark distinguishes an error from a successful hit,
-          // including for players who cannot distinguish the lane colors.
+        const outline = (xRadius: number, yRadius: number) => {
           ctx.beginPath();
-          ctx.moveTo(mid.x - rx * 0.48, hit);
-          ctx.lineTo(mid.x + rx * 0.48, hit);
-          ctx.strokeStyle = "#efe8dc";
-          ctx.lineWidth = 1.6;
+          if (drums || !tour || strings) {
+            ctx.ellipse(mid.x, hit, xRadius, yRadius, 0, 0, Math.PI * 2);
+          } else if (p.type === "bass") {
+            ctx.roundRect(mid.x - xRadius, hit - yRadius, 2 * xRadius, 2 * yRadius, yRadius * 0.4);
+          } else {
+            const inset = Math.min(xRadius * 0.32, yRadius * 0.5);
+            ctx.moveTo(mid.x - xRadius, hit);
+            ctx.lineTo(mid.x - xRadius + inset, hit - yRadius);
+            ctx.lineTo(mid.x + xRadius - inset, hit - yRadius);
+            ctx.lineTo(mid.x + xRadius, hit);
+            ctx.lineTo(mid.x + xRadius - inset, hit + yRadius);
+            ctx.lineTo(mid.x - xRadius + inset, hit + yRadius);
+            ctx.closePath();
+          }
+        };
+        outline(housingW, housingH);
+        ctx.fillStyle = "#060b12";
+        ctx.fill();
+        ctx.strokeStyle = tour ? tint : "#647777";
+        ctx.lineWidth = tour && lw > 38 ? 2.4 : 1.2;
+        ctx.stroke();
+        outline(receptorW, tour ? housingH * 0.74 : receptorH / squash);
+        ctx.fillStyle = hexA(tint, missed ? 0 : live ? 0.6 : soon > 0.82 ? 0.28 : 0.12);
+        ctx.fill();
+        if (!tour) {
+          ctx.strokeStyle = hexA(tint, live ? 1 : soon > 0.7 ? 0.9 : 0.75);
+          ctx.lineWidth = live ? 2.6 : 1.5;
           ctx.stroke();
-        } else if (live && !state.reduced) {
+        }
+        if (missed) {
+          const mark = Math.min(6, rx * 0.68);
+          ctx.beginPath();
+          if (flash.kind === "extra") ctx.arc(mid.x, hit, mark, 0, Math.PI * 2);
+          else {
+            ctx.moveTo(mid.x - mark, hit - mark);
+            ctx.lineTo(mid.x + mark, hit + mark);
+            ctx.moveTo(mid.x + mark, hit - mark);
+            ctx.lineTo(mid.x - mark, hit + mark);
+          }
+          ctx.strokeStyle = "#faf4e6";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        } else if (live && !quiet) {
           ctx.save();
           ctx.shadowColor = tint;
           ctx.shadowBlur = 18;
-          ctx.beginPath();
-          ctx.ellipse(mid.x, hit, rx * 0.55, 4, 0, 0, Math.PI * 2);
-          ctx.fillStyle = hexA("#efe8dc", 0.55);
+          outline(rx * 0.55, 4);
+          ctx.fillStyle = hexA("#faf4e6", 0.72);
           ctx.fill();
           ctx.restore();
         }
+        const outcome = !heldLanes.has(lane) && !missed && judge.holdOutcomes.get(lane);
+        if (outcome && (state.status === "playing" || state.status === "paused")) {
+          const age = (t - outcome.time) / state.speed;
+          if (age >= 0 && age < 0.45) {
+            this.paintHoldOutcome(mid.x, hit, receptorW, outcome.completed, age, animateSustains);
+          }
+        }
         const code = !strings && active.length < 3 ? KEYS[p.id][lane] : undefined;
-        const hintSize = active.length > 2 ? 8 : 10;
+        const hintSize = wideSolo ? 18 : active.length > 2 ? 9 : 12;
         let hint = strings ? compactHints ? lanes[lane]!.short : `S${lanes[lane]!.guitarString}`
           : compactHints && code ? `${lanes[lane]!.short} · ${keyLabel(code)}` : lanes[lane]!.short;
         ctx.font = `700 ${hintSize}px 'IBM Plex Sans', system-ui, sans-serif`;
@@ -1338,41 +1457,44 @@ export class StageRenderer {
         }
         // Stagger tight pitch labels instead of dropping meaningful sharps or
         // squeezing them illegibly. Both rows finish above the feedback strip.
-        const hintY = hit + (active.length > 2 && lw < 14 && p.type !== "drums" ? 20 + (lane % 2) * 8 : 22);
+        const hintY = hit + (active.length > 2 && lw < 14 && p.type !== "drums" ? 20 + (lane % 2) * 8 : hintOffset);
         this.text(
           hint,
           mid.x,
           hintY,
           hintSize,
-          lanes[lane]!.color,
+          tour && !live ? "#faf4e6" : lanes[lane]!.color,
           "700",
         );
         if (strings && !compactHints) {
           const tuning = lanes[lane]!.name.split(" · ")[1] ?? lanes[lane]!.short.replace(/^\d+\s*/, "");
-          this.text(tuning, mid.x, hit + 35, 8, "rgba(239,232,220,0.68)", "500");
+          this.text(tuning, mid.x, hit + bindingOffset, wideSolo ? 15 : 10, "#b1b9c6");
         }
         if (active.length < 3 && !compactHints) {
-          if (code) this.text(keyLabel(code), mid.x, hit + 36, 8, "rgba(239,232,220,0.45)", "500");
+          if (code) this.text(keyLabel(code), mid.x, hit + bindingOffset, wideSolo ? 15 : 10, live ? "#faf4e6" : "#b1b9c6");
         }
       }
 
-      ctx.font = "600 11px 'IBM Plex Sans', system-ui, sans-serif";
-      ctx.fillStyle = "rgba(239,232,220,0.55)";
-      ctx.textAlign = "center";
-      ctx.fillText(
-        `${active.length > 1 ? `P${pi + 1}  ·  ` : ""}${p.label.toUpperCase()}`,
-        cx,
-        far - 14,
-      );
-      if (strings && pw >= 280) {
-        const standard = lanes.every((lane, index) => lane.pitch === [40, 45, 50, 55, 59, 64][index]);
-        const tuning = lanes.map((lane) => lane.short.replace(/^\d+\s*/, "")).join("  ");
-        this.text(`${standard ? "STANDARD" : "TUNING"}  ${tuning}`, cx, far - 29, 9, "#c4a882", "600");
+      const readability = highwayReadability(judge.notes, t, state.speed);
+      this.paintHitEffects(state, p.id, playerGeom, active.length >= 3 || readability.visibleDensity >= 10);
+      if (wideSolo) {
+        const x = a.x - 80;
+        this.text(strings ? "STRING" : drums ? "PAD" : laneCount === 1 ? "TAP" : p.type === "guitar" && state.song.guitarMode ? "FRET" : "PITCH",
+          x, hit + hintOffset, 11, "#b1b9c6", "700");
+        this.text(strings ? "TUNING" : "KEY", x, hit + bindingOffset, 11, "#b1b9c6", "700");
       }
-      if (state.status === "playing") {
-        ctx.fillStyle = judge.stats.combo >= 10 ? "#c4a882" : "#8fd4c4";
-        ctx.font = "600 9px 'IBM Plex Mono', ui-monospace, monospace";
-        ctx.fillText(`${judge.stats.combo} STREAK  ·  ${judge.multiplier}×`, cx, far - 1);
+      if (!tour || active.length > 1) {
+        const name = (active.length > 1 ? `P${pi + 1}  ·  ` : "") + p.label.toUpperCase();
+        const playing = state.status === "playing" || state.status === "paused";
+        const text = playing ? `${name}   /   ${judge.stats.combo} STREAK   ${judge.multiplier}×` : name;
+        const barWidth = Math.min(pw - 8, 246);
+        ctx.fillStyle = "rgba(6,8,17,0.9)";
+        ctx.fillRect(cx - barWidth / 2, far - 27, barWidth, 26);
+        ctx.font = "600 11px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#93f5da";
+        ctx.fillText(text, cx, far - 14, barWidth - 8);
       }
 
       const visibleNoteProgress = (n: ChartNote) => {
@@ -1389,13 +1511,96 @@ export class StageRenderer {
         const first = point(n.lanes[0] + 0.5, pr);
         ctx.beginPath();
         ctx.moveTo(first.x, first.y);
+        let sumX = first.x;
         for (let i = 1; i < n.lanes.length; i++) {
           const mate = point(n.lanes[i]! + 0.5, pr);
           ctx.lineTo(mate.x, mate.y);
+          sumX += mate.x;
         }
         ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.12 : 0.55);
-        ctx.lineWidth = Math.max(2, first.scale * 3);
+        ctx.lineWidth = Math.max(1, first.scale * 1.8);
         ctx.stroke();
+        if ((!wideSolo || !state.song.harmony?.length) && pr > 0.42 && n.name && readability.showChordLabels) {
+          this.text(
+            `${n.roman ? n.roman + "  " : ""}${n.name}`,
+            sumX / n.lanes.length,
+            first.y - (strings ? 30 : 20),
+            active.length > 2 ? 11 : 14,
+            n.state === 2 ? "rgba(211,106,106,0.55)" : "#efe8dc",
+            "700",
+          );
+        }
+      };
+      const drawSustain = (n: ChartNote) => {
+        if (p.type === "drums" || n.duration / state.speed < 0.35 || n.time + n.duration <= t) return;
+        const pr = visibleNoteProgress(n);
+        if (pr == null) return;
+        const isHeld = n.hold === "held";
+        const color = lanes[n.lane]!.color;
+        const tailProgress = progress(n.time + n.duration);
+        const tailPr = clamp(tailProgress, 0, 1);
+        const tail = point(n.lane + 0.5, tailPr);
+        // Project both edges so even the brightest active trail stays in its lane.
+        const ribbon = (halfLane: number, fill: string) => {
+          const tl = point(n.lane + 0.5 - halfLane, tailPr);
+          const tr = point(n.lane + 0.5 + halfLane, tailPr);
+          const bl = point(n.lane + 0.5 - halfLane, pr);
+          const br = point(n.lane + 0.5 + halfLane, pr);
+          this.poly([[tl.x, tl.y], [tr.x, tr.y], [br.x, br.y], [bl.x, bl.y]], fill);
+        };
+        ctx.save();
+        if (isHeld && animateSustains) {
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 8 * state.feel.trails;
+        }
+        const width = readability.sustainScale;
+        ribbon((isHeld ? 0.2 : 0.13) * width, hexA(color, n.state === 2 ? 0.12 : isHeld ? 0.58 : 0.32));
+        ctx.shadowBlur = 0;
+        ribbon((isHeld ? 0.065 : 0.045) * width, hexA(color, n.state === 2 ? 0.2 : 1));
+        ribbon(0.014 * width, hexA("#fffdf0", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
+        if (isHeld && animateSustains) {
+          // The beat moves the chevrons from the strike plate toward the tail.
+          // Clip each one to the visible sustain, including clipped passages.
+          const spacing = 0.19;
+          const phase = (Math.max(0, sustainBeat) % 1) * spacing;
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          for (let at = 0.93 - phase; at > tailPr + 0.03; at -= spacing) {
+            const left = point(n.lane + 0.33, at + 0.035);
+            const tip = point(n.lane + 0.5, at);
+            const right = point(n.lane + 0.67, at + 0.035);
+            const fade = Math.min(1, (at - tailPr) * 10, (1 - at) * 8);
+            ctx.strokeStyle = hexA("#e8fff4", 0.78 * fade * state.feel.trails);
+            ctx.lineWidth = 0.65 + tip.scale * 0.95;
+            ctx.beginPath();
+            ctx.moveTo(left.x, left.y);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.lineTo(right.x, right.y);
+            ctx.stroke();
+          }
+        }
+        // An offscreen end stays open. A visible held end uses a distinct cap.
+        if (tailProgress >= 0) {
+          const capLeft = point(n.lane + 0.36, tailPr);
+          const capRight = point(n.lane + 0.64, tailPr);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(capLeft.x, tail.y);
+          ctx.lineTo(capRight.x, tail.y);
+          ctx.strokeStyle = hexA(color, n.state === 2 ? 0.2 : 0.9);
+          ctx.lineWidth = Math.max(2, tail.scale * 5);
+          ctx.stroke();
+          ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.1 : isHeld ? 0.95 : 0.72);
+          ctx.lineWidth = Math.max(0.8, tail.scale * 1.5);
+          ctx.stroke();
+          if (isHeld) {
+            const half = Math.min((capRight.x - capLeft.x) * 0.35, 4);
+            const height = 1.3 + 2 * tail.scale;
+            this.poly([[tail.x, tail.y - height], [tail.x + half, tail.y],
+              [tail.x, tail.y + height], [tail.x - half, tail.y]], "#efe8dc");
+          }
+        }
+        ctx.restore();
       };
       const drawNote = (n: ChartNote) => {
         const pr = visibleNoteProgress(n);
@@ -1406,70 +1611,15 @@ export class StageRenderer {
         const color = lanes[n.lane]!.color;
         const pos = point(n.lane + 0.5, pr);
         const lw = pos.width / laneCount;
-        if (p.type !== "drums" && n.duration / state.speed >= 0.35 && n.time + n.duration > t) {
-          const tailProgress = progress(n.time + n.duration);
-          const tailPr = clamp(tailProgress, 0, 1);
-          const tail = point(n.lane + 0.5, tailPr);
-          // Project both edges: distant sustain tails narrow with the highway
-          // instead of using the near note's stroke width all the way back.
-          const ribbon = (halfLane: number, fill: string) => {
-            const tl = point(n.lane + 0.5 - halfLane, tailPr);
-            const tr = point(n.lane + 0.5 + halfLane, tailPr);
-            const bl = point(n.lane + 0.5 - halfLane, pr);
-            const br = point(n.lane + 0.5 + halfLane, pr);
-            this.poly([[tl.x, tl.y], [tr.x, tr.y], [br.x, br.y], [bl.x, bl.y]], fill);
-          };
-          ctx.save();
-          if (isHeld) {
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 10 * state.feel.trails;
-          }
-          ribbon(0.1 * readability.sustainScale, hexA(color, n.state === 2 ? 0.14 : isHeld ? 0.8 : 0.42));
-          ctx.shadowBlur = 0;
-          ribbon(0.022, hexA("#e8fff4", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
-          // Only show an end cap when the actual release point is in view;
-          // a sustain continuing beyond the horizon must remain open-ended.
-          if (tailProgress >= 0) {
-            const capLeft = point(n.lane + 0.36, tailPr);
-            const capRight = point(n.lane + 0.64, tailPr);
-            ctx.lineCap = "round";
-            ctx.beginPath();
-            ctx.moveTo(capLeft.x, tail.y);
-            ctx.lineTo(capRight.x, tail.y);
-            ctx.strokeStyle = hexA(color, n.state === 2 ? 0.2 : 0.9);
-            ctx.lineWidth = Math.max(2, tail.scale * 5);
-            ctx.stroke();
-            ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.1 : isHeld ? 0.95 : 0.72);
-            ctx.lineWidth = Math.max(0.8, tail.scale * 1.5);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-
-        if (n.chord && n.lanes && n.lanes[0] === n.lane) {
-          const mates = n.lanes.map((l) => point(l + 0.5, pr));
-          if (pr > 0.42 && n.name && readability.showChordLabels) {
-            const center = mates.reduce((s, m) => s + m.x, 0) / mates.length;
-            this.text(
-              `${n.roman ? n.roman + "  " : ""}${n.name}`,
-              center,
-              mates[0]!.y - (strings ? 30 : 16),
-              active.length > 2 ? 11 : 14,
-              n.state === 2 ? "rgba(211,106,106,0.55)" : "#efe8dc",
-              "700",
-            );
-          }
-        }
 
         const alpha = n.state === 2 ? 0.22 : isPop ? 0.95 * (1 - popK) : 0.95;
-        const grow = (state.reduced ? 1 : isPop ? 1 + popK * 0.55 : pr > 0.82 && n.state === 0 ? 1.06 : 1) * readability.attackScale;
-        const rw = Math.min(laneCount === 1 ? 70 : 42, Math.max(4.5, lw * 0.37)) * pos.scale * grow;
+        const grow = (quiet || !isPop ? 1 : 1 + popK * 0.12) * readability.attackScale;
         if (strings && n.guitarPosition) {
           // Authored fret numbers are the target; zero is an open string.
           // Keep the face upright so perspective never distorts the number.
           const fret = String(n.guitarPosition.fret);
           const open = n.guitarPosition.fret === 0;
-          const faceW = Math.min(lw * 0.86, Math.max(12, rw * 2.3));
+          const faceW = Math.min(lw * 0.86, Math.max(18, 66 * pos.scale * grow));
           const fontSize = Math.max(7, Math.min(24, faceW / (fret.length * 0.68 + 0.3)));
           const faceH = fontSize + Math.max(4, 8 * pos.scale);
           ctx.save();
@@ -1508,27 +1658,30 @@ export class StageRenderer {
           !strings && state.strumGuide && (p.type === "guitar" || state.song.matching === "rhythm")
             ? suggestedStrum(state.song, n.time)
             : undefined;
-        const depthHeight = Math.max(4, (strum ? 15 : 10) * pos.scale + pr * 3.2) * grow * 2.8;
-        // On compact highways, preserve a readable attack face instead of
-        // stretching narrow notes into tall columns. Strum arrows get extra
-        // vertical room, and distant notes retain a small visible silhouette.
-        const widthHeight = Math.max(strum ? 4 : 3, (strum ? 9 : 7) * pos.scale, rw * 2.4 * (strum ? 1.05 : 0.7));
-        const rh = Math.min(depthHeight, widthHeight) / 2.8;
-        ctx.save();
-        const artKey = `${color}:${p.type === "drums"}:${strum ?? "none"}`;
+        // The projected lane already narrows toward the band. Applying
+        // pos.scale to its width again would erase the far attacks.
+        const family = state.song.matching === "rhythm" ? "rhythm" : p.type;
+        const limit = laneCount === 1 ? 136 : family === "bass" ? 79 : 68;
+        const faceW = Math.min(lw * 0.84, limit * (0.2 + pos.scale * 0.8)) * grow;
+        const faceH = (strum ? 34 : family === "bass" ? 19 : 24) * (0.33 + 0.67 * pos.scale) * grow;
+        const drawW = faceW * (224 / 164);
+        const drawH = Math.min(faceH * (104 / 48), Math.max(9, drawW * (strum ? 1.05 : 0.86)));
+        const artKey = `${family}:${color}:${drums}:${drums ? n.lane : ""}:${strum ?? "none"}`;
         let art = this.noteArt.get(artKey);
         if (!art) {
-          art = createNoteArt(color, p.type === "drums", strum);
+          art = createNoteArt(color, family, n.lane, strum);
           this.noteArt.set(artKey, art);
         }
+        ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.drawImage(art, pos.x - rw * 1.2, pos.y - rh * 1.4, rw * 2.4, rh * 2.8);
+        ctx.drawImage(art, pos.x - drawW / 2, pos.y - drawH / 2, drawW, drawH);
         ctx.restore();
       };
 
       const notes = judge.notes;
-      const readability = highwayReadability(notes, t, state.speed);
       const candidates = rendererNoteWindow(notes, t, state.speed);
+      // Cap both passes just beyond the far edge used by visibleNoteProgress.
+      const visibleEnd = Math.min(candidates.end, lowerBound(notes, t + look * 1.041));
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(tl.x, tl.y);
@@ -1537,16 +1690,25 @@ export class StageRenderer {
       ctx.lineTo(bl.x, bl.y);
       ctx.closePath();
       ctx.clip();
-      // Chord links belong behind every attack face. Use the same bounded
-      // candidates and old holds as the head pass, without redrawing any art.
-      for (let i = candidates.end - 1; i >= candidates.start; i--) {
-        drawChordBridge(notes[i]!);
+      // Tails and chord links belong behind every attack. An old held note can
+      // still be in the bounded look-behind, so draw it only once.
+      const offscreenStarts = judge.activeHolds.size ? new Set(judge.activeHolds) : null;
+      for (let i = visibleEnd - 1; i >= candidates.start; i--) {
+        const note = notes[i]!;
+        offscreenStarts?.delete(note);
+        drawSustain(note);
+        drawChordBridge(note);
       }
-      for (const n of judge.activeHolds) if (n.time < t - 0.5 * state.speed) drawChordBridge(n);
-      for (let i = candidates.end - 1; i >= candidates.start; i--) {
+      if (offscreenStarts) {
+        for (const note of offscreenStarts) {
+          drawSustain(note);
+          drawChordBridge(note);
+        }
+      }
+      for (let i = visibleEnd - 1; i >= candidates.start; i--) {
         drawNote(notes[i]!);
       }
-      for (const n of judge.activeHolds) if (n.time < t - 0.5 * state.speed) drawNote(n);
+      if (offscreenStarts) for (const note of offscreenStarts) drawNote(note);
       ctx.restore();
 
       let judgment: Callout | undefined;
@@ -1574,12 +1736,21 @@ export class StageRenderer {
         }
         ctx.restore();
       }
+      ctx.restore();
     });
 
     this.geom = geom;
 
-    const harm = currentHarmony(state.song, Math.max(0, t));
-    if (harm && t > 0) {
+    const harmony = state.song.harmony;
+    const index = harmony ? preceding(harmony, Math.max(0, t)) : -1;
+    const harm = harmony?.[index];
+    if (wideSolo && harm) {
+      const next = harmony?.[index + 1];
+      const y = h - 24;
+      this.text("CHORD", w / 2 - 79, y, 12, "#b1b9c6");
+      this.text(harm.name, w / 2, y, 21, "#faf4e6", "700", 92);
+      if (next) this.text(`NEXT  /  ${next.name}`, w / 2 + 142, y, 14, "#93f5da", "600", 166);
+    } else if (harm && t > 0) {
       // Song-level harmony sits top-center where the eye rests between
       // phrases, not orphaned in the corner away from the play action.
       // A soft pill behind it keeps it readable over the performers.
@@ -1602,86 +1773,113 @@ export class StageRenderer {
     return geom;
   }
 
-  private paintParticles(state: DrawState, geom: Map<Instrument, Geom>) {
+  private paintHoldOutcome(x: number, y: number, radius: number, completed: boolean, age: number, animated: boolean) {
     const { ctx } = this;
-    if (state.reduced) return;
+    const span = Math.max(2, Math.min(11, radius * 0.78));
+    const height = Math.max(2, Math.min(5, span * 0.52));
+    const fade = 1 - age / 0.45;
+    ctx.save();
+    ctx.globalAlpha = animated ? Math.sqrt(fade) : 1;
+    ctx.strokeStyle = completed ? "#e8fff4" : "#ffd2a3";
+    ctx.lineWidth = Math.max(1, Math.min(1.8, span * 0.26));
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    if (completed) {
+      ctx.moveTo(x - span * 0.65, y);
+      ctx.lineTo(x - span * 0.15, y + height * 0.65);
+      ctx.lineTo(x + span * 0.7, y - height);
+    } else {
+      ctx.moveTo(x - span, y);
+      ctx.lineTo(x - span * 0.4, y);
+      ctx.lineTo(x - span * 0.2, y - height);
+      ctx.moveTo(x + span * 0.2, y + height);
+      ctx.lineTo(x + span * 0.4, y);
+      ctx.lineTo(x + span, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private paintHitEffects(state: DrawState, player: Instrument, geom: Geom, dense: boolean) {
+    if (state.reduced || state.feel.preset === "calm" || state.particles.length === 0) return;
+    const { ctx } = this;
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    for (const p of state.particles) {
-      const life = p.life / p.max;
-      const fade = Math.max(0, 1 - life);
-      ctx.globalAlpha = fade;
-      if (p.kind === "ring" || p.kind === "shock" || p.kind === "burst" || p.kind === "float") {
-        const g = p.player ? geom.get(p.player) : undefined;
-        const origin = g ? g.point((p.lane ?? 0) + 0.5, 1) : { x: p.x, y: p.y };
-        const hx = origin.x;
-        const hy = g ? g.hit : p.y;
-        if (p.kind === "float") {
-          ctx.globalAlpha = fade;
-          this.text(p.text || "", hx, hy - 28 - life * 36, p.size, p.color, "800");
-        } else if (p.kind === "burst") {
-          const glow = ctx.createRadialGradient(hx, hy, 1, hx, hy, 12 + life * 38);
-          glow.addColorStop(0, hexA("#f4fff5", 0.65 * fade));
-          glow.addColorStop(0.22, hexA(p.color, 0.38 * fade));
-          glow.addColorStop(1, hexA(p.color, 0));
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy, 10 + life * 44, 6 + life * 17, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Short radial streaks give the attack a crisp star-shaped core;
-          // they disappear before the slower timing ring expands.
-          if (life < 0.42) {
-            const rayFade = 1 - life / 0.42;
-            ctx.strokeStyle = hexA("#f4fff5", rayFade * 0.85);
-            ctx.lineWidth = 1.4;
-            ctx.beginPath();
-            for (let ray = 0; ray < 8; ray++) {
-              const angle = ray * Math.PI / 4;
-              const inner = 5 + life * 12;
-              const outer = inner + (10 + ray % 3 * 3) * rayFade;
-              ctx.moveTo(hx + Math.cos(angle) * inner, hy + Math.sin(angle) * inner * 0.38);
-              ctx.lineTo(hx + Math.cos(angle) * outer, hy + Math.sin(angle) * outer * 0.38);
-            }
-            ctx.stroke();
-          }
-        } else {
-          const grow = p.kind === "shock" ? 18 + life * 54 : 10 + life * 28;
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.kind === "shock" ? 3.2 * (1 - life) : 2;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy, grow, grow * 0.38, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.strokeStyle = hexA("#efe8dc", fade * 0.42);
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.ellipse(hx, hy - 1, grow * 0.82, grow * 0.28, 0, 0, Math.PI * 2);
-          ctx.stroke();
+    for (const particle of state.particles) {
+      if (particle.player !== player || particle.life >= particle.max || (dense && particle.kind === "spark")) continue;
+      const life = particle.life / particle.max;
+      const fade = 1 - life;
+      const anchor = geom.point(particle.lane === undefined ? geom.n / 2 : particle.lane + 0.5, 1);
+      const laneWidth = anchor.width / geom.n;
+      const scale = clamp(laneWidth / 60, 0.22, 1);
+      ctx.globalAlpha = fade * state.feel.juice;
+
+      if (particle.kind === "impact") {
+        const radius = Math.min(laneWidth * 0.48, 52);
+        const ring = radius * (1 - 0.36 * fade * fade);
+        const rise = -life * 13 * scale;
+        const strength = particle.size;
+        if (strength < 0.4) {
+          ctx.fillStyle = particle.color;
+          // The near edge stays visible below a held face.
+          const offset = Math.min(14, 2 + laneWidth * 0.28);
+          ctx.fillRect(anchor.x - radius * 0.52, anchor.y + offset, radius * 1.04, 3);
+          continue;
         }
-      } else if (p.kind === "pyro") {
-        ctx.fillStyle = p.color;
+        const glow = ctx.createRadialGradient(anchor.x, anchor.y, 0, anchor.x, anchor.y, radius);
+        glow.addColorStop(0, hexA("#fff5d9", 0.46 * strength));
+        glow.addColorStop(0.36, hexA(particle.color, 0.54 * strength));
+        glow.addColorStop(1, hexA(particle.color, 0));
+        ctx.fillStyle = glow;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * Math.max(0.2, 1 - life), 0, Math.PI * 2);
+        ctx.ellipse(anchor.x, anchor.y, radius, radius * 0.5, 0, 0, Math.PI * 2);
         ctx.fill();
-      } else {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = Math.max(0.7, p.size * (1 - life) * 0.65);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035);
-        ctx.stroke();
-        if (life < 0.38) {
-          ctx.fillStyle = hexA("#efe8dc", fade * 0.65);
-          ctx.fillRect(p.x - 0.7, p.y - 0.7, 1.4, 1.4);
+
+        // Opposed arcs open around the strike plate. The note face is drawn
+        // afterwards, so the impact never paints over the next attack.
+        ctx.strokeStyle = hexA(particle.color, 0.78 * strength);
+        ctx.lineWidth = 1 + strength * 1.35;
+        for (const angle of [-Math.PI, 0]) {
+          ctx.beginPath();
+          ctx.ellipse(anchor.x, anchor.y + rise, ring, ring * 0.34,
+            0, angle + 0.12, angle + Math.PI * 0.79);
+          ctx.stroke();
         }
+        if (strength >= 0.8 && life < 0.55) {
+          const inner = radius * 0.28;
+          const outer = ring * 0.96;
+          ctx.strokeStyle = "#fff2cb";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(anchor.x - inner, anchor.y - 1);
+          ctx.lineTo(anchor.x - outer, anchor.y - 5 * scale);
+          ctx.moveTo(anchor.x + inner, anchor.y - 1);
+          ctx.lineTo(anchor.x + outer, anchor.y - 5 * scale);
+          ctx.stroke();
+        }
+      } else if (particle.kind === "float") {
+        this.text(particle.text ?? "", anchor.x, anchor.y - 22 - life * 25,
+          Math.min(particle.size, Math.max(10, laneWidth * 0.45)), particle.color, "800");
+      } else {
+        const x = anchor.x + particle.x * scale;
+        const y = anchor.y + particle.y * Math.max(0.42, scale);
+        const trail = 0.032;
+        ctx.strokeStyle = particle.color;
+        ctx.lineWidth = Math.max(0.65, particle.size * fade * Math.sqrt(scale));
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - particle.vx * trail * scale, y - particle.vy * trail * scale);
+        ctx.stroke();
       }
     }
     ctx.restore();
-    ctx.globalAlpha = 1;
   }
 
   private paintCallouts(state: DrawState, geom: Map<Instrument, Geom>) {
     const { ctx, w, h } = this;
     if (!state.feel.callouts) return;
+    const wing = state.tour !== false && geom.size === 1 && w >= 1000;
     // Chords can emit several judgments in one frame. Keep one grade and one
     // milestone per player instead of stacking labels over incoming notes.
     const latest = new Map<Instrument, Callout>();
@@ -1694,32 +1892,46 @@ export class StageRenderer {
       const c = latest.get(player);
       const milestone = milestones.get(player);
       if (!c && !milestone) continue;
-      // Keep feedback on the apron, below the lane/key hints and above the
-      // canvas footer. Each player owns a bounded strip, even in a full band.
-      const cardW = Math.min(228, w / Math.max(1, geom.size) - 12);
-      const top = g.hit + (h < 500 || geom.size > 2 ? 34 : 46);
-      const cardH = Math.min(54, h - 28 - top);
+      // A full-width solo highway leaves space in the right wing. On
+      // smaller stages and in bands, each player gets their own apron.
+      const top = wing ? h * clamp(w / 1900, 0.54, 0.64) - 24 : g.hit + (h < 500 || geom.size > 2 ? 36 : 50);
+      const cardH = wing ? clamp(h * 0.125, 66, 86) : Math.min(54, h - 21 - top);
+      // Reserve a gap even at the lower edge of the card, where the
+      // projected rail comes closest on a short laptop screen.
+      const distant = g.point(0, 0);
+      const depth = (top + cardH - distant.y) / (g.hit - distant.y);
+      const edge = g.cx + (distant.railW + (g.bw - distant.railW) * depth) / 2;
+      const cardW = wing ? Math.min(290, w * 0.22, w - edge - 24) : Math.min(228, w / geom.size - 12);
+      const cx = wing ? Math.max(w * 0.875, edge + 12 + cardW / 2) : g.cx;
       if (cardW < 32 || cardH < 24) continue;
-      const left = g.cx - cardW / 2;
       const gradeAlpha = c ? clamp((c.until - state.now) / 0.24, 0, 1) : 0;
       const milestoneAlpha = milestone ? clamp((milestone.until - state.now) / 0.3, 0, 1) : 0;
       const success = c && (c.grade === "perfect" || c.grade === "great" || c.grade === "good") && Number.isFinite(c.delta);
-      const size = Math.min(17, Math.max(10, cardW / 10), cardH * 0.32);
-      const detailSize = Math.min(10, Math.max(8, cardW / 20), cardH * 0.26);
+      const size = wing ? Math.min(31, cardW / 9) : Math.min(17, Math.max(10, cardW / 10), cardH * 0.32);
+      const detailSize = wing ? 13 : Math.min(10, Math.max(8, cardW / 20), cardH * 0.26);
 
       ctx.save();
       ctx.globalAlpha = Math.max(gradeAlpha, milestoneAlpha);
       ctx.beginPath();
-      ctx.roundRect(left, top, cardW, cardH, 6);
-      ctx.fillStyle = "rgba(5,9,14,0.94)";
+      ctx.roundRect(cx - cardW / 2, top, cardW, cardH, 6);
+      ctx.fillStyle = wing ? "rgba(5,9,14,0.52)" : "rgba(5,9,14,0.94)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(143,212,196,0.2)";
-      ctx.lineWidth = 1;
-      ctx.stroke();
 
       if (c) {
         ctx.globalAlpha = gradeAlpha;
-        this.text(GRADE_LABEL[c.grade], g.cx, top + cardH * (success || milestone ? 0.24 : 0.5), size, GRADE_COLOR[c.grade], "800");
+        const y = top + cardH * (success || milestone ? 0.25 : 0.5);
+        const color = c.grade === "perfect" ? "#93f5da" : GRADE_COLOR[c.grade];
+        if (wing) {
+          ctx.save();
+          ctx.translate(cx, y);
+          ctx.transform(1, 0, -0.13, 1, 0, 0);
+          ctx.font = `800 ${size}px Syne, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = color;
+          ctx.fillText(GRADE_LABEL[c.grade], 0, 0, cardW - 16);
+          ctx.restore();
+        } else this.text(GRADE_LABEL[c.grade], cx, y, size, color, "800");
       }
       if (success) {
         const judge = state.judges.get(player);
@@ -1729,19 +1941,19 @@ export class StageRenderer {
         const perfectMs = ((judge?.windows[0] ?? 0.045) / (judge?.speed || 1)) * 1000;
         const half = Math.min(66, (cardW - 24) / 2);
         const y = top + cardH * 0.52;
-        const tick = g.cx + clamp(c.delta / windowMs, -1, 1) * half;
+        const tick = cx + clamp(c.delta / windowMs, -1, 1) * half;
         const perfectHalf = half * clamp(perfectMs / windowMs, 0, 1);
         ctx.fillStyle = "rgba(143,212,196,0.2)";
-        ctx.fillRect(g.cx - perfectHalf, y - 2, perfectHalf * 2, 4);
+        ctx.fillRect(cx - perfectHalf, y - 2, perfectHalf * 2, 4);
         ctx.beginPath();
-        ctx.moveTo(g.cx - half, y);
-        ctx.lineTo(g.cx + half, y);
+        ctx.moveTo(cx - half, y);
+        ctx.lineTo(cx + half, y);
         ctx.strokeStyle = "rgba(239,232,220,0.35)";
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(g.cx, y - 3);
-        ctx.lineTo(g.cx, y + 3);
+        ctx.moveTo(cx, y - 3);
+        ctx.lineTo(cx, y + 3);
         ctx.strokeStyle = "rgba(239,232,220,0.65)";
         ctx.stroke();
         ctx.beginPath();
@@ -1756,12 +1968,12 @@ export class StageRenderer {
         // Narrow band strips give a milestone the detail row briefly; the
         // early/late tick stays visible alongside the grade throughout.
         if (!milestone || cardW >= 180) {
-          this.text(timing, g.cx - (milestone ? cardW * 0.23 : 0), top + cardH * 0.81, detailSize, "rgba(239,232,220,0.85)", "500");
+          this.text(timing, cx - (milestone ? cardW * 0.23 : 0), top + cardH * 0.81, detailSize, "rgba(239,232,220,0.85)", "500");
         }
       }
       if (milestone) {
         ctx.globalAlpha = milestoneAlpha;
-        this.text(milestone.text, g.cx + (success && cardW >= 180 ? cardW * 0.24 : 0), top + cardH * (c ? 0.81 : 0.5), c ? detailSize : size, "#e0b27a", "700");
+        this.text(milestone.text, cx + (success && cardW >= 180 ? cardW * 0.24 : 0), top + cardH * (c ? 0.81 : 0.5), c ? detailSize : size, "#e0b27a", "700");
       }
       ctx.restore();
     }
@@ -1824,137 +2036,56 @@ export class StageRenderer {
     }
   }
 
-  private text(s: string, x: number, y: number, size: number, color: string, weight = "600") {
+  private text(s: string, x: number, y: number, size: number, color: string, weight = "600", maxWidth?: number) {
     const { ctx } = this;
     ctx.font = `${weight} ${size}px 'IBM Plex Sans', system-ui, sans-serif`;
     ctx.fillStyle = color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(s, x, y);
+    ctx.fillText(s, x, y, maxWidth);
   }
 }
 
 export function spawnHitJuice(
   particles: Particle[],
   grade: Grade,
-  x: number,
-  y: number,
+  player: Instrument,
+  lane: number | undefined,
   color: string,
   reduced: boolean,
-  player?: Instrument,
-  lane?: number,
-  score?: number,
-  juice = 1,
-  floaters = true,
+  juice: number,
+  score = 0,
 ) {
-  if (reduced) return;
-  const amp = Math.max(0, juice);
-  const count = Math.round(
-    (grade === "perfect"
-      ? 22
-      : grade === "great"
-        ? 14
-        : grade === "good"
-          ? 8
-          : grade === "miss" || grade === "extra"
-            ? 6
-            : 0) * amp,
-  );
-  if (count <= 0 && amp < 0.08) return;
-  const sparkColor = grade === "miss" || grade === "extra" ? "#d36a6a" : color;
+  // Errors belong on the struck receptor, with no successful hit spray.
+  if (reduced || juice <= 0.05 || lane === undefined ||
+      grade === "release" || grade === "miss" || grade === "extra") return;
+  const strength = grade === "perfect" ? 1 : grade === "great" ? 0.68 : 0.32;
+  const count = grade === "perfect" ? Math.round(18 * clamp(juice, 0, 1)) : 0;
   for (let i = 0; i < count; i++) {
-    const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-    const sp = 50 + Math.random() * 110;
+    const seed = lane * 47 + i;
+    const side = i % 2 === 0 ? -1 : 1;
+    const angle = 0.35 + noise(seed) * 1.03;
+    const speed = 160 + noise(seed + 17) * 100;
     particles.push({
-      x,
-      y,
-      vx: Math.cos(ang) * sp,
-      vy: Math.sin(ang) * sp - 50,
-      life: 0,
-      max: 0.35 + Math.random() * 0.28,
-      color: sparkColor,
-      size: 1.6 + Math.random() * 2.4,
-      kind: "spark",
+      x: 0, y: 0,
+      vx: side * Math.cos(angle) * speed,
+      vy: -Math.sin(angle) * speed,
+      life: 0, max: 0.14 + noise(seed + 37) * 0.04,
+      color: i % 4 === 0 ? "#fff2cb" : color,
+      size: 1.4 + noise(seed + 23) * 1.6,
+      kind: "spark", player, lane,
     });
   }
-  if (amp < 0.08) return;
-  if (grade === "perfect" || grade === "great" || grade === "good") {
-    if (player != null && lane != null) {
-      particles.push({
-        x: lane,
-        y: 0,
-        vx: 0,
-        vy: 0,
-        life: 0,
-        max: 0.38,
-        color,
-        size: 1,
-        kind: "ring",
-        player,
-        lane,
-      });
-      if (amp > 0.35) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          life: 0,
-          max: 0.22,
-          color,
-          size: 1,
-          kind: "burst",
-          player,
-          lane,
-        });
-      }
-      if (grade === "perfect" && amp > 0.55) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          life: 0,
-          max: 0.5,
-          color: "#efe8dc",
-          size: 1,
-          kind: "shock",
-          player,
-          lane,
-        });
-      }
-      if (score && floaters) {
-        particles.push({
-          x: lane,
-          y: 0,
-          vx: 0,
-          vy: -40,
-          life: 0,
-          max: 0.7,
-          color,
-          size: 16,
-          kind: "float",
-          player,
-          lane,
-          text: `+${score}`,
-        });
-      }
-    }
-    if (grade === "perfect" && amp > 0.45) {
-      const embers = Math.round(6 * amp);
-      for (let i = 0; i < embers; i++) {
-        particles.push({
-          x: x + (Math.random() - 0.5) * 30,
-          y,
-          vx: (Math.random() - 0.5) * 24,
-          vy: -40 - Math.random() * 50,
-          life: 0,
-          max: 0.55 + Math.random() * 0.25,
-          color: i % 2 ? "#efe8dc" : color,
-          size: 1.4 + Math.random() * 1.6,
-          kind: "ember",
-        });
-      }
-    }
+  particles.push({
+    x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 0.1 + strength * 0.08,
+    color, size: strength, kind: "impact", player, lane,
+  });
+  if (score > 0) {
+    particles.push({
+      x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 0.62,
+      color, size: 15, kind: "float", player, lane, text: `+${score}`,
+    });
   }
+  const overflow = particles.length - 224;
+  if (overflow > 0) particles.splice(0, overflow);
 }

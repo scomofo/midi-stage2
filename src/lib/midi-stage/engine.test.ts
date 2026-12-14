@@ -29,6 +29,42 @@ it("remembers successful Overdrive activation after it expires", () => {
   assert.equal(judge.overdriveActivated, true);
 });
 
+describe("hold feedback", () => {
+  it("records actual auto-completion and early release without altering judgments", () => {
+    const grades: string[] = [];
+    const judge = new Judge(makeChart(fixture([note(1, 60), note(3, 60)]), player("keys")), {
+      difficulty: "standard", speed: 1, drums: false, onJudge: ({ grade }) => grades.push(grade),
+    });
+    const lane = judge.notes[0]!.lane;
+    judge.hit(1, lane, "first");
+    judge.tick(1.8);
+    assert.equal(judge.holdOutcomes.size, 0);
+    judge.tick(1.94);
+    assert.deepEqual(judge.holdOutcomes.get(lane), { time: 1.94, completed: true });
+    judge.hit(3, lane, "second");
+    assert.equal(judge.holdOutcomes.size, 0);
+    judge.release("second", 3.4);
+    assert.deepEqual(judge.holdOutcomes.get(lane), { time: 3.4, completed: false });
+    assert.equal(judge.stats.score, 250);
+    assert.deepEqual(grades, ["perfect", "perfect", "release"]);
+  });
+
+  it("records manual completion inside the existing release tolerance", () => {
+    const speed = 0.75;
+    const judge = new Judge(makeChart(fixture([note(1, 60)]), player("keys")), {
+      difficulty: "standard", speed, drums: false, onJudge() {},
+    });
+    const lane = judge.notes[0]!.lane;
+    const releaseTime = 2 - speed * 0.08;
+    judge.hit(1, lane, "held");
+    judge.release("held", releaseTime);
+    assert.deepEqual(judge.holdOutcomes.get(lane), { time: releaseTime, completed: true });
+    assert.equal(judge.stats.holds, 1);
+    assert.equal(judge.stats.holdBreaks, 0);
+  });
+
+});
+
 describe("rhythm-only charts", () => {
   for (const type of ["drums", "keys", "guitar", "bass"] as const) {
     it(`accepts any MIDI note on the ${type} rhythm lane without requiring a hold`, () => {

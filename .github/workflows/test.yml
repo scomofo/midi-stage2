@@ -262,32 +262,55 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+
+  browser-journey:
+    name: Browser / ${{ matrix.journey }}
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: [session, practice, targeted-practice, navigation, rehearsal-bookmark, guitar, setup, imports, audio]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: Gameplay and import regressions
+      - name: Run browser journey
+        env:
+          JOURNEY: ${{ matrix.journey }}
         run: |
           npm run dev > /tmp/midi-stage-dev.log 2>&1 &
-          ready=false
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:8082/ > /dev/null; then
-              ready=true
-              break
-            fi
+            if curl -fsS http://127.0.0.1:8082/ > /dev/null; then break; fi
             sleep 1
           done
-          if [ "$ready" != true ]; then
-            cat /tmp/midi-stage-dev.log
-            echo "Development server did not become ready on port 8082." >&2
-            exit 1
-          fi
-          npm run test:session
-          npm run test:practice
-          npm run test:targeted-practice
-          npm run test:navigation
-          npm run test:rehearsal-bookmark
-          npm run test:guitar
-          npm run test:setup
-          npm run test:imports
-          npm run test:audio
+          curl -fsS http://127.0.0.1:8082/ > /dev/null || { cat /tmp/midi-stage-dev.log; exit 1; }
+          npm run "test:$JOURNEY"
+
+  graphics-and-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - name: Check graphics and compare development with the production preview
+        run: |
+          npm run dev > /tmp/midi-stage-dev.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8082/ > /dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8082/ > /dev/null || { cat /tmp/midi-stage-dev.log; exit 1; }
           sudo mkdir -p /workspace/screenshots/illustrated-band
           sudo chown -R "$USER" /workspace/screenshots
           SESSION_SCREENSHOT_DIR=/workspace/screenshots/illustrated-band npm run test:graphics

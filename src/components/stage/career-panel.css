@@ -1,0 +1,78 @@
+.tour-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--color-fg);
+  padding: 24px;
+}
+.tour-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 0.6875rem/1.5 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.tour-stats {
+  display: flex;
+  justify-content: space-between;
+  margin-block: 20px;
+  padding: 12px 16px;
+  border-block: 1px dashed var(--color-border-strong);
+  background: var(--color-surface);
+}
+.tour-stats strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font: 600 1.375rem var(--font-mono);
+  margin-top: 4px;
+}
+.tour-stats > :last-child strong { justify-content: end; }
+.tour-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 4px;
+}
+.tour-list h3, .tour-stats span, .tour-panel small {
+  display: block;
+  color: var(--color-muted);
+}
+.tour-list h3 { display: flex; margin-bottom: 10px; }
+.tour-list section + section { margin-top: 24px; }
+.tour-panel small { margin-block: 3px; font-size: .75rem; }
+.tour-venue {
+  display: grid;
+  grid-template-columns: 34% 1fr;
+  align-items: stretch;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-top: 8px;
+}
+.tour-venue > :last-child { padding: 10px 6px 10px 0; }
+.tour-venue strong { font-size: .94rem; }
+.tour-venue .tour-label { color: var(--color-accent); font-size: .625rem; }
+.tour-venue:disabled .tour-label { color: var(--color-tungsten); }
+.tour-venue:disabled .show-poster { filter: grayscale(.65) brightness(.75); }
+.tour-venue:is(:enabled:hover, [aria-pressed="true"]) {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 10%, var(--color-surface));
+}
+.tour-panel button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+.tour-award {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+  border-block-start: 1px solid var(--color-border);
+  font-size: .875rem;
+  color: var(--color-muted);
+}
+.tour-award[data-earned="true"] { color: var(--color-tungsten); }

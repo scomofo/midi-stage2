@@ -19,6 +19,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { OverdriveControl } from "@/components/stage/overdrive-control";
+import { ShowPoster } from "./show-poster";
 import { CareerPanel } from "@/components/stage/career-panel";
 import { loadCareerData, checkNewAchievements, saveCareerData, VENUES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ import { getGuitarPreview } from "@/lib/midi-stage/guitar-preview";
 import { getGuitarAttackCue, type GuitarAttackCue } from "@/lib/midi-stage/guitar-attack-cue";
 import { getGuitarPitchFeedback, type GuitarPitchFeedback } from "@/lib/midi-stage/guitar-pitch-feedback";
 import "./stage-launcher.css";
+import "./tour-console.css";
 import { PracticeControls } from "@/components/stage/practice-controls";
 import { PracticeTempo } from "@/components/stage/practice-tempo";
 import { createTempoPlan, loadTempoPlans, saveTempoPlans, recordTempoTake, recordManualTempoTake, confirmManualTempo, tempoPlanKey, type TempoPlan, type TempoPlans } from "@/lib/midi-stage/practice-tempo";
@@ -58,6 +60,8 @@ import { AudioEngine } from "@/lib/midi-stage/audio";
 import {
   Judge,
   KEYS,
+  currentHarmony,
+  lowerBound,
   expectedPitches,
   approachingPitches,
   formatTime,
@@ -69,6 +73,7 @@ import {
 } from "@/lib/midi-stage/engine";
 import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi-stage/feel";
 import { catalog } from "@/lib/midi-stage/songs";
+import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
 import { nextStrum, suggestedStrum, type StrumDirection } from "@/lib/midi-stage/strum-guide";
 import { summarizeTiming } from "@/lib/midi-stage/timing-summary";
@@ -110,6 +115,7 @@ type Bag = {
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
+  crowdReaction: CrowdReaction | null;
   energy: number;
   trauma: number;
   reduced: boolean;
@@ -129,6 +135,11 @@ type Bag = {
   feelLane: number;
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
+
+function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], combo?: number) {
+  if (b.status !== "playing" || b.demo) return;
+  b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, b.audio.songAt(), b.speed, combo);
+}
 
 function loadBest(key: string) {
   try {
@@ -183,6 +194,7 @@ export function StageApp() {
   const [preferencesHydrated, setPreferencesHydrated] = useState(false);
   const [soundcheckOpen, setSoundcheckOpen] = useState(false);
   const [unlockingSound, setUnlockingSound] = useState(false);
+  const [lastInstrument, setLastInstrument] = useState<Instrument>();
   const [lastPlayed, setLastPlayed] = useState("");
   const panelRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLElement>(null);
@@ -236,10 +248,8 @@ export function StageApp() {
     combo: 0,
     multiplier: 1,
     accuracy: 100,
-    energy: 50,
     elapsed: 0,
     remaining: 90,
-    section: "HOUSE LIGHTS",
     countdown: "",
     chord: "",
     gain: 0,
@@ -324,6 +334,7 @@ export function StageApp() {
       particles: [],
       flashes: [],
       callouts: [],
+      crowdReaction: null,
       energy: 0.35,
       trauma: 0,
       reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -362,6 +373,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.crowdReaction = null;
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
       // Keep the full song's lanes/keyboard mapping while narrowing targets.
@@ -400,16 +412,24 @@ export function StageApp() {
     }
     const judge = b.judges.get(p.id);
     const combo = judge?.stats.combo ?? 0;
-    if (feelNow.callouts && (grade === "perfect" || grade === "great" || grade === "good") && [10, 25, 50, 100, 200].includes(combo)) {
-      b.callouts.push({
-        player: p.id,
-        grade: "perfect",
-        delta: 0,
-        until: now + 0.9,
-        text: `${combo} STREAK`,
-      });
+    const landed = grade === "perfect" || grade === "great" || grade === "good";
+    if (landed && [10, 25, 50, 100, 200].includes(combo)) {
+      recordCrowdReaction(b, "streak", combo);
+      if (feelNow.callouts) {
+        b.callouts.push({
+          player: p.id,
+          grade: "perfect",
+          delta: 0,
+          until: now + 0.9,
+          text: `${combo} STREAK`,
+        });
+      }
+      if (combo >= 25 && !b.demo && b.status === "playing" && b.audio.songAt() >= 0) {
+        const level = Math.log2(combo / 25);
+        b.audio.crowdCheer(0.75 + level * 0.2, 0.32 + level * 0.11);
+      }
     }
-    if (grade === "perfect" || grade === "great" || grade === "good") {
+    if (landed) {
       if (lane !== undefined) {
         b.flashes.push({ player: p.id, lane, until: now + 0.16, kind: "hit" });
         b.padFlash.set(`${p.id}:${lane}`, now + 0.16);
@@ -419,37 +439,22 @@ export function StageApp() {
       if (feelNow.hitsShake && feelNow.shake > 0) {
         b.trauma = Math.min(0.4, b.trauma + (grade === "perfect" ? 0.16 : 0.1) * feelNow.shake);
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
       const color = (lane === undefined ? undefined : judge?.lanes[lane]?.color) || "#8fd4c4";
-      spawnHitJuice(b.particles, grade, x, y, color, b.reduced, p.id, lane, feelNow.floaters ? score : 0, feelNow.juice, feelNow.floaters);
+      spawnHitJuice(b.particles, grade, p.id, lane, color, b.reduced || feelNow.preset === "calm", feelNow.juice, feelNow.floaters ? score : 0);
       if (pitch != null) {
         b.sounding.add(pitch);
         setTimeout(() => b.sounding.delete(pitch), 180);
       }
     } else if (grade === "miss" || grade === "extra") {
       b.energy = Math.max(0.08, b.energy - 0.05);
-      if (feelNow.shake > 0) b.trauma = Math.min(0.55, b.trauma + 0.28 * feelNow.shake);
       // Pitch-only MIDI cannot tell us which physical string was played.
       // An extra without an authored lane gets neutral feedback, not low E.
-      if (lane !== undefined) b.flashes.push({ player: p.id, lane, until: now + 0.12, kind: "miss" });
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      const active = b.players.filter((x) => x.enabled);
-      const pi = Math.max(0, active.findIndex((x) => x.id === p.id));
-      const x = (rect?.width || 800) * ((pi + 0.5) / Math.max(1, active.length));
-      const y = (rect?.height || 480) * 0.78;
-      spawnHitJuice(b.particles, grade, x, y, "#d36a6a", b.reduced, p.id, lane, 0, feelNow.juice, false);
+      if (lane !== undefined) b.flashes.push({ player: p.id, lane, until: now + 0.12, kind: grade });
       if (pitch != null) {
         b.wrong.add(pitch);
         setTimeout(() => b.wrong.delete(pitch), 280);
       }
     }
-    if (b.particles.length > 280) b.particles.splice(0, b.particles.length - 280);
   }
 
   function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number) {
@@ -476,7 +481,10 @@ export function StageApp() {
         b.padFlash.set(`${p.id}:${stringLane}`, now + 0.16);
         b.flashes.push({ player: p.id, lane: stringLane, until: now + 0.1, kind: "press" });
       }
-      if (b.status === "ready") setLastPlayed(`Guitar · ${noteName(inputPitch)} · MIDI pitch`);
+      if (b.status === "ready") {
+        setLastInstrument("guitar");
+        setLastPlayed(`Guitar · ${noteName(inputPitch)} · MIDI pitch`);
+      }
       b.audio.monitor(token, "guitar", inputPitch, velocity, matched ? matched.duration / b.speed : 1.4);
       return;
     }
@@ -484,6 +492,7 @@ export function StageApp() {
     const pitch = inputPitch ?? judge.lanes[lane]!.pitch;
     if (b.status === "ready") {
       const source = token.startsWith("midi:") ? "MIDI" : token.startsWith("key:") || token.startsWith("pad-key:") ? "computer keyboard" : "touch / pointer";
+      setLastInstrument(p.id);
       setLastPlayed(`${p.label} · ${judge.lanes[lane]!.short} · ${source}`);
     }
     const now = performance.now() / 1000;
@@ -543,6 +552,7 @@ export function StageApp() {
       if (!notes.length) b.audio.monitor("guitar:empty-strum", "drums", 37, 35, 0.05);
     } else {
       for (const lane of frets) b.audio.monitor(`strum:guitar:${lane}`, "guitar", judge.lanes[lane]!.pitch, 90, 0.6);
+      setLastInstrument("guitar");
       setLastPlayed(`Guitar · ${direction} strum · ${frets.length ? frets.map((lane) => lane + 1).join(" + ") : "no frets"}`);
     }
   }
@@ -615,42 +625,21 @@ export function StageApp() {
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "perfect", delta: 0, until: now + 0.7, text: "perfect" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
       spawnHitJuice(
         b.particles,
         "perfect",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        color,
-        b.reduced,
         p.id,
         lane,
-        b.feel.floaters ? 100 : 0,
+        color,
+        b.reduced || b.feel.preset === "calm",
         b.feel.juice,
-        b.feel.floaters,
+        b.feel.floaters ? 100 : 0,
       );
     } else {
-      if (b.feel.shake > 0) b.trauma = Math.min(0.55, b.trauma + 0.32 * b.feel.shake);
       b.flashes.push({ player: p.id, lane, until: now + 0.12, kind: "miss" });
       if (b.feel.callouts) {
         b.callouts.push({ player: p.id, grade: "miss", delta: 0, until: now + 0.7, text: "miss" });
       }
-      const canvas = canvasRef.current;
-      const rect = canvas?.getBoundingClientRect();
-      spawnHitJuice(
-        b.particles,
-        "miss",
-        (rect?.width || 800) * 0.5,
-        (rect?.height || 480) * 0.78,
-        "#d36a6a",
-        b.reduced,
-        p.id,
-        lane,
-        0,
-        b.feel.juice,
-        false,
-      );
     }
   }
   useEffect(() => {
@@ -814,7 +803,10 @@ export function StageApp() {
           setFocusStage(true);
           setSongMapOpen(false);
           focusTransport(true);
-        } else canvasRef.current?.focus({ preventScroll: true });
+        } else {
+          canvasRef.current?.focus({ preventScroll: true });
+          requestAnimationFrame(scrollToPlayback);
+        }
       }
     } catch (e) {
       if (ticket !== startTicket.current || bag.current !== b) return;
@@ -835,6 +827,8 @@ export function StageApp() {
     }
     if (triggered) {
       b.audio.overdriveSting();
+      b.audio.crowdCheer(1.5, 0.78);
+      recordCrowdReaction(b, "overdrive");
       b.bloom = 1.0;
       setToast("Overdrive active · your current multiplier is doubled.");
     }
@@ -845,6 +839,10 @@ export function StageApp() {
     if (!b || b.status !== "playing") return;
     b.position = b.audio.songAt();
     b.status = "paused";
+    b.particles = [];
+    b.flashes = [];
+    b.callouts = [];
+    b.bloom = b.trauma = 0;
     b.guitarFeedback = null;
     b.audio.stop();
     setStatus("paused");
@@ -1124,6 +1122,13 @@ export function StageApp() {
     return () => motion.removeEventListener("change", applyMotion);
   }, []);
 
+  // Restore the poster and the canvas together before the first live frame.
+  useLayoutEffect(() => {
+    const career = loadCareerData();
+    careerDataRef.current = career;
+    setCareerData(career);
+  }, []);
+
   useEffect(() => {
     setFeel(loadFeel());
     setFeelHydrated(true);
@@ -1131,7 +1136,11 @@ export function StageApp() {
 
   useEffect(() => {
     if (!feelHydrated) return;
-    if (bag.current) bag.current.feel = feel;
+    const b = bag.current;
+    if (b) {
+      b.feel = feel;
+      b.audio.setCrowdLevel(feel.preset === "calm" ? 0 : feel.crowd);
+    }
     saveFeel(feel);
   }, [feel, feelHydrated]);
 
@@ -1170,6 +1179,7 @@ export function StageApp() {
     const ro = new ResizeObserver(() => renderer.resize());
     ro.observe(canvas);
     let raf = 0;
+    const shell = canvas.closest<HTMLElement>(".stage-shell");
     let lastHud = 0;
     const loop = (stamp: number) => {
       const b = bag.current;
@@ -1180,7 +1190,8 @@ export function StageApp() {
       const now = stamp / 1000;
       const dt = Math.min(0.1, (stamp - b.lastFrame) / 1000);
       b.lastFrame = stamp;
-      let t = b.status === "playing" ? b.audio.songAt() : b.status === "ready" ? (now * 0.42) % Math.min(14, b.song.duration) : b.position;
+      let t = b.status === "playing" ? b.audio.songAt() : b.status === "ready" && b.position < b.song.duration
+        ? (now * 0.42) % Math.min(14, b.song.duration) : b.position;
       if (b.status === "playing") {
         if (b.audio.ctx && b.audio.ctx.state !== "running") {
           pauseSession("Audio was interrupted. Resume when ready.");
@@ -1200,12 +1211,12 @@ export function StageApp() {
       }
       b.trauma = Math.max(0, b.trauma - dt * 3.2);
       b.bloom = Math.max(0, b.bloom - dt * 4.6);
-      if (b.feelOpen && b.status !== "playing") {
+      if (b.feelOpen && b.status === "ready") {
         const rest = 0.28 + 0.55 * b.feel.lights;
         b.energy += (rest - b.energy) * (1 - Math.exp(-2.4 * dt));
         const floor = 0.2 * b.feel.bloom;
         if (b.bloom < floor) b.bloom += (floor - b.bloom) * (1 - Math.exp(-3.2 * dt));
-      } else {
+      } else if (b.status !== "paused") {
         b.energy += (0.32 - b.energy) * (1 - Math.exp(-0.35 * dt));
       }
       for (const p of b.particles) {
@@ -1214,12 +1225,6 @@ export function StageApp() {
           p.x += p.vx * dt;
           p.y += p.vy * dt;
           p.vy += 220 * dt;
-        } else if (p.kind === "ember") {
-          p.x += p.vx * dt;
-          p.y += p.vy * dt;
-          p.vy += 18 * dt;
-        } else if (p.kind === "float") {
-          p.y += p.vy * dt;
         }
       }
       b.particles = b.particles.filter((p) => p.life < p.max);
@@ -1256,6 +1261,7 @@ export function StageApp() {
         particles: b.particles,
         flashes: b.flashes,
         callouts: b.callouts,
+        crowdReaction: b.crowdReaction,
         pressed: b.pressed,
         reduced: b.reduced,
         feel: b.feel,
@@ -1263,15 +1269,14 @@ export function StageApp() {
         overdriveActive: anyOverdriveActive,
         overdriveMeter: maxOverdriveMeter,
         activeVenue,
+        tour: b.feel.tour !== false,
         music: b.status === "playing" && !b.reduced && b.feel.preset !== "calm" && b.feel.lights > 0
           ? b.audio.readStageEnergy() : undefined,
       });
-      const shell = canvas.closest(".stage-shell") as HTMLElement | null;
-      shell?.style.setProperty("--energy", String(b.energy));
-      shell?.style.setProperty("--hit", String(b.bloom));
 
       if (stamp - lastHud > 80) {
         lastHud = stamp;
+        shell?.style.setProperty("--energy", b.energy.toFixed(2));
         let score = 0;
         let combo = 0;
         let multiplier = 1;
@@ -1285,14 +1290,13 @@ export function StageApp() {
           n += j.stats.perfect + j.stats.great + j.stats.good + j.stats.miss + j.stats.extra;
         }
         const sessionTime = b.status === "playing" ? t : b.position;
-        const section = [...b.song.sections].reverse().find((s) => s.time <= Math.max(0, sessionTime));
         const beat = 60 / b.song.bpm;
         let countdown = "";
         if (b.status === "playing" && t < 0) {
           const count = Math.ceil(-t / beat);
           countdown = String(Math.max(1, Math.min(4, count)));
         } else if (b.status === "paused") countdown = "PAUSED";
-        const harm = b.song.harmony?.filter((h) => h.time <= Math.max(0, sessionTime)).at(-1);
+        const harm = currentHarmony(b.song, Math.max(0, sessionTime));
         const strumPlayer = b.strumGuide ? b.players.find((p) => p.enabled && (p.type === "guitar" || b.song.matching === "rhythm")) : undefined;
         const strumJudge = strumPlayer ? b.judges.get(strumPlayer.id) : undefined;
         const strum = strumJudge ? nextStrum(b.song, strumJudge.notes, Math.max(0, sessionTime), strumJudge.windows[2]!) : null;
@@ -1306,10 +1310,8 @@ export function StageApp() {
           combo,
           multiplier,
           accuracy: n ? (100 * weight) / n : 100,
-          energy: Math.round(b.energy * 100),
           elapsed: Math.min(b.song.duration, Math.max(0, sessionTime)),
           remaining: Math.max(0, b.song.duration - Math.max(0, sessionTime)),
-          section: b.demo ? "AUTOPLAY" : sessionTime < 0 ? "COUNT IN" : b.status === "ready" && b.position === 0 ? "HOUSE LIGHTS" : section?.name || "HOUSE LIGHTS",
           countdown,
           chord: harm ? `${harm.roman}  ${harm.name}` : "",
           gain: b.feel.floaters && score > prev.score ? score - prev.score : b.feel.floaters && stamp - prev.pop < 700 ? prev.gain : 0,
@@ -1357,8 +1359,10 @@ export function StageApp() {
             held[key] = true;
           }
           const next = Array.from({ length: j.lanes.length }, () => Infinity);
-          for (const note of j.notes) {
-            if (note.state === 0 && note.time >= t && note.time < next[note.lane]!) next[note.lane] = note.time;
+          for (let i = lowerBound(j.notes, t); i < j.notes.length; i++) {
+            const note = j.notes[i]!;
+            if (note.time >= t + look) break;
+            if (note.state === 0 && note.time < next[note.lane]!) next[note.lane] = note.time;
           }
           for (let i = 0; i < j.lanes.length; i++) {
             if (!Number.isFinite(next[i])) continue;
@@ -1382,7 +1386,7 @@ export function StageApp() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const b = bag.current;
-      if (!b) return;
+      if (!b || careerOpen) return;
       const el = e.target as HTMLElement;
       if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
         e.preventDefault();
@@ -1404,7 +1408,7 @@ export function StageApp() {
       if (feelOpen || libraryOpen || menu) return;
       if (e.code === "Enter" && e.shiftKey) {
         e.preventDefault();
-        if (!e.repeat && !careerOpen) triggerOverdrive();
+        if (!e.repeat) triggerOverdrive();
         return;
       }
       if ((e.code === "Enter" || e.code === "Space") && el.closest("button, a")) return;
@@ -1614,9 +1618,17 @@ export function StageApp() {
     setFinderOpen(open);
   }
 
+  function scrollToPlayback() {
+    // A sticky transport can already be on screen while the first part of
+    // the chart is above it. Align the actual section in focused play.
+    const controls = transportRef.current;
+    const section = controls?.closest(".stage-focused.stage-performing .stage-layout > section");
+    (section ?? controls)?.scrollIntoView({ block: "start" });
+  }
+
   function focusTransport(playback = false) {
     requestAnimationFrame(() => {
-      transportRef.current?.scrollIntoView({ block: "start", behavior: "auto" });
+      scrollToPlayback();
       if (playback) canvasRef.current?.focus({ preventScroll: true });
       else transportRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus({ preventScroll: true });
     });
@@ -2001,6 +2013,7 @@ export function StageApp() {
     });
   }, [timelineSections, stageSong.duration]);
 
+  const venue = VENUES.find((place) => place.id === careerData.selectedVenueId) ?? VENUES[0];
   return (
     <div className={cn("stage-shell flex min-h-dvh flex-col", focusStage && "stage-focused", status === "playing" && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
       <header className="relative z-20 flex items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-4 md:px-6">
@@ -2010,7 +2023,7 @@ export function StageApp() {
           </span>
           <div>
             <div className="font-display whitespace-nowrap text-lg sm:text-[1.35rem] font-semibold tracking-[-0.04em] leading-none">
-              MIDI <span className="text-accent">/</span> STAGE
+              MIDI <span className="text-accent">/</span> STAGE<span className="hidden lg:inline"> 2</span>
             </div>
             <div className="mt-1 hidden sm:block text-[10px] font-medium tracking-[0.18em] text-muted">REAL INSTRUMENTS. REAL PLAY.</div>
           </div>
@@ -2055,16 +2068,10 @@ export function StageApp() {
               <X className="size-5" />
             </Button>
           </div>
-          <div>
-            <div className="text-[10px] font-semibold tracking-[0.2em] text-accent">THE HOUSE IS YOURS</div>
-            <h1 className="font-display mt-2 text-[2rem] font-semibold leading-[1.05] tracking-[-0.04em] text-balance">
-              Make some
-              <br />
-              <em className="not-italic text-accent">real noise.</em>
-            </h1>
-            <p className="mt-3 max-w-[28ch] text-pretty text-[13px] leading-relaxed text-muted">
-              Notes roll toward the strike line. Hit them as they bloom. Start on keys, then bring the band.
-            </p>
+          <div className="tour-bill">
+            <ShowPoster song={song} venueId={venue.id} />
+            <h1>{venue.name}</h1>
+            <p>{venue.location}</p>
           </div>
 
           <div>
@@ -2085,7 +2092,7 @@ export function StageApp() {
                     s.id === song.id ? "bg-elevated shadow-[0_0_0_1px_rgba(143,212,196,0.45)]" : "bg-surface hover:bg-elevated",
                   )}
                 >
-                  <span className={cn("album", s.art)} />
+                  <span className="album" data-art={s.art}><ShowPoster song={s} venueId={careerData.selectedVenueId} /></span>
                   <span className="min-w-0">
                     <strong className="block truncate text-[13px] font-medium">{s.name}</strong>
                     <small className="mt-0.5 block text-[10px] text-muted">
@@ -2167,32 +2174,34 @@ export function StageApp() {
         ) : null}
 
         <section className="flex min-w-0 flex-col px-3 pb-4 md:px-5">
-          <div className="stage-song-heading flex flex-wrap items-end justify-between gap-3 py-2">
-            <div>
-              <div className="stage-song-category text-[10px] font-semibold tracking-[0.18em] text-subtle">
-                {song.original ? "ORIGINAL SESSION" : "YOUR COLLECTION"} / {song.tag}
+          <div className="tour-headline">
+            <div className="stage-song-heading flex flex-wrap items-end justify-between gap-3 py-2">
+              <div>
+                <div className="stage-song-category text-[10px] font-semibold tracking-[0.18em] text-subtle">
+                  {song.original ? "ORIGINAL SESSION" : "YOUR COLLECTION"} / {song.tag}
+                </div>
+                <h2 className="font-display mt-1 text-[1.7rem] font-semibold tracking-[-0.03em]">{song.name}</h2>
               </div>
-              <h2 className="font-display mt-1 text-[1.7rem] font-semibold tracking-[-0.03em]">{song.name}</h2>
+              <div className="flex items-baseline gap-4 text-muted">
+                <strong className="font-mono text-lg text-fg tabular-nums">
+                  {Math.round(song.bpm * speed)} <span className="text-[10px] tracking-[0.14em] text-muted">BPM</span>
+                </strong>
+                <span className="font-mono text-sm tabular-nums">{formatTime(Math.ceil(stageSong.duration / speed))}</span>
+                <span className="hidden rounded-full px-2 py-1 text-[9px] tracking-[0.14em] text-accent shadow-[0_0_0_1px_rgba(143,212,196,0.3)] sm:inline">
+                  NO-FAIL PRACTICE
+                </span>
+              </div>
             </div>
-            <div className="flex items-baseline gap-4 text-muted">
-              <strong className="font-mono text-lg text-fg tabular-nums">
-                {Math.round(song.bpm * speed)} <span className="text-[10px] tracking-[0.14em] text-muted">BPM</span>
-              </strong>
-              <span className="font-mono text-sm tabular-nums">{formatTime(Math.ceil(stageSong.duration / speed))}</span>
-              <span className="hidden rounded-full px-2 py-1 text-[9px] tracking-[0.14em] text-accent shadow-[0_0_0_1px_rgba(143,212,196,0.3)] sm:inline">
-                NO-FAIL PRACTICE
-              </span>
-            </div>
-          </div>
-          <p className="stage-song-description mb-3 max-w-[70ch] text-[13px] text-pretty text-muted">{song.arrangementDescription}</p>
+            <p className="stage-song-description mb-3 max-w-[70ch] text-[13px] text-pretty text-muted">{song.arrangementDescription}</p>
 
-          <div className="stage-launch-strip">
-            <button ref={finderTriggerRef} type="button" className="stage-finder-trigger" aria-label="Open stage finder" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={finderOpen} onClick={() => changeFinderOpen(true)}>
-              <Search size={19} aria-hidden="true" />
-              <span><strong>Find your next move</strong><small>Songs, passages and stage controls</small></span>
-              <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
-            </button>
-            <p className="stage-launch-setup"><i aria-hidden="true" /><span>{setupLabel}</span></p>
+            <div className="stage-launch-strip">
+              <button ref={finderTriggerRef} type="button" className="stage-finder-trigger" aria-label="Open stage finder" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={finderOpen} onClick={() => changeFinderOpen(true)}>
+                <Search size={19} aria-hidden="true" />
+                <span><strong>Find your next move</strong><small>Songs, passages and stage controls</small></span>
+                <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
+              </button>
+              <p className="stage-launch-setup"><i aria-hidden="true" /><span>{setupLabel}</span></p>
+            </div>
           </div>
 
           {savedRehearsal && ready && status === "ready" && !results && !practice ? (
@@ -2208,157 +2217,186 @@ export function StageApp() {
             />
           ) : null}
 
-          <div ref={transportRef} role="group" aria-label="Playback controls" className="stage-transport flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-2">
-              <Button onClick={needsGuitarMidi ? connectGuitar : () => void startSession(false)} disabled={!ready || busy || midi.connecting}>
-                {needsGuitarMidi ? <><Cable className="size-4" /> Connect guitar MIDI</> : status === "paused" ? (
-                  <>
-                    <Play className="size-4 translate-x-px" /> Resume
-                  </>
-                ) : (
-                  <>
-                    <Play className="size-4 translate-x-px" /> {status === "starting" ? "Starting…" : "Start set"}
-                  </>
-                )}
-              </Button>
-              {realGuitar && status === "ready" ? <Button variant="secondary" onClick={() => void startSession(true)} disabled={!ready || busy}>Play along</Button> : null}
-              <Button variant="secondary" onClick={() => pauseSession()} disabled={status !== "playing"}>
-                <Pause className="size-4" /> Pause
-              </Button>
-              <Button variant="ghost" size="icon" aria-label="Reset set" title="Reset to ready without starting playback" onClick={resetReady}>
-                <RotateCcw className="size-4" />
-              </Button>
+          <div className="tour-console" data-status={status}>
+            <div ref={transportRef} role="group" aria-label="Playback controls" className="stage-transport flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={needsGuitarMidi ? connectGuitar : () => void startSession(false)} disabled={!ready || busy || midi.connecting}>
+                  {needsGuitarMidi ? <><Cable className="size-4" /> Connect guitar MIDI</> : status === "paused" ? (
+                    <>
+                      <Play className="size-4 translate-x-px" /> Resume
+                    </>
+                  ) : (
+                    <>
+                      <Play className="size-4 translate-x-px" /> {status === "starting" ? "Starting…" : "Start set"}
+                    </>
+                  )}
+                </Button>
+                {realGuitar && status === "ready" ? <Button variant="secondary" onClick={() => void startSession(true)} disabled={!ready || busy}>Play along</Button> : null}
+                <Button variant="secondary" onClick={() => pauseSession()} disabled={status !== "playing"}>
+                  <Pause className="size-4" /> Pause
+                </Button>
+                <Button variant="ghost" size="icon" aria-label="Reset set" title="Reset to ready without starting playback" onClick={resetReady}>
+                  <RotateCcw className="size-4" />
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <Button variant="ghost" disabled={busy} aria-expanded={soundcheckOpen} aria-controls="soundcheck-panel" onClick={() => setSoundcheckOpen((value) => !value)}>
+                  <SlidersHorizontal className="size-4" /> Soundcheck
+                </Button>
+                <Button variant="ghost" aria-pressed={focusStage} onClick={() => {
+                  if (focusStage && window.innerWidth < 1024) openMenu();
+                  else {
+                    setFocusStage((value) => !value);
+                    if (!focusStage) requestAnimationFrame(scrollToPlayback);
+                  }
+                }}>
+                  {focusStage ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+                  {focusStage ? "Show setlist" : "Focus stage"}
+                </Button>
+              </div>
             </div>
-            <div className="flex flex-wrap gap-1">
-              <Button variant="ghost" disabled={busy} aria-expanded={soundcheckOpen} aria-controls="soundcheck-panel" onClick={() => setSoundcheckOpen((value) => !value)}>
-                <SlidersHorizontal className="size-4" /> Soundcheck
-              </Button>
-              <Button variant="ghost" aria-pressed={focusStage} onClick={() => {
-                if (focusStage && window.innerWidth < 1024) openMenu();
-                else {
-                  setFocusStage((value) => !value);
-                  if (!focusStage) requestAnimationFrame(() => transportRef.current?.scrollIntoView({ block: "start", behavior: "auto" }));
-                }
-              }}>
-                {focusStage ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-                {focusStage ? "Show setlist" : "Focus stage"}
-              </Button>
+
+            {soundcheckOpen && !busy ? (
+              <SoundcheckPanel
+                players={enabled}
+                inputs={midi.inputs}
+                routes={midiRoutes}
+                audioReady={bag.current?.audio.ctx?.state === "running"}
+                unlocking={unlockingSound}
+                canPractice={status === "ready" && !results}
+                volume={volume}
+                lastPlayed={lastPlayed}
+                lastInstrument={lastInstrument}
+                midiLast={midi.last}
+                midiError={midi.error ?? ""}
+                connecting={midi.connecting}
+                onEnableSound={() => void enableSound()}
+                onConnect={() => void midi.connect()}
+                onRouteChange={changeMidiRoute}
+                onClose={() => setSoundcheckOpen(false)}
+              />
+            ) : null}
+
+            <div ref={practiceRef} className="stage-practice-region">
+              <PracticeControls
+                sections={passages}
+                duration={song.duration}
+                mapOpen={songMapOpen}
+                onMapOpenChange={setSongMapOpen}
+                selectedId={practice?.id ?? ""}
+                loop={repeatPractice}
+                pass={practicePass}
+                lastTake={lastPracticeTake}
+                busy={status === "starting" || readingImport || savingImport}
+                onSelect={(sectionId) => {
+                  resetReady();
+                  setPracticeSelection(sectionId ? { songId: song.id, sectionId } : null);
+                }}
+                onLoopChange={value => { repeatPracticeRef.current = value; if (!value) pendingTempoRestart.current = null; setRepeatPractice(value); }}
+                onExit={() => { resetReady(); setPracticeSelection(null); }}
+              />
+              {practice && tempoKey ? <PracticeTempo key={tempoKey} plan={tempoPlans[tempoKey] ?? null} speed={speed}
+                active={activeTempoKey === tempoKey} busy={status === "playing" || status === "starting" || !ready}
+                warning={tempoWarning}
+                onBegin={(start, target) => {
+                  resetReady();
+                  storeTempoPlan(tempoKey, createTempoPlan(start, target));
+                  activeTempoKeyRef.current = tempoKey; setActiveTempoKey(tempoKey);
+                  setSpeed(start); setRepeatPractice(true); repeatPracticeRef.current = true;
+                  setToast("Tempo goal ready. Start this passage when you’re ready.");
+                }}
+                onResume={() => {
+                  const plan = tempoPlansRef.current[tempoKey]; if (!plan || plan.complete) return;
+                  resetReady(); activeTempoKeyRef.current = tempoKey; setActiveTempoKey(tempoKey);
+                  setSpeed(plan.current); setRepeatPractice(true); repeatPracticeRef.current = true;
+                }}
+                onStop={deactivateTempo}
+                onConfirm={() => {
+                  const plan = tempoPlansRef.current[tempoKey]; if (!plan) return;
+                  const next = confirmManualTempo(plan); if (next === plan) return;
+                  resetReady(); storeTempoPlan(tempoKey, next); setSpeed(next.current);
+                  if (next.complete) { deactivateTempo(); setToast("Target tempo confirmed by you. This was an unscored play-along take."); }
+                }} /> : null}
+            </div>
+
+            <div className="stage-hud grid gap-3 rounded-t-2xl bg-surface px-4 py-3 shadow-[0_0_0_1px_rgba(239,232,220,0.08)]">
+              <div className="tour-now">
+                <span className="eq-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+                <div>
+                  <strong title={song.name}>{song.name}</strong>
+                  <small>{enabled.length > 1 ? `${enabled.length} PLAYERS` : enabled[0]?.label} · {difficulty} · {Math.round(song.bpm * speed)} BPM</small>
+                </div>
+              </div>
+              <div className={cn("hud-chip accent", hud.gain > 0 && "pop")}>
+                <span>SCORE</span>
+                <strong key={hud.pop}>
+                  {hud.score.toLocaleString().padStart(6, "0")}
+                  {hud.gain > 0 ? <em className="gain">+{hud.gain}</em> : null}
+                </strong>
+              </div>
+              <div className={cn("hud-chip", hud.combo >= 10 && "hot")}>
+                <span>{enabled.length > 1 ? "TOP STREAK" : "STREAK"}</span>
+                <strong>
+                  {hud.combo} <small className="text-[10px] text-subtle">NOTES</small>
+                </strong>
+              </div>
+              <div className="hud-chip">
+                <span>{enabled.length > 1 ? "TOP MULTIPLIER" : "MULTIPLIER"}</span>
+                <strong>
+                  {hud.multiplier}
+                  <small className="text-[12px]">×</small>
+                </strong>
+              </div>
+              <div className="hud-chip">
+                <span>ACCURACY</span>
+                <strong>
+                  {Math.round(hud.accuracy)}
+                  <small className="text-[10px] text-subtle">%</small>
+                </strong>
+              </div>
+              <div className="hud-chip hud-personal-best hidden xl:flex">
+                <span>{practice ? "PRACTICE" : "PERSONAL BEST"}</span>
+                <strong className="text-muted">{practice ? "Not saved" : best ? best.toLocaleString() : "—"}</strong>
+              </div>
             </div>
           </div>
-
-          {soundcheckOpen && !busy ? (
-            <SoundcheckPanel
-              players={enabled}
-              inputs={midi.inputs}
-              routes={midiRoutes}
-              audioReady={bag.current?.audio.ctx?.state === "running"}
-              unlocking={unlockingSound}
-              canPractice={status === "ready" && !results}
-              volume={volume}
-              lastPlayed={lastPlayed}
-              midiLast={midi.last}
-              midiError={midi.error ?? ""}
-              connecting={midi.connecting}
-              onEnableSound={() => void enableSound()}
-              onConnect={() => void midi.connect()}
-              onRouteChange={changeMidiRoute}
-              onClose={() => setSoundcheckOpen(false)}
-            />
+          <div className="tour-meters">
+            <div className="stage-timeline">
+              <div className="stage-timeline-heading">
+                <span className="stage-playback-state" data-active={status === "playing"}>
+                  <i aria-hidden="true" />{timelineStatus}
+                </span>
+                <div className="stage-section-context">
+                  <span className="stage-current-section" title={currentSectionName}>
+                    <small>NOW</small> {currentSectionName}
+                  </span>
+                  {nextSection ? <span className="stage-next-section" title={nextSection.name}><small>NEXT</small> {nextSection.name}</span> : null}
+                </div>
+              </div>
+              <div className="stage-timeline-track" role="progressbar" aria-label={practice ? "Passage progress" : "Song progress"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} aria-valuetext={`${Math.round(progress)}%, ${currentSectionName}`}>
+                <div className="stage-timeline-fill" style={{ width: `${progress}%` }} />
+                {timelineMarkers.map((section) => (
+                  <i key={section.time} className={cn("stage-timeline-marker", section.time <= elapsed && "is-passed")} style={{ left: `${section.time / stageSong.duration * 100}%` }} aria-hidden="true" />
+                ))}
+              </div>
+              <div className="stage-timeline-times">
+                <span><span aria-label="Elapsed time">{formatTime(elapsed / speed)}</span> <small>elapsed</small></span>
+                <span><span aria-label="Remaining time">{formatTime(Math.max(0, stageSong.duration - elapsed) / speed)}</span> <small>remaining</small></span>
+              </div>
+            </div>
+            <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
+              status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
+              onActivate={triggerOverdrive} />
+          </div>
+          {guitarMode || realGuitar || (strumGuide && (rhythm || enabled.some((p) => p.type === "guitar"))) ? (
+            <div className="stage-energy-strip tour-next">
+              {guitarMode || realGuitar
+                ? <span className="stage-strum-cue" aria-label="Next fret shape">{hud.guitarTarget || "HOLD FRETS · THEN STRUM"}</span>
+                : <span className="stage-strum-cue" aria-label="Next suggested strum" aria-describedby="strum-guide-help">
+                    {hud.nextStrum ? `NEXT STRUM ${hud.nextStrum}` : "STRUM GUIDE"}
+                  </span>}
+            </div>
           ) : null}
-
-          <div ref={practiceRef} className="stage-practice-region">
-          <PracticeControls
-            sections={passages}
-            duration={song.duration}
-            mapOpen={songMapOpen}
-            onMapOpenChange={setSongMapOpen}
-            selectedId={practice?.id ?? ""}
-            loop={repeatPractice}
-            pass={practicePass}
-            lastTake={lastPracticeTake}
-            busy={status === "starting" || readingImport || savingImport}
-            onSelect={(sectionId) => {
-              resetReady();
-              setPracticeSelection(sectionId ? { songId: song.id, sectionId } : null);
-            }}
-            onLoopChange={value => { repeatPracticeRef.current = value; if (!value) pendingTempoRestart.current = null; setRepeatPractice(value); }}
-            onExit={() => { resetReady(); setPracticeSelection(null); }}
-          />
-          {practice && tempoKey ? <PracticeTempo key={tempoKey} plan={tempoPlans[tempoKey] ?? null} speed={speed}
-            active={activeTempoKey === tempoKey} busy={status === "playing" || status === "starting" || !ready}
-            warning={tempoWarning}
-            onBegin={(start, target) => {
-              resetReady();
-              storeTempoPlan(tempoKey, createTempoPlan(start, target));
-              activeTempoKeyRef.current = tempoKey; setActiveTempoKey(tempoKey);
-              setSpeed(start); setRepeatPractice(true); repeatPracticeRef.current = true;
-              setToast("Tempo goal ready. Start this passage when you’re ready.");
-            }}
-            onResume={() => {
-              const plan = tempoPlansRef.current[tempoKey]; if (!plan || plan.complete) return;
-              resetReady(); activeTempoKeyRef.current = tempoKey; setActiveTempoKey(tempoKey);
-              setSpeed(plan.current); setRepeatPractice(true); repeatPracticeRef.current = true;
-            }}
-            onStop={deactivateTempo}
-            onConfirm={() => {
-              const plan = tempoPlansRef.current[tempoKey]; if (!plan) return;
-              const next = confirmManualTempo(plan); if (next === plan) return;
-              resetReady(); storeTempoPlan(tempoKey, next); setSpeed(next.current);
-              if (next.complete) { deactivateTempo(); setToast("Target tempo confirmed by you. This was an unscored play-along take."); }
-            }} /> : null}
-          </div>
-
-          <div className="stage-hud grid gap-3 rounded-t-2xl bg-surface px-4 py-3 shadow-[0_0_0_1px_rgba(239,232,220,0.08)]">
-            <div className={cn("hud-chip accent", hud.gain > 0 && "pop")}>
-              <span>SCORE</span>
-              <strong key={hud.pop}>
-                {hud.score.toLocaleString().padStart(6, "0")}
-                {hud.gain > 0 ? <em className="gain">+{hud.gain}</em> : null}
-              </strong>
-            </div>
-            <div className={cn("hud-chip", hud.combo >= 10 && "hot")}>
-              <span>STREAK</span>
-              <strong>
-                {hud.combo} <small className="text-[10px] text-subtle">NOTES</small>
-              </strong>
-            </div>
-            <div className="hud-chip">
-              <span>MULTIPLIER</span>
-              <strong>
-                {hud.multiplier}
-                <small className="text-[12px]">×</small>
-              </strong>
-            </div>
-            <div className="hud-chip">
-              <span>ACCURACY</span>
-              <strong>
-                {Math.round(hud.accuracy)}
-                <small className="text-[10px] text-subtle">%</small>
-              </strong>
-            </div>
-            <div className="hud-chip hud-personal-best hidden xl:flex">
-              <span>{practice ? "PRACTICE" : "PERSONAL BEST"}</span>
-              <strong className="text-muted">{practice ? "Not saved" : best ? best.toLocaleString() : "—"}</strong>
-            </div>
-          </div>
-
-          <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
-            status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
-            onActivate={triggerOverdrive} />
-
-          <div className="stage-energy-strip flex flex-wrap items-center justify-between gap-2 bg-elevated px-4 py-2 text-[10px] tracking-[0.12em] text-muted">
-            <label className="flex items-center gap-2">
-              STAGE ENERGY
-              <meter className={cn("energy-meter", hud.energy > 70 && "hot")} min={0} max={100} value={hud.energy} />
-              <span className="font-mono tabular-nums text-fg">{hud.energy}%</span>
-            </label>
-            {guitarMode || realGuitar ? <span className="stage-strum-cue font-mono font-semibold text-accent" aria-label="Next fret shape">{hud.guitarTarget || "HOLD FRETS · THEN STRUM"}</span> : strumGuide && (rhythm || enabled.some((p) => p.type === "guitar")) ? (
-              <span aria-label="Next suggested strum" aria-describedby="strum-guide-help" className="stage-strum-cue font-mono font-semibold text-accent">
-                {hud.nextStrum ? `NEXT STRUM ${hud.nextStrum}` : "STRUM GUIDE"}
-              </span>
-            ) : <span>{enabled.length === 1 ? "SOLO · FIND YOUR GROOVE" : `${enabled.length}-PLAYER BAND`}</span>}
-            <span className="text-tungsten">{hud.section}</span>
-          </div>
 
           <div className={cn("stage-playfield", realGuitar && "guitar-playfield")}>
           {realGuitar ? <GuitarStringGuide
@@ -2398,6 +2436,8 @@ export function StageApp() {
 
             {overlay && status !== "playing" && !feelOpen ? (
               <SessionOverlay
+                song={song}
+                venueId={careerData.selectedVenueId}
                 mode={results ? "results" : status === "paused" ? "paused" : "ready"}
                 songName={song.name}
                 rhythm={rhythm}
@@ -2409,7 +2449,7 @@ export function StageApp() {
                 guitarConnecting={midi.connecting}
                 onConnectGuitar={connectGuitar}
                 busy={!ready || busy}
-                allowPauseFocus={!feelOpen && !libraryOpen && !menu && !soundcheckOpen && !finderOpen}
+                allowPauseFocus={!careerOpen && !feelOpen && !libraryOpen && !menu && !soundcheckOpen && !finderOpen}
                 demo={bag.current?.demo ?? false}
                 results={results}
                 practice={practice ? { ...practice, pass: practicePass } : undefined}
@@ -2425,14 +2465,6 @@ export function StageApp() {
               />
             ) : null}
 
-            <div className="pointer-events-none absolute inset-x-3 top-3 flex justify-between text-[9px] font-semibold tracking-[0.16em] text-muted">
-              <span>{enabled.length === 1 ? "SOLO SESSION" : `${enabled.length}-PLAYER BAND`}</span>
-              <span>{hud.section}</span>
-            </div>
-            <div className="pointer-events-none absolute inset-x-3 bottom-3 flex justify-between text-[9px] tracking-[0.16em] text-subtle">
-              <span>{realGuitar ? "6 STRINGS / NUMBER = FRET / 0 = OPEN" : guitarMode ? "FRETS + STRUM / KEYBOARD + TOUCH" : "COMPUTER KEYS / MIDI"}</span>
-              <span>{speed.toFixed(2)}× TEMPO</span>
-            </div>
           </div>
           </div>
 
@@ -2463,30 +2495,6 @@ export function StageApp() {
               />
             </div>
           ) : null}
-
-          <div className="stage-timeline">
-            <div className="stage-timeline-heading">
-              <span className="stage-playback-state" data-active={status === "playing"}>
-                <i aria-hidden="true" />{timelineStatus}
-              </span>
-              <div className="stage-section-context">
-                <span className="stage-current-section" title={currentSectionName}>
-                  <small>NOW</small> {currentSectionName}
-                </span>
-                {nextSection ? <span className="stage-next-section" title={nextSection.name}><small>NEXT</small> {nextSection.name}</span> : null}
-              </div>
-            </div>
-            <div className="stage-timeline-track" role="progressbar" aria-label={practice ? "Passage progress" : "Song progress"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} aria-valuetext={`${Math.round(progress)}%, ${currentSectionName}`}>
-              <div className="stage-timeline-fill" style={{ width: `${progress}%` }} />
-              {timelineMarkers.map((section) => (
-                <i key={section.time} className={cn("stage-timeline-marker", section.time <= elapsed && "is-passed")} style={{ left: `${section.time / stageSong.duration * 100}%` }} aria-hidden="true" />
-              ))}
-            </div>
-            <div className="stage-timeline-times">
-              <span><span aria-label="Elapsed time">{formatTime(elapsed / speed)}</span> <small>elapsed</small></span>
-              <span><span aria-label="Remaining time">{formatTime(Math.max(0, stageSong.duration - elapsed) / speed)}</span> <small>remaining</small></span>
-            </div>
-          </div>
 
           <section className="stage-setup" aria-labelledby="stage-setup-heading">
             <div className="stage-setup-heading">
@@ -2749,6 +2757,7 @@ export function StageApp() {
             className="feel-sheet fixed inset-y-0 right-0 z-50 flex w-[min(400px,92vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]"
           >
             <FeelPanel
+              venueId={careerData.selectedVenueId}
               feel={feel}
               reduced={bag.current?.reduced ?? false}
               tapping={feelTap}

@@ -143,8 +143,8 @@ export type Particle = {
   max: number;
   color: string;
   size: number;
-  kind: "spark" | "ring" | "burst" | "float" | "shock" | "ember" | "pyro";
-  player?: Instrument;
+  kind: "spark" | "impact" | "float";
+  player: Instrument;
   lane?: number;
   text?: string;
 };
@@ -153,7 +153,7 @@ export type Flash = {
   player: Instrument;
   lane: number;
   until: number;
-  kind?: "hit" | "press" | "miss";
+  kind?: "hit" | "press" | "miss" | "extra";
 };
 
 export type Callout = {

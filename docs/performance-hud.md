@@ -1,31 +1,54 @@
 # Performance HUD
 
-Score, streak, current multiplier and accuracy stay on one row. Personal best
-joins that row on wide screens. Overdrive has a separate row with a labeled
-charge meter, a clear activation target and the **Shift + Enter** shortcut.
+Choose **Focus stage** to give the highway more room on desktop. During play,
+two rows keep the controls above the stage.
 
-Successful notes charge Overdrive. At 30%, **Activate** becomes available during
-human play. Activation doubles each charged part's current multiplier; it does
-not promise a fixed 8×. The multiplier stat shows the actual current value.
-Count-in, ready, paused and autoplay cannot activate a boost. The shortcut leaves
-ordinary Enter transport behavior, mapped instrument keys, forms and dialogs
-with their existing owners. Repeated keydown events do not activate it.
+- The first row shows the song, instrument or player count, difficulty and
+  effective tempo alongside score, streak, multiplier, accuracy and **Pause**.
+  Personal best appears at 1280 px and wider. Practice marks this slot
+  **Not saved**.
+- The second row pairs the section timeline with Overdrive. Elapsed and
+  remaining time reflect playback speed. The progress bar follows the selected
+  passage during practice and the whole song otherwise. An optional guitar or
+  strum cue gets its own space below the timeline.
 
-Pause retains and displays both charge and active state without draining the
-meter. Resuming restores the same boost. Reset clears charge with the new set.
-Completed sets stop advertising an active boost.
-No scoring thresholds, charge rates or multiplier rules changed.
+With several players, the score is the sum of the parts. **Top streak** and
+**Top multiplier** show the largest current values. Each player's highway
+shows their own streak and multiplier.
 
-## Validation
+## Using Overdrive
 
-`npm run test:performance-hud` exercises the real React session and Judge with a
-controlled song clock. It verifies the threshold, count-in, keyboard activation,
-actual 2× multiplier from a 1× base, retrigger prevention, pause/resume, dialog and
-form focus, focused-button activation, completion, reset and autoplay. It also checks a single
-score row, minimum 44px activation target and no overflow at 1440, 1280 and 1024px.
+Successful notes build charge. At 30%, select **Activate** or press
+**Shift + Enter** during human play. The meter shows the highest charge among
+players. Activation doubles each eligible part's current multiplier. The
+display shows the resulting value, so a part at 1× goes to 2×.
 
-Set `SESSION_SCREENSHOT_DIR` under `/workspace/screenshots` to retain ready-state
-captures at those widths plus a paused laptop capture. The dedicated CI job
-uploads them as `performance-hud-browser-acceptance`. Desktop captures are reviewed
-for the score row, control spacing and readable highway. This pass targets laptop
-and desktop play; mobile-specific improvements are deferred at the user's request.
+The **Boost active** label remains visible even when [stage lights](concert-graphics.md)
+are disabled. Overdrive cannot start during count-in, autoplay, pause or an
+existing boost. The shortcut ignores repeated presses and respects focused
+forms and dialogs. **Enter** keeps its transport and focused-control behavior.
+
+## Pause and results
+
+Pause holds both charge and any active boost. **Resume** continues the take.
+Restarting clears charge and begins a new take. Completing a set ends the
+active indicator.
+
+The results ticket pairs score and accuracy with a passage ribbon. When the
+game recommends a passage, the ribbon marks its location. Choose **Practice
+this passage** to load it with the current setup. Recent hit timing samples up
+to the last 200 successful hits per part. Practice and autoplay stay separate
+from scored personal bests.
+
+## Desktop verification
+
+With the development server running, use
+`npm run test:performance-hud -- http://127.0.0.1:8082`. The regression drives
+the React session and Judge with a controlled song clock. It checks activation,
+the multiplier, pause and resume, focus ownership, reset, completion and
+autoplay. At 1024, 1280 and 1440 px it checks that scores fit one row and
+the activation target stays at least 44 × 44 px.
+
+Set `SESSION_SCREENSHOT_DIR` to a subdirectory of `/workspace/screenshots` to
+retain the layout and pause captures. The [World Tour regression](concert-graphics.md#desktop-verification)
+covers venue changes, camera movement and the corresponding visual effects.

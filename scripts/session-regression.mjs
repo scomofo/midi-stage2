@@ -415,6 +415,7 @@ try {
   await page.waitForFunction(() => window.sessionProbe.audio.running);
   await pause.click();
   await page.getByRole('button', { name: 'Reset set', exact: true }).click();
+  const careerBeforeDemo = await page.evaluate(() => localStorage.getItem('midi-stage-career-v1'));
   const savedBeforeDemo = await page.evaluate(() => {
     window.sessionProbe.time = 0;
     return Object.keys(localStorage).filter((key) => key.startsWith('midi-stage-best/'))
@@ -432,6 +433,8 @@ try {
   const savedAfterDemo = await page.evaluate(() => Object.keys(localStorage)
     .filter((key) => key.startsWith('midi-stage-best/')).sort().map((key) => [key, localStorage.getItem(key)]));
   assert.deepEqual(savedAfterDemo, savedBeforeDemo, 'autoplay must not create or replace a personal best');
+  assert.equal(await page.evaluate(() => localStorage.getItem('midi-stage-career-v1')), careerBeforeDemo,
+    'autoplay must not earn World Tour stars or achievements');
 
   // Settings must pause an active take, and focus mode must not hide the
   // mobile drawer after the player explicitly requests the setlist.
