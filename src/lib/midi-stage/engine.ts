@@ -278,6 +278,7 @@ export class Judge {
   readonly holdOutcomes = new Map<number, { time: number; completed: boolean }>();
   overdriveMeter = 0;
   overdriveActive = false;
+  overdriveActivated = false;
   private voicingInputs = new Map<ChartNote, Set<number>>();
   stats: JudgeStats = {
     score: 0,
@@ -308,6 +309,7 @@ export class Judge {
   triggerOverdrive(): boolean {
     if (this.overdriveActive || this.overdriveMeter < 30) return false;
     this.overdriveActive = true;
+    this.overdriveActivated = true;
     return true;
   }
 

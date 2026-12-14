@@ -374,10 +374,7 @@ try {
     await reset();
   }
 
-  // A failed overwrite must not discard the durable copy of an identical
-  // audio import. Keep the real IndexedDB read path and only fail this write.
-  await openLibrary();
-  await page.evaluate(() => {
+  const blockAudioWrites = () => page.evaluate(() => {
     window.originalAudioPut = IDBObjectStore.prototype.put;
     window.audioPutFailures = 0;
     IDBObjectStore.prototype.put = function (...args) {
@@ -388,12 +385,18 @@ try {
       return window.originalAudioPut.apply(this, args);
     };
   });
+  const restoreAudioWrites = () => page.evaluate(() => { IDBObjectStore.prototype.put = window.originalAudioPut; });
+
+  // A failed overwrite must not discard the durable copy of an identical
+  // audio import. Keep the real IndexedDB read path and only fail this write.
+  await openLibrary();
+  await blockAudioWrites();
   try {
     await upload(fixtures.flac);
     await add('FLAC Rehearsal');
     assert.equal(await page.evaluate(() => window.audioPutFailures), 1, 'duplicate reimport must attempt the simulated failed write');
   } finally {
-    await page.evaluate(() => { IDBObjectStore.prototype.put = window.originalAudioPut; });
+    await restoreAudioWrites();
   }
   await page.reload({ waitUntil: 'domcontentloaded' });
   await hydrated();
@@ -421,6 +424,37 @@ try {
   assert.equal(await page.evaluate(() => window.audioImportProbe.audio?.running ?? false), false,
     'missing audio must not silently start the scoring clock');
 
+  // A downloaded chart can already be durable while its original audio is absent.
+  const exportedFlac = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem('midi-stage/song-library'))
+    .entries.find((entry) => entry.chart.title === 'FLAC Rehearsal').chart));
+  await openLibrary();
+  await dialog.getByRole('button', { name: 'Remove FLAC Rehearsal', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Remove song', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Play FLAC Rehearsal', exact: true }).waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Choose song file"]')?.disabled === false);
+  await upload({ name: 'FLAC Rehearsal.midistage.json', mimeType: 'application/json', buffer: Buffer.from(exportedFlac) });
+  await add('FLAC Rehearsal');
+  await openLibrary();
+  await blockAudioWrites();
+  try {
+    await upload(fixtures.flac);
+    await add('FLAC Rehearsal');
+    await beginBacking('FLAC Rehearsal');
+    await reset();
+    assert.equal(await page.evaluate(() => window.audioPutFailures), 1, 'the attachment must attempt the simulated failed write');
+  } finally {
+    await restoreAudioWrites();
+  }
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await hydrated();
+  await installProbe();
+  await page.getByRole('heading', { level: 2, name: 'FLAC Rehearsal', exact: true }).waitFor();
+  await start.click();
+  await page.waitForFunction(() => window.audioImportProbe.audio?.running);
+  assert.equal(await page.evaluate(() => window.audioImportProbe.lastOptions.song.audioAssetId), undefined,
+    'the original chart-only save must still play without backing after reload');
+  await reset();
+
   if (!process.argv.includes('--desktop-only')) {
     await page.setViewportSize({ width: 390, height: 844 });
     await openLibrary();
@@ -440,7 +474,7 @@ try {
     await reset();
   }
   assert.deepEqual(errors, []);
-  console.log('PASS: decode progress and cancellation without stale sample analysis; real WAV/MP3/FLAC decoding; onset preview; original backing/count-in; keyboard, Space and any-pitch MIDI scoring; Space repeat/release and native buttons; pause/seek/resume; backing tempo; duplicate reimport under quota; IndexedDB reload; missing audio recovery; silence/corruption errors; rhythm guidance.', process.argv.includes('--desktop-only') ? 'Desktop only.' : 'Includes mobile touch.');
+  console.log('PASS: decode progress and cancellation without stale sample analysis; real WAV/MP3/FLAC decoding; onset preview; original backing/count-in; keyboard, Space and any-pitch MIDI scoring; Space repeat/release and native buttons; pause/seek/resume; backing tempo; duplicate reimport and chart-only fallback under quota; IndexedDB reload; missing audio recovery; silence/corruption errors; rhythm guidance.', process.argv.includes('--desktop-only') ? 'Desktop only.' : 'Includes mobile touch.');
 } catch (error) {
   console.error('Audio import regression failed:', error);
   console.error('Audio import regression state:', await page.locator('body').innerText().catch(() => 'Page unavailable'), { errors, navigations });

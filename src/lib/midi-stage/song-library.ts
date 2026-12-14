@@ -24,6 +24,8 @@ export const MAX_SAVED_CHARTS = 12;
 export const MAX_CHART_IMPORT_BYTES = 4 * 1024 * 1024;
 export const MAX_SONG_LIBRARY_BYTES = 3 * 1024 * 1024;
 
+const SESSION_AUDIO_WARNING =
+  "Some audio is available for this visit only. Browser storage could not save it; reimport those files next time.";
 const UNAVAILABLE_WARNING =
   "Available for this visit. Browser storage is full or unavailable; keep the original chart files to import again.";
 const TOO_LARGE_WARNING =
@@ -119,6 +121,35 @@ export function addLibraryEntry(entries: readonly SavedChart[], entry: SavedChar
   return [...entries, entry];
 }
 
+/** Visit-only edits are applied to the displayed library and never written over saved rows. */
+export function visibleSongLibrary(
+  saved: readonly SavedChart[],
+  visitEdits: ReadonlyMap<string, SavedChart | null>,
+): SavedChart[] {
+  const entries = new Map(saved.map((entry) => [entry.id, entry]));
+  for (const [id, entry] of visitEdits) {
+    if (entry) entries.set(id, entry);
+    else entries.delete(id);
+  }
+  return [...entries.values()];
+}
+
+/** Hold the lock across both chart and backing-audio edits made by this origin. */
+export async function withSongLibraryLock<T>(edit: () => Promise<T>): Promise<T> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return edit();
+  let entered = false;
+  try {
+    return await locks.request(SONG_LIBRARY_KEY, () => {
+      entered = true;
+      return edit();
+    });
+  } catch (error) {
+    if (entered || !(error instanceof DOMException) || error.name !== "SecurityError") throw error;
+    return edit();
+  }
+}
+
 function restoreEntry(value: unknown): SavedChart {
   if (!record(value)) throw new Error("Invalid saved chart");
   const chart = validateSharedChart(value.chart);
@@ -136,12 +167,16 @@ function restoreEntry(value: unknown): SavedChart {
 
 export function loadSongLibrary(
   storage?: Pick<Storage, "getItem"> | null,
-): { entries: SavedChart[]; warning: string | null } {
+): { entries: SavedChart[]; warning: string | null; readFailed?: true } {
+  let raw: string | null;
   try {
     const source = storage === undefined ? (typeof window === "undefined" ? null : window.localStorage) : storage;
-    if (!source) return { entries: [], warning: null };
-    const raw = source.getItem(SONG_LIBRARY_KEY);
-    if (!raw) return { entries: [], warning: null };
+    raw = source?.getItem(SONG_LIBRARY_KEY) ?? null;
+  } catch {
+    return { entries: [], warning: "Your saved chart library could not be read. Browser storage may be unavailable.", readFailed: true };
+  }
+  if (!raw) return { entries: [], warning: null };
+  try {
     // localStorage stores UTF-16 strings. Bound work before parsing untrusted data.
     if (raw.length * 2 > MAX_SONG_LIBRARY_BYTES) {
       return { entries: [], warning: "Your saved chart library is too large to restore. Import the original chart files again." };
@@ -178,8 +213,22 @@ export function loadSongLibrary(
       warning: skipped ? `${skipped} saved chart${skipped === 1 ? "" : "s"} could not be restored. Import the original files again.` : null,
     };
   } catch {
-    return { entries: [], warning: "Your saved chart library could not be read. Browser storage may be unavailable." };
+    return { entries: [], warning: "Your saved chart library could not be read. Import the original chart files again." };
   }
+}
+
+/** Read fresh before each write, including when Web Locks are unavailable. */
+export function updateSongLibrary(
+  edit: (entries: SavedChart[]) => SavedChart[] | null,
+  fallback: SavedChart[],
+  storage?: Pick<Storage, "getItem" | "setItem">,
+): { entries: SavedChart[]; saved: boolean; warning: string | null } {
+  const current = loadSongLibrary(storage);
+  if (current.readFailed) return { entries: fallback, saved: false, warning: current.warning };
+  const next = edit(current.entries);
+  if (!next) return { entries: current.entries, saved: false, warning: SESSION_AUDIO_WARNING };
+  const result = saveSongLibrary(next, storage);
+  return { ...result, entries: result.saved ? next : current.entries };
 }
 
 /** A failed save leaves the existing stored library intact and the caller's list playable. */

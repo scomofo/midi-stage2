@@ -142,6 +142,17 @@ describe("MIDI device id remapping", () => {
     assert.equal(result.routes.keys.inputManufacturer, "Arturia");
   });
 
+  it("clears a stale manufacturer and settles when a live input stops reporting it", () => {
+    const routes = defaultMidiRoutes();
+    routes.keys = namedDevice("keylab", "KeyLab 49", "Arturia");
+    const inputs = [live("keylab", "KeyLab 49", " ")];
+    const refreshed = remapMidiRouteInputIds(routes, inputs);
+    assert.equal(refreshed.changed, true);
+    assert.equal(refreshed.routes.keys.inputManufacturer, undefined);
+    assert.deepEqual(refreshed.remapped, []);
+    assert.equal(remapMidiRouteInputIds(refreshed.routes, inputs).changed, false);
+  });
+
   it("re-links a saved assignment when exactly one live input matches the remembered identity", () => {
     const routes = defaultMidiRoutes();
     routes.keys = namedDevice("old-id", "KeyLab 49", "Arturia");
@@ -169,6 +180,44 @@ describe("MIDI device id remapping", () => {
     ]);
     assert.equal(result.changed, false);
     assert.equal(result.routes.keys.inputId, "old-id");
+  });
+
+  it("preserves two identical controllers' assignments when one is disconnected", () => {
+    const routes = defaultMidiRoutes();
+    routes.keys = { ...namedDevice("keys-controller", "USB MIDI"), channel: 1 };
+    routes.guitar = { ...namedDevice("guitar-controller", "USB MIDI"), channel: 1 };
+    const guitar = live("guitar-controller", "USB MIDI");
+    const result = remapMidiRouteInputIds(routes, [guitar]);
+
+    assert.equal(result.changed, false);
+    assert.equal(result.routes.keys.inputId, "keys-controller");
+    assert.equal(resolveMidiPlayer(players("keys", "guitar"), result.routes, { inputId: guitar.id, channel: 1 })?.id, "guitar");
+
+    const keys = live("fresh-keys-id", "USB MIDI");
+    const reconnected = remapMidiRouteInputIds(result.routes, [guitar, keys]);
+    assert.equal(reconnected.routes.keys.inputId, keys.id);
+    assert.equal(reconnected.routes.guitar.inputId, guitar.id);
+  });
+
+  it("does not choose between two missing identical controllers", () => {
+    const routes = defaultMidiRoutes();
+    routes.keys = namedDevice("keys-controller", "USB MIDI");
+    routes.guitar = namedDevice("guitar-controller", "USB MIDI");
+    const result = remapMidiRouteInputIds(routes, [live("fresh-id", "USB MIDI")]);
+
+    assert.equal(result.changed, false);
+    assert.deepEqual(result.routes, routes);
+  });
+
+  it("re-links channels that intentionally share one controller", () => {
+    const routes = defaultMidiRoutes();
+    routes.keys = { ...namedDevice("old-id", "USB MIDI"), channel: 1 };
+    routes.guitar = { ...namedDevice("old-id", "USB MIDI"), channel: 2 };
+    const result = remapMidiRouteInputIds(routes, [live("fresh-id", "USB MIDI")]);
+
+    assert.equal(result.changed, true);
+    assert.deepEqual(result.routes.keys, { ...routes.keys, inputId: "fresh-id" });
+    assert.deepEqual(result.routes.guitar, { ...routes.guitar, inputId: "fresh-id" });
   });
 
   it("never re-links a device assignment that has no remembered identity", () => {

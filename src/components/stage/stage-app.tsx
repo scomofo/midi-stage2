@@ -21,7 +21,7 @@ import {
 import { OverdriveControl } from "@/components/stage/overdrive-control";
 import { ShowPoster } from "./show-poster";
 import { CareerPanel } from "@/components/stage/career-panel";
-import { loadCareerData, setSelectedVenue, checkNewAchievements, VENUES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
+import { loadCareerData, checkNewAchievements, saveCareerData, VENUES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
 import { Button } from "@/components/ui/button";
 import { FeelPanel } from "@/components/stage/feel-panel";
 import { SessionOverlay, type SessionResults } from "@/components/stage/session-overlay";
@@ -45,7 +45,7 @@ import type { AudioImportProgress } from "@/lib/midi-stage/audio-import";
 import type { AudioImportMode } from "@/lib/midi-stage/audio-file-types";
 import type { FullBandStemFiles } from "@/lib/midi-stage/multi-stem-import";
 import { SongLibraryPanel } from "@/components/stage/song-library-panel";
-import { addLibraryEntry, chartIdentity, loadSongLibrary, MAX_CHART_IMPORT_BYTES, prepareChartImport, saveSongLibrary, songFromSavedChart, type SavedChart } from "@/lib/midi-stage/song-library";
+import { addLibraryEntry, chartIdentity, loadSongLibrary, MAX_CHART_IMPORT_BYTES, prepareChartImport, songFromSavedChart, updateSongLibrary, visibleSongLibrary, withSongLibraryLock, type SavedChart } from "@/lib/midi-stage/song-library";
 import { SoundcheckPanel } from "@/components/stage/soundcheck-panel";
 import type { SharedChart } from "@/lib/midi-stage/chart-format";
 import { isReviewableDrumDraft } from "@/lib/midi-stage/drum-chart-review";
@@ -178,7 +178,8 @@ export function StageApp() {
   const [stemTracks, setStemTracks] = useState<Record<string, Instrument[]>>({});
   const [songMixes, setSongMixes] = useState<SongMixes>({});
   const songMixesRef = useRef<SongMixes>({});
-  const volatileAudioIds = useRef(new Set<string>());
+  const savedCharts = useRef<SavedChart[]>([]);
+  const visitChartEdits = useRef(new Map<string, SavedChart | null>());
   const [importCandidate, setImportCandidate] = useState<{ entry: SavedChart; warnings: string[]; guitarCandidates?: ShortChordCandidate[]; guitarReviewDecisions?: GuitarCandidateDecisions; kind: "audio" | "midi" | "chart" | "musicxml"; buffer?: AudioBuffer; audioFile?: File; stemFile?: File; stemFiles?: FullBandStemFiles; stemMode?: "drums" | "keys" | "guitar" | "bass" | "vocals" } | null>(null);
   const [chartReviewPending, setChartReviewPending] = useState(false);
   const [audioImportMode, setAudioImportMode] = useState<AudioImportMode>("rhythm");
@@ -227,10 +228,18 @@ export function StageApp() {
   const [strumGuide, setStrumGuide] = useState(false);
   const [metronome, setMetronome] = useState(false);
   const [volume, setVolume] = useState(55);
-  const [careerData, setCareerData] = useState<CareerData>({
-    songStars: {}, unlockedAchievements: [], totalScore: 0, selectedVenueId: "garage",
-  });
+  const [careerData, setCareerData] = useState<CareerData>(() => loadCareerData());
   const careerDataRef = useRef(careerData);
+  const careerSaveFailed = useRef(false);
+  const readLatestCareer = useCallback(() => {
+    // Keep unsaved results usable during this visit. Otherwise read updates from other tabs.
+    return careerSaveFailed.current ? careerDataRef.current : loadCareerData(careerDataRef.current);
+  }, []);
+  const commitCareer = useCallback((data: CareerData) => {
+    careerSaveFailed.current = !saveCareerData(data);
+    careerDataRef.current = data;
+    setCareerData(data);
+  }, []);
   const [careerOpen, setCareerOpen] = useState(false);
   const [unlockedToast, setUnlockedToast] = useState<Achievement | null>(null);
 
@@ -890,6 +899,7 @@ export function StageApp() {
     let miss = 0;
     let extra = 0;
     let combo = 0;
+    let overdriveActivated = false;
     let weight = 0;
     let n = 0;
     for (const j of b.judges.values()) {
@@ -903,6 +913,7 @@ export function StageApp() {
       miss += f.miss;
       extra += f.extra;
       combo = Math.max(combo, f.maxCombo);
+      overdriveActivated ||= j.overdriveActivated;
       weight += f.weight;
       n += f.perfect + f.great + f.good + f.miss + f.extra;
     }
@@ -912,29 +923,22 @@ export function StageApp() {
     const newBest = !b.demo && !b.practice && score > previousBest;
     const bestSaved = !newBest || saveBest(key, score);
     if (newBest && bestSaved) setBest(score);
-    if (!b.demo && !b.practice) {
-      const isGuitar = Boolean(b.song.guitarMode && b.players.some((player) => player.enabled && player.id === "guitar"));
-      let maxCombo = 0;
-      let overdriveActivated = false;
-      for (const j of b.judges.values()) {
-        if (j.stats.maxCombo > maxCombo) maxCombo = j.stats.maxCombo;
-        if (j.overdriveActive) overdriveActivated = true;
-      }
-      const { updatedData, newlyUnlocked } = checkNewAchievements(careerDataRef.current, {
-        songId: b.song.id,
-        accuracy,
-        stars: stars(accuracy),
-        score,
-        maxCombo,
-        overdriveActivated,
-        isGuitar,
-      });
-      careerDataRef.current = updatedData;
-      setCareerData(updatedData);
-      if (newlyUnlocked.length > 0) {
-        setUnlockedToast(newlyUnlocked[0]!);
-        b.audio.crowdCheer(1.9, 0.7);
-      }
+    const careerMode = b.practice ? "practice" : b.demo ? "autoplay" : "performance";
+    const currentCareer = careerMode === "practice" ? careerDataRef.current : readLatestCareer();
+    const { updatedData, newlyUnlocked } = checkNewAchievements(currentCareer, careerMode === "performance" ? {
+      mode: careerMode,
+      songId: b.song.id,
+      accuracy,
+      stars: stars(accuracy),
+      score,
+      maxCombo: combo,
+      overdriveActivated,
+      isGuitar: Boolean(b.song.guitarMode && b.players.some((player) => player.enabled && player.id === "guitar")),
+    } : { mode: careerMode });
+    if (updatedData !== currentCareer) commitCareer(updatedData);
+    if (newlyUnlocked.length > 0) {
+      setUnlockedToast(newlyUnlocked[0]!);
+      b.audio.crowdCheer(3.2, 1.0);
     }
 
     const completed: SessionResults = {
@@ -999,7 +1003,7 @@ export function StageApp() {
     setResults(completed);
     b.position = b.song.duration;
     setOverlay(true);
-  }, [startSession]);
+  }, [startSession, readLatestCareer, commitCareer]);
 
   // Restore after hydration; never write the server-rendered defaults over a saved setup.
   useLayoutEffect(() => {
@@ -1009,6 +1013,7 @@ export function StageApp() {
     setTempoPlans(plans);
     const availableSongs = [...catalog("standard"), ...library.entries.map(songFromSavedChart)];
     const saved = loadSessionPreferences(availableSongs.map((entry) => entry.id));
+    savedCharts.current = library.entries;
     setImportedCharts(library.entries);
     const mixes = loadStemMixes(library.entries.map(entry => entry.id));
     songMixesRef.current = mixes;
@@ -1842,10 +1847,20 @@ export function StageApp() {
     }
   }
 
-  function persistLibrary(entries: SavedChart[]) {
-    const stored = saveSongLibrary(entries.filter((entry) => !volatileAudioIds.current.has(entry.id)));
-    return { ...stored, warning: stored.warning ?? (entries.some((entry) => sessionAudioFiles.current.has(entry.id))
-      ? "Some audio is available for this visit only. Browser storage could not save it; reimport those files next time." : null) };
+  function publishLibrary(warning: string | null) {
+    const entries = visibleSongLibrary(savedCharts.current, visitChartEdits.current);
+    setImportedCharts((current) => entries.map((entry) => {
+      // Keep the selected song stable when editing another chart during a paused take.
+      const previous = current.find((chart) => chart.id === entry.id);
+      return previous && previous.audio === entry.audio && previous.fileName === entry.fileName
+        && previous.addedAt === entry.addedAt ? previous : entry;
+    }));
+    const hasVisitAudio = entries.some((entry) => sessionAudioFiles.current.has(entry.id));
+    const message = warning ?? (hasVisitAudio
+      ? "Some audio is available for this visit only. Browser storage could not save it; reimport those files next time."
+      : visitChartEdits.current.size > 0 ? "Some setlist changes are available for this visit only." : null);
+    setLibraryWarning(message);
+    return message;
   }
 
   async function addImportedSong() {
@@ -1854,34 +1869,44 @@ export function StageApp() {
     const ticket = importTicket.current;
     setSavingImport(true);
     try {
-      const next = addLibraryEntry(importedCharts, candidate.entry);
-      const duplicate = importedCharts.some((entry) => entry.id === candidate.entry.id);
-      if (candidate.audioFile && candidate.buffer) {
-        const asset: AudioAsset = { version: 1, original: candidate.audioFile, stems: candidate.stemFiles ?? {} };
-        // A single IndexedDB row commits the original and every supplied stem atomically.
-        const written = await saveAudioAsset(candidate.entry.id, asset);
-        // A quota failure while reimporting must not discard a durable copy.
-        const savedAudio = written || (await loadAudioBundle(candidate.entry.id)) !== null;
+      await withSongLibraryLock(async () => {
         if (ticket !== importTicket.current) return;
-        if (savedAudio) {
-          volatileAudioIds.current.delete(candidate.entry.id);
-        } else {
-          volatileAudioIds.current.add(candidate.entry.id);
+        const current = loadSongLibrary();
+        if (!current.readFailed) savedCharts.current = current.entries;
+        const { id } = candidate.entry;
+        const visible = visibleSongLibrary(savedCharts.current, visitChartEdits.current);
+        const visitEntry = addLibraryEntry(visible, candidate.entry).find((entry) => entry.id === id)!;
+        const duplicate = visible.some((entry) => entry.id === id);
+
+        let savedAudio = candidate.entry.audio !== true;
+        if (candidate.audioFile && candidate.buffer) {
+          const asset: AudioAsset = { version: 1, original: candidate.audioFile, stems: candidate.stemFiles ?? {} };
+          // A single IndexedDB row commits the original and every supplied stem atomically.
+          const written = await saveAudioAsset(id, asset);
+          // A quota failure while reimporting must not discard a durable copy.
+          savedAudio = written || (await loadAudioBundle(id)) !== null;
+          if (ticket !== importTicket.current) return;
+          if (written) sessionAudioFiles.current.delete(id);
+          else sessionAudioFiles.current.set(id, asset);
+          audioBuffers.current.clear();
+          decodedSongId.current = id;
+          decodedMixMode.current = "original";
+          audioBuffers.current.set(id, candidate.buffer);
         }
-        if (written) sessionAudioFiles.current.delete(candidate.entry.id);
-        else sessionAudioFiles.current.set(candidate.entry.id, asset);
-        audioBuffers.current.clear();
-        decodedSongId.current = candidate.entry.id;
-        decodedMixMode.current = "original";
-        audioBuffers.current.set(candidate.entry.id, candidate.buffer);
-      }
-      setImportedCharts(next);
-      const stored = persistLibrary(next);
-      setLibraryWarning(stored.warning);
-      const imported = songFromSavedChart(next.find((entry) => entry.id === candidate.entry.id) ?? candidate.entry);
-      selectSong(imported);
-      setToast(stored.warning ?? `${imported.name} ${duplicate ? "is already in your setlist" : "is ready"}. Start the set when you’re ready.`);
-      setImportCandidate(null);
+        const stored = updateSongLibrary(
+          (entries) => savedAudio ? addLibraryEntry(entries, candidate.entry) : null,
+          savedCharts.current,
+        );
+        savedCharts.current = stored.entries;
+        const savedEntry = stored.entries.find((entry) => entry.id === id);
+        if (savedEntry && (savedEntry.audio || !visitEntry.audio)) visitChartEdits.current.delete(id);
+        else visitChartEdits.current.set(id, visitEntry);
+        const message = publishLibrary(stored.warning);
+        const selected = visitChartEdits.current.get(id) ?? savedEntry ?? visitEntry;
+        const imported = songFromSavedChart(selected);
+        selectSong(imported);
+        setToast(message ?? `${imported.name} ${duplicate ? "is already in your setlist" : "is ready"}. Start the set when you’re ready.`);
+      });
     } catch (error) {
       if (ticket === importTicket.current) setImportError(error instanceof Error ? error.message : "This song could not be added.");
     } finally {
@@ -1889,24 +1914,34 @@ export function StageApp() {
     }
   }
 
-  function removeImportedSong(id: string) {
+  async function removeImportedSong(id: string) {
     if (savingImport) return;
-    const next = importedCharts.filter((entry) => entry.id !== id);
-    setImportedCharts(next);
-    const stored = persistLibrary(next);
-    setLibraryWarning(stored.warning);
-    if (stored.saved) void deleteAudioAsset(id).catch(() => {});
-    volatileAudioIds.current.delete(id);
-    audioBuffers.current.delete(id);
-    for (const kind of ["drums", "keys", "guitar", "bass"]) audioBuffers.current.delete(`${id}/${kind}`);
-    sessionAudioFiles.current.delete(id);
-    const mixes = { ...songMixesRef.current };
-    delete mixes[id];
-    songMixesRef.current = mixes;
-    setSongMixes(mixes);
-    saveStemMixes(mixes);
-    if (songId === id) { resetReady(); setPracticeSelection(null); setSongId("open-stage"); }
-    setToast(stored.warning ?? "Song removed from your setlist.");
+    const ticket = importTicket.current;
+    setSavingImport(true);
+    try {
+      await withSongLibraryLock(async () => {
+        const stored = updateSongLibrary((entries) => entries.filter((entry) => entry.id !== id), savedCharts.current);
+        savedCharts.current = stored.entries;
+        if (stored.saved || !stored.entries.some((entry) => entry.id === id)) visitChartEdits.current.delete(id);
+        else visitChartEdits.current.set(id, null);
+        audioBuffers.current.delete(id);
+        for (const kind of ["drums", "keys", "guitar", "bass"]) audioBuffers.current.delete(`${id}/${kind}`);
+        sessionAudioFiles.current.delete(id);
+        const mixes = { ...songMixesRef.current };
+        delete mixes[id];
+        songMixesRef.current = mixes;
+        setSongMixes(mixes);
+        if (stored.saved) saveStemMixes(loadStemMixes(stored.entries.map((entry) => entry.id)));
+        if (bag.current?.fullSong.id === id) { resetReady(); setPracticeSelection(null); setSongId("open-stage"); }
+        const message = publishLibrary(stored.warning);
+        setToast(message ?? "Song removed from your setlist.");
+        if (stored.saved) await deleteAudioAsset(id);
+      });
+    } catch (error) {
+      setLibraryWarning(error instanceof Error ? error.message : "This song could not be removed.");
+    } finally {
+      if (ticket === importTicket.current) setSavingImport(false);
+    }
   }
 
   function togglePlayer(id: Instrument) {
@@ -2686,11 +2721,7 @@ export function StageApp() {
             <CareerPanel
               data={careerData}
               onClose={() => setCareerOpen(false)}
-              onSelectVenue={(id) => {
-                const next = setSelectedVenue(id, careerDataRef.current);
-                careerDataRef.current = next;
-                setCareerData(next);
-              }}
+              onSelectVenue={(venueId) => commitCareer({ ...readLatestCareer(), selectedVenueId: venueId })}
             />
           </div>
         </>

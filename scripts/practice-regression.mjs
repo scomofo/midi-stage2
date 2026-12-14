@@ -377,6 +377,8 @@ try {
   assert.equal(await page.evaluate(() => window.practiceProbe.begins.length), before + 1,
     'Autoplay must finish once even when repeat is selected');
   await noBestAccess();
+  assert.equal(await page.evaluate(() => localStorage.getItem('midi-stage-career-v1')), null,
+    'Scored and autoplay practice takes must not award career credit');
   await fullSong.click();
   await ready();
   assert.equal(await page.evaluate(() => window.practiceProbe.readBest(window.practiceProbe.savedKey)), '98765');
