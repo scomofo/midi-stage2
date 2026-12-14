@@ -494,7 +494,7 @@ try {
           labels.push(label);
           if (label === 'PERFECT') {
             const point = this.getTransform().transformPoint({ x: args[0], y: args[1] });
-            gradePositions.push(point.y / renderer.dpr);
+            gradePositions.push({ x: point.x / renderer.dpr, y: point.y / renderer.dpr });
           }
           return text.call(this, label, ...args);
         };
@@ -502,7 +502,11 @@ try {
         if (labels.filter((label) => label === 'PERFECT').length !== 1 || labels.includes('GREAT') || !labels.includes('25 STREAK')) {
           throw Error('Chord judgments overlap or hide the streak milestone');
         }
-        if (gradePositions.some((y) => y <= g.hit + 24 || y >= height - 20)) {
+        if (width >= 1000) {
+          if (gradePositions.some(({ x, y }) => x <= width * 0.78 || x >= width || y <= height * 0.4 || y >= g.hit)) {
+            throw Error('Solo judgment must stay in the right wing, clear of the highway');
+          }
+        } else if (gradePositions.some(({ y }) => y <= g.hit + 24 || y >= height - 20)) {
           throw Error('Hit feedback must stay below the note path and above the footer');
         }
       }

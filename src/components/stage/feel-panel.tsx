@@ -15,6 +15,8 @@ import {
   withPreset,
 } from "@/lib/midi-stage/feel";
 import { cn } from "@/lib/utils";
+import { ShowPoster } from "./show-poster";
+import "./feel-panel.css";
 
 const PRESETS: FeelPreset[] = ["calm", "house", "arena"];
 
@@ -107,6 +109,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function FeelPanel({
+  venueId,
   feel,
   reduced,
   tapping,
@@ -116,6 +119,7 @@ export function FeelPanel({
   onToggleTap,
   onClose,
 }: {
+  venueId?: string;
   feel: Feel;
   reduced: boolean;
   tapping: boolean;
@@ -157,7 +161,7 @@ export function FeelPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
-                  onChange(withPreset(name));
+                  onChange({ ...withPreset(name), tour: feel.tour !== false });
                   onPreview("perfect");
                 }}
                 className={cn(
@@ -165,6 +169,9 @@ export function FeelPanel({
                   active ? "bg-elevated shadow-[0_0_0_1px_rgba(143,212,196,0.45)]" : "bg-surface hover:bg-elevated",
                 )}
               >
+                <span className="room-preview" data-motion={reduced ? "calm" : name}>
+                  <ShowPoster venueId={venueId} />
+                </span>
                 <strong className="block text-[13px] font-medium">{FEEL_COPY[name].label}</strong>
                 <span className="mt-1 block text-[10px] leading-snug text-muted">{FEEL_COPY[name].line}</span>
               </button>
@@ -186,6 +193,15 @@ export function FeelPanel({
           <LiveMeter label="LIVE BLOOM" value={live.bloom} tone="accent" />
           <LiveMeter label="LIVE SHAKE" value={live.trauma} tone="tungsten" />
         </div>
+
+        <label className="room-scenery">
+          <span>
+            <strong>Tour scenery</strong>
+            <small>Turn off to use the original club backdrop.</small>
+          </span>
+          <input type="checkbox" aria-label="Tour scenery" checked={feel.tour !== false}
+            onChange={(event) => patch({ tour: event.target.checked })} />
+        </label>
 
         <ToggleRow
           label="Keep tapping"

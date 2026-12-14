@@ -1,9 +1,14 @@
-import { Check, Music2, Plug, Volume2, VolumeX, X } from "lucide-react";
+import { Drum, Guitar, Piano, AudioLines, Check, Music2, Plug, Volume2, VolumeX, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { MidiRoute, MidiRoutes } from "@/lib/midi-stage/midi-routing";
 import type { Instrument, Player } from "@/lib/midi-stage/types";
 
+import "./soundcheck-panel.css";
+
+const instruments = { keys: Piano, drums: Drum, guitar: Guitar, bass: AudioLines };
+
 type SoundcheckPanelProps = {
+  lastInstrument?: Instrument;
   players: Player[];
   inputs: { id: string; name: string; manufacturer: string }[];
   routes: MidiRoutes;
@@ -33,6 +38,7 @@ export function SoundcheckPanel({
   canPractice,
   volume,
   lastPlayed,
+  lastInstrument,
   midiLast,
   midiError,
   connecting,
@@ -53,7 +59,7 @@ export function SoundcheckPanel({
             Soundcheck
           </h2>
           <p className="mt-1 text-sm leading-relaxed text-muted">
-            Find your sound before the lights go up. Warm up without changing your score.
+            Warm up without scoring. Check each part before you start the set.
           </p>
         </div>
         <Button
@@ -109,6 +115,7 @@ export function SoundcheckPanel({
         >
           {lastPlayed || "Play a mapped key, pad, or MIDI note."}
         </output>
+        <span className="soundcheck-label">Unscored</span>
       </div>
 
       <div className="mt-5 border-t border-border pt-4">
@@ -150,11 +157,17 @@ export function SoundcheckPanel({
             .filter((player) => player.enabled)
             .map((player) => {
               const route = routes[player.id];
+              const Icon = instruments[player.id];
+              const active = lastInstrument === player.id && canPractice;
               const deviceMode = route.mode === "device";
               const missingDevice =
                 deviceMode && !inputs.some((input) => input.id === route.inputId);
               return (
-                <div key={player.id} className="grid min-w-0 gap-3 sm:grid-cols-2">
+                <div key={player.id} className="soundcheck-route" data-active={active}>
+                  <div className="soundcheck-instrument">
+                    <Icon size={19} aria-hidden="true" />
+                    <span>{player.label}{active && <small>Last played</small>}</span>
+                  </div>
                   <label className="flex min-w-0 flex-col gap-2 text-xs font-medium text-muted">
                     {player.label} MIDI input
                     <select
@@ -217,7 +230,7 @@ export function SoundcheckPanel({
                     </label>
                   ) : null}
                   {missingDevice ? (
-                    <p className="text-xs leading-relaxed text-tungsten sm:col-span-2">
+                    <p className="text-xs leading-relaxed text-tungsten">
                       This part is waiting for its assigned device. Reconnect it or choose another
                       input.
                     </p>

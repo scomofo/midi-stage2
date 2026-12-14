@@ -25,11 +25,13 @@
 .session-panel {
   flex-shrink: 0;
   width: 100%;
-  max-width: 34rem;
+  max-width: 25rem;
   margin-block: auto;
-  padding: var(--session-space-xl);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  padding: var(--session-space-lg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--color-bg) 50%, transparent);
   color: var(--color-fg);
   background: color-mix(in oklab, var(--color-surface) 97%, transparent);
   text-align: center;
@@ -50,7 +52,7 @@
 .session-panel h2 {
   margin: var(--session-space-sm) 0 0;
   font-family: var(--font-display);
-  font-size: clamp(1.875rem, 3.2vw, 2.75rem);
+  font-size: clamp(1.45rem, 2vw, 2rem);
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.045em;
@@ -59,14 +61,15 @@
 
 .session-song {
   margin: var(--session-space-sm) 0 0;
-  color: var(--color-tungsten);
-  font-size: var(--session-text-sm);
+  color: var(--color-bg);
+  font: 700 1.125rem/1.1 var(--font-display);
+  letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
 
 .session-description {
   max-width: 44ch;
-  margin: var(--session-space-lg) auto 0;
+  margin: var(--session-space-sm) auto 0;
   color: var(--color-muted);
   font-size: var(--session-text-body);
   line-height: 1.6;
@@ -74,8 +77,8 @@
 }
 
 .session-controls {
-  margin-top: var(--session-space-lg);
-  padding: var(--session-space-md);
+  margin-top: var(--session-space-sm);
+  padding-block: var(--session-space-sm);
   border-block: 1px solid var(--color-border);
   text-align: left;
 }
@@ -116,7 +119,7 @@
   justify-content: center;
   min-width: 28px;
   min-height: 28px;
-  padding: var(--session-space-xs) var(--session-space-sm);
+  padding: var(--session-space-xs);
   border: 1px solid var(--color-border-strong);
   border-bottom-width: 2px;
   border-radius: var(--radius-xs);
@@ -131,9 +134,10 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--session-space-sm);
-  margin-top: var(--session-space-lg);
+  margin-top: var(--session-space-md);
 }
 
+.session-actions button { padding-inline: var(--session-space-md); }
 .session-actions kbd {
   margin-left: var(--session-space-xs);
   padding: 2px var(--session-space-xs);
@@ -222,14 +226,14 @@
 .session-headline-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  margin: var(--session-space-lg) 0 0;
-  padding-block: var(--session-space-md);
-  border-block: 1px solid var(--color-border);
+  align-items: center;
+  padding: var(--session-space-sm) var(--session-space-lg);
+  gap: var(--session-space-lg);
+  border-left: 2px dashed var(--ticket-line);
 }
-.session-headline-stats > div + div {
-  border-left: 1px solid var(--color-border);
+.session-headline-stats dt {
+  font-size: var(--session-text-sm);
 }
-.session-headline-stats dt,
 .session-judgements dt {
   color: var(--color-muted);
   font-size: var(--session-text-sm);
@@ -242,7 +246,6 @@
   line-height: 1.2;
 }
 .session-headline-stats small {
-  color: var(--color-muted);
   font-family: var(--font-sans);
   font-size: var(--session-text-sm);
 }
@@ -439,6 +442,64 @@
   padding-block: var(--session-space-sm);
   white-space: normal;
 }
+
+.session-overlay:not([data-session-overlay="results"]) {
+  align-items: flex-start;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--color-bg) 50%, transparent), transparent 74%);
+}
+.session-panel--results { max-width: 55rem; }
+.session-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: var(--session-space-xl);
+  margin-top: var(--session-space-lg);
+  padding-block: var(--session-space-lg);
+  border-block: 1px solid var(--color-border);
+}
+.session-results-review > :first-child { border-top: 0; margin-top: 0; }
+.session-recommendation + .session-timing { border-top: 0; margin-top: 0; }
+.session-ticket {
+  --ticket-line: color-mix(in srgb, var(--color-bg) 25%, transparent);
+  display: grid;
+  grid-template-columns: 31% minmax(0, 1fr) auto;
+  min-height: 80px;
+  color: var(--color-bg);
+  background: var(--color-fg);
+  margin: calc(-1 * var(--session-space-lg)) calc(-1 * var(--session-space-lg)) var(--session-space-lg);
+}
+.session-ticket-info {
+  padding: var(--session-space-md);
+  align-self: center;
+  text-align: left;
+}
+.session-ticket-label {
+  display: block;
+  font: 600 .625rem/1.4 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .07em;
+}
+.session-ticket-ribbon {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  margin-top: var(--session-space-sm);
+  overflow: hidden;
+}
+.session-ticket-ribbon i {
+  background: var(--ticket-line);
+}
+.session-ticket-ribbon [data-marked="true"] {
+  background: color-mix(in srgb, var(--color-miss) 70%, var(--color-bg));
+}
+.session-ticket-passage {
+  display: block;
+  margin-top: var(--session-space-xs);
+  font-size: var(--session-text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.session-panel--results .session-ticket { min-height: 112px; }
+.session-panel--results .session-song { font-size: 1.5rem; }
 
 @keyframes session-enter {
   from {

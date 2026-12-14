@@ -7,6 +7,8 @@
 @import "@fontsource/ibm-plex-mono/latin-600.css";
 @import "@fontsource/syne/latin-600.css";
 @import "@fontsource/syne/latin-700.css";
+@import "@fontsource/syne/latin-800.css";
+@import "@fontsource/ibm-plex-sans/latin-700.css";
 @import "./components/stage/session-overlay.css";
 @import "./components/stage/stage-controls.css";
 
@@ -15,16 +17,16 @@
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
 
-  --color-bg: #07060a;
-  --color-surface: #121015;
-  --color-elevated: #1a171c;
-  --color-fg: #efe8dc;
-  --color-muted: #9a9288;
-  --color-subtle: #6e6860;
-  --color-accent: #8fd4c4;
+  --color-bg: #090b11;
+  --color-surface: #101621;
+  --color-elevated: #1c2432;
+  --color-fg: #faf4e6;
+  --color-muted: #b1b9c6;
+  --color-subtle: #949fb1;
+  --color-accent: #93f5da;
   --color-accent-fg: #0b1210;
-  --color-tungsten: #c4a882;
-  --color-miss: #d36a6a;
+  --color-tungsten: #ffc36a;
+  --color-miss: #ff827c;
   --color-border: color-mix(in oklab, var(--color-fg) 12%, transparent);
   --color-border-strong: color-mix(in oklab, var(--color-fg) 22%, transparent);
 
@@ -68,12 +70,8 @@
 
 .stage-shell {
   --energy: 0.35;
-  --hit: 0;
   min-height: 100dvh;
-  background:
-    radial-gradient(ellipse at 50% -8%, color-mix(in oklab, var(--color-tungsten) calc((var(--energy) + var(--hit)) * 18%), transparent), transparent 44%),
-    radial-gradient(ellipse at 50% 110%, color-mix(in oklab, var(--color-accent) calc(var(--energy) * 9%), transparent), transparent 42%),
-    linear-gradient(180deg, #0c0a0e 0%, var(--color-bg) 32%, #050407 100%);
+  background: linear-gradient(180deg, #101824 0, var(--color-bg) 38rem);
   color: var(--color-fg);
 }
 
@@ -129,49 +127,6 @@
   overflow: hidden;
   box-shadow: inset 0 0 0 1px rgba(239, 232, 220, 0.12);
 }
-.album.open {
-  background:
-    radial-gradient(circle at 30% 30%, #efe8dc 0 2px, transparent 3px),
-    linear-gradient(145deg, #3a2a1c, #161018);
-}
-.album.circuit {
-  background:
-    repeating-linear-gradient(90deg, transparent, transparent 6px, rgba(143, 212, 196, 0.18) 7px),
-    linear-gradient(160deg, #16312c, #0c1214);
-}
-.album.hours {
-  background:
-    radial-gradient(circle at 70% 30%, rgba(138, 164, 196, 0.45), transparent 42%),
-    linear-gradient(180deg, #1a1e28, #0a0c10);
-}
-.album.voltage {
-  background:
-    linear-gradient(120deg, #4a3420 0%, #1a120e 55%, #c4a882 160%);
-}
-.album.rehearsal {
-  background:
-    repeating-linear-gradient(-12deg, #2a221c, #2a221c 4px, #1a1612 5px),
-    #1a1612;
-}
-
-.energy-meter {
-  appearance: none;
-  height: 6px;
-  width: 92px;
-  border-radius: 999px;
-  background: rgba(239, 232, 220, 0.1);
-  overflow: hidden;
-}
-.energy-meter::-webkit-meter-bar {
-  background: rgba(239, 232, 220, 0.1);
-  border-radius: 999px;
-}
-.energy-meter::-webkit-meter-optimum-value {
-  background: linear-gradient(90deg, #c4a882, #8fd4c4);
-}
-.energy-meter.hot::-webkit-meter-optimum-value {
-  background: linear-gradient(90deg, #8fd4c4, #efe8dc);
-}
 
 .piano {
   display: flex;
@@ -183,7 +138,7 @@
   flex: 1;
   border: 1px solid rgba(7, 6, 10, 0.5);
   border-radius: 0 0 6px 6px;
-  background: #efe8dc;
+  background: #faf4e6;
   color: #1a1714;
   position: relative;
   min-width: 0;
@@ -194,14 +149,14 @@
   width: 4.4%;
   height: 44px;
   background: #16131a;
-  color: #efe8dc;
+  color: #faf4e6;
   z-index: 2;
-  border-color: #07060a;
+  border-color: #090b11;
   border-radius: 0 0 4px 4px;
   transform: translateX(-50%);
 }
 .pkey.expected {
-  background: #c4a882;
+  background: #ffc36a;
 }
 .pkey.black.expected {
   background: #8a6e48;
@@ -213,11 +168,11 @@
   box-shadow: inset 0 -2px 0 0 color-mix(in oklab, var(--color-accent) 55%, transparent);
 }
 .pkey.sounding {
-  background: #8fd4c4;
+  background: #93f5da;
   color: #0b1210;
 }
 .pkey.wrong {
-  background: #d36a6a;
+  background: #ff827c;
   color: #2a0c0c;
 }
 .pkey:not(.live) {

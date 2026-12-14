@@ -17,14 +17,14 @@ import { LABELS } from "./songs";
 export const PC = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 
 export const LANE_COLORS = [
-  "#e07a7a",
-  "#e0b27a",
-  "#7ecfc0",
-  "#8aa4c4",
-  "#d4c4a8",
-  "#9bb0a8",
-  "#c48a7a",
-  "#a8c4b8",
+  "#ff827c",
+  "#ffbf62",
+  "#72f2cf",
+  "#80b2ff",
+  "#f2dcb3",
+  "#bfb1ff",
+  "#ff96ad",
+  "#82dee9",
 ];
 
 export const DRUMS: Lane[] = [

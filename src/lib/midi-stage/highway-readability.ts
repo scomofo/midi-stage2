@@ -1,3 +1,4 @@
+import { lowerBound } from "./engine";
 import type { ChartNote } from "./types.ts";
 
 export type HighwayReadability = {
@@ -7,11 +8,22 @@ export type HighwayReadability = {
   showChordLabels: boolean;
 };
 
-export function highwayReadability(notes: ChartNote[], now: number, speed: number): HighwayReadability {
+/** makeChart sorts by time, so adjacent buckets contain all simultaneous attacks. */
+export function highwayReadability(
+  notes: Pick<ChartNote, "time" | "state">[], now: number, speed: number,
+): HighwayReadability {
   const windowSeconds = Math.max(1.2, 2.8 * speed);
-  const visible = notes.filter((n) => n.state === 0 && n.time >= now - 0.15 && n.time <= now + windowSeconds);
-  const onsetBuckets = new Set(visible.map((n) => Math.round(n.time / 0.035)));
-  const visibleDensity = onsetBuckets.size / windowSeconds;
+  let previous: number | undefined;
+  let onsets = 0;
+  for (let i = lowerBound(notes, now - 0.15); i < notes.length; i++) {
+    const note = notes[i]!;
+    if (note.time > now + windowSeconds) break;
+    if (note.state !== 0) continue;
+    const bucket = Math.round(note.time / 0.035);
+    if (bucket !== previous) onsets++;
+    previous = bucket;
+  }
+  const visibleDensity = onsets / windowSeconds;
   if (visibleDensity >= 10) return { visibleDensity, attackScale: 0.84, sustainScale: 0.82, showChordLabels: false };
   if (visibleDensity >= 7) return { visibleDensity, attackScale: 0.92, sustainScale: 0.9, showChordLabels: true };
   return { visibleDensity, attackScale: 1, sustainScale: 1, showChordLabels: true };

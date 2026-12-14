@@ -6,6 +6,9 @@ export type ConcertCue = {
   beatPosition: number;
   pulse: number;
   drive: number;
+  lift: number;
+  bass: number;
+  level: number;
   primary: string;
   secondary: string;
   sectionProgress: number | null;
@@ -18,13 +21,26 @@ const CROWD_STREAKS = new Map([
   [10, 0.4], [25, 0.62], [50, 0.78], [100, 0.9], [200, 1],
 ]);
 
+// Beam aperture follows chart language, never an inferred boost or a scoring event.
+// A single unrecognized section (common for recordings) gets a slow bar cycle.
+function aperture(name: string | undefined, index: number, beat: number, single: boolean) {
+  const label = name?.toUpperCase() ?? "";
+  if (/FINAL CHORUS|FINAL OVERDRIVE|BRING IT HOME/.test(label)) return 1;
+  if (/CHORUS|TURN IT UP|BRING IT TOGETHER/.test(label)) return 0.89;
+  if (/BRIDGE|BREAKDOWN|OUTRO/.test(label)) return 0.08;
+  if (/SOLO|RIFF/.test(label)) return 0.65;
+  if (/VERSE|POCKET/.test(label)) return 0.4;
+  if (/INTRO|SINGLE NOTES/.test(label)) return 0.2;
+  return single ? 0.4 - 0.16 * Math.cos(beat * Math.PI / 8) : [0.3, 0.56, 0.8, 0.42][index % 4]!;
+}
+
 const LOOKS = [
   ["#8fd4c4", "#c4a882"],
   ["#8aa4c4", "#d4b08a"],
   ["#d4b08a", "#8fd4c4"],
 ] as const;
 
-function preceding<T extends { time: number }>(items: readonly T[], time: number) {
+export function preceding<T extends { time: number }>(items: readonly T[], time: number) {
   let lo = 0;
   let hi = items.length;
   while (lo < hi) {
@@ -65,7 +81,7 @@ function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections"
  * existing chart markers; this does not infer a chorus from an audio recording.
  */
 export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time: number, quiet: boolean, music?: MusicEnergy): ConcertCue {
-  const rest: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, primary: LOOKS[0][0], secondary: LOOKS[0][1], sectionProgress: null };
+  const rest: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, lift: 0.26, bass: 0, level: 0, primary: LOOKS[0][0], secondary: LOOKS[0][1], sectionProgress: null };
   if (quiet || time < 0) return rest;
   const index = preceding(song.beats, time);
   const beat = song.beats[index];
@@ -79,9 +95,15 @@ export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time:
   const progress = Math.min(1, Math.max(0, (time - (song.sections[section]?.time ?? 0)) / Math.max(duration * 2, 0.5)));
   const fade = progress * progress * (3 - 2 * progress);
   const safe = (n: number) => Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0;
+  const beatPosition = index < 0 ? 0 : index + phase;
+  const target = aperture(song.sections[section]?.name, section, beatPosition, song.sections.length < 2);
+  const start = section > 0 ? aperture(song.sections[section - 1]?.name, section - 1, beatPosition, false) : target;
   return {
     clock: time,
-    beatPosition: index < 0 ? 0 : index + phase,
+    beatPosition,
+    lift: start + (target - start) * fade,
+    bass: safe(music?.bass ?? 0),
+    level: safe(music?.level ?? 0),
     pulse,
     drive: Math.min(1, pulse * 0.25 + safe(music?.bass ?? 0) * 0.45 + safe(music?.level ?? 0) * 0.3),
     primary: blend(previous[0], look[0], fade),
