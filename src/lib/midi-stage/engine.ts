@@ -288,6 +288,13 @@ export function makeChart(song: Song, player: Player, start = 0, end = song.dura
   return { lanes, notes: playable };
 }
 
+type ComboAttack = { note: ChartNote; weight: number; boosted: boolean; multiplier: number };
+
+function comboMultiplier(combo: number, boosted: boolean) {
+  const base = Math.min(4, 1 + Math.floor(combo / 10));
+  return boosted ? base * 2 : base;
+}
+
 export class Judge {
   notes: ChartNote[];
   lanes: Lane[];
@@ -302,7 +309,13 @@ export class Judge {
   overdriveMeter = 0;
   overdriveActive = false;
   overdriveActivated = false;
-  private voicingInputs = new Map<ChartNote, Set<number>>();
+  private voicingInputs = new Map<ChartNote, { time: number; pitches: Set<number> }>();
+  // Only retained while an earlier target could still arrive on a delayed
+  // input. A null entry is a definite combo break (extra or dropped hold).
+  private pendingCombo?: { before: number; attacks: (ComboAttack | null)[] };
+  // Both are in song seconds. Only expiry waits for the slowest input.
+  private maxInputDelay = 0;
+  private readonly holdOffsets = new Map<ChartNote, number>();
   stats: JudgeStats = {
     score: 0,
     combo: 0,
@@ -320,11 +333,18 @@ export class Judge {
   demoCursor = 0;
   demoReleases: { token: string; at: number }[] = [];
 
-  constructor(chart: Chart, opts: { difficulty: Difficulty; speed: number; drums: boolean; onJudge: (r: JudgeResult) => void }) {
+  constructor(chart: Chart, opts: {
+    difficulty: Difficulty;
+    speed: number;
+    drums: boolean;
+    maxInputDelayMs?: number;
+    onJudge: (r: JudgeResult) => void;
+  }) {
     this.notes = chart.notes.map((n) => ({ ...n, state: 0, hold: null }));
     this.lanes = chart.lanes;
     this.windows = WINDOWS[opts.difficulty].map((x) => x * opts.speed);
     this.speed = opts.speed;
+    this.setMaxInputDelayMs(opts.maxInputDelayMs ?? 0);
     this.drums = opts.drums;
     this.onJudge = opts.onJudge;
   }
@@ -346,8 +366,7 @@ export class Judge {
   }
 
   get multiplier() {
-    const base = Math.min(4, 1 + Math.floor(this.stats.combo / 10));
-    return this.overdriveActive ? base * 2 : base;
+    return comboMultiplier(this.stats.combo, this.overdriveActive);
   }
 
   get accuracy() {
@@ -360,23 +379,104 @@ export class Judge {
     return !this.drums && note.duration / this.speed >= 0.35;
   }
 
+  // A route change can move pending deadlines, but cannot reopen a miss or
+  // replace the correction belonging to a note that is already sounding.
+  setMaxInputDelayMs(ms: number) {
+    this.maxInputDelay = Number.isFinite(ms) ? Math.max(0, ms) * this.speed / 1000 : 0;
+  }
+
+  private reachedTail(n: ChartNote, rawTime: number, tolerance: number) {
+    const threshold = n.time + n.duration - tolerance * this.speed;
+    const offset = this.holdOffsets.get(n);
+    // Use the same round-off margin as attacks at a corrected boundary.
+    return offset ? rawTime - offset >= threshold - 1e-8 : rawTime >= threshold;
+  }
+
+  private breakCombo() {
+    this.stats.combo = 0;
+    if (this.pendingCombo && this.pendingCombo.attacks.at(-1) !== null) this.pendingCombo.attacks.push(null);
+  }
+
+  // Score the next attack immediately, as if any targets past their normal
+  // window were missed. Compare against corrected time: early inputs can
+  // also jump ahead of a target still available to an uncalibrated player.
+  private attackMultiplier(note: ChartNote, weight: number, time: number) {
+    const expiredBefore = time - this.windows[2]! - 1e-8;
+    for (let i = this.cursor; i < this.notes.length && this.notes[i]!.time < expiredBefore; i++) {
+      const earlier = this.notes[i]!;
+      if (earlier.state) continue;
+      const pending = this.pendingCombo ??= { before: this.stats.combo, attacks: [] };
+      if (!pending.attacks.some(entry => entry?.note === earlier)) {
+        pending.attacks.push({ note: earlier, weight: 0, boosted: false, multiplier: 0 });
+      }
+    }
+    if (!this.pendingCombo) {
+      this.stats.combo++;
+      this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+      return this.multiplier;
+    }
+    const attacks = this.pendingCombo.attacks;
+    const hit = { note, weight, boosted: this.overdriveActive, multiplier: 0 };
+    const gap = attacks.findIndex(entry => entry?.note === note);
+    if (gap < 0) attacks.push(hit);
+    else attacks[gap] = hit;
+    this.reconcileCombo();
+    return hit.multiplier;
+  }
+
+  // A recovered attack may restore a multiplier on subsequent notes. Apply
+  // just the difference, preserving Overdrive at each original strike and
+  // the multiplier used for its sustain. Never replay audio or feedback.
+  private reconcileCombo() {
+    const pending = this.pendingCombo!;
+    let combo = pending.before;
+    let firstOpen = -1;
+    for (const [index, entry] of pending.attacks.entries()) {
+      if (!entry || entry.note.state !== 1) {
+        if (entry?.note.state === 0 && firstOpen < 0) {
+          firstOpen = index;
+          pending.before = combo;
+        }
+        combo = 0;
+        continue;
+      }
+      const multiplier = comboMultiplier(++combo, entry.boosted);
+      if (entry.multiplier && entry.multiplier !== multiplier) {
+        const points = 100 * entry.weight + (entry.note.hold === "complete" ? 50 : 0);
+        this.stats.score += points * (multiplier - entry.multiplier);
+        if (entry.note.hold) entry.note.holdMultiplier = multiplier;
+      }
+      entry.multiplier = multiplier;
+      this.stats.maxCombo = Math.max(this.stats.maxCombo, combo);
+    }
+    this.stats.combo = combo;
+    if (firstOpen < 0) this.pendingCombo = undefined;
+    else if (firstOpen > 0) pending.attacks.splice(0, firstOpen);
+  }
+
   tick(t: number) {
-    while (this.cursor < this.notes.length && this.notes[this.cursor]!.time < t - this.windows[2]! - 1e-8) {
+    const expiredBefore = t - this.maxInputDelay - this.windows[2]! - 1e-8;
+    while (this.cursor < this.notes.length && this.notes[this.cursor]!.time < expiredBefore) {
       const n = this.notes[this.cursor++]!;
       if (!n.state) {
         n.state = 2;
         this.stats.miss++;
-        this.stats.combo = 0;
+        if (this.pendingCombo?.attacks[0]?.note === n) this.reconcileCombo();
+        else this.breakCombo();
         this.onJudge({ grade: "miss", note: n, delta: 0 });
       }
     }
     for (const n of [...this.activeHolds]) {
-      if (t >= n.time + n.duration - 0.065 * this.speed) this.finishHold(n, true, t);
+      if (this.reachedTail(n, t, 0.065)) this.finishHold(n, true, t);
     }
   }
 
-  hit(t: number, lane: number, token = "keyboard", inputPitch?: number) {
-    this.tick(t);
+  // A positive offset describes a late event. Correct its judgment, never
+  // the shared clock: an early device must not expire another player's notes.
+  hit(rawTime: number, lane: number, token = "keyboard", inputPitch?: number, offsetMs = 0) {
+    this.tick(rawTime);
+    const offset = offsetMs * this.speed / 1000;
+    const t = rawTime - offset;
     let closest: ChartNote | null = null;
     let best = Infinity;
     let voiced: ChartNote | null = null;
@@ -389,18 +489,19 @@ export class Judge {
       if (positioned && inputPitch !== n.pitch) continue;
       const d = Math.abs(n.time - t);
       if (n.state) {
+        const voicing = this.voicingInputs.get(n);
         // A real keyboard can play the source chord's octave doubles even
         // though they share one lane. Accept each additional source pitch
         // within 40 ms of its first strike, without another score or penalty.
         // Repeated pitches and unrelated octaves are still extra presses.
         // The first strike retains ownership of the lane's sustain.
         if (
-          !this.drums && !positioned && inputPitch != null && n.state === 1 && n.hitAt != null &&
-          Math.abs(t - n.hitAt) <= 0.04 * this.speed + 1e-8 &&
+          !this.drums && !positioned && inputPitch != null && n.state === 1 && voicing &&
+          Math.abs(t - voicing.time) <= 0.04 * this.speed + 1e-8 &&
           d <= this.windows[2]! + 1e-8 && d < voicedDistance &&
           n.pitches?.includes(inputPitch) && pc(inputPitch) === pc(n.pitch) &&
           new Set(n.pitches.filter((pitch) => pc(pitch) === pc(n.pitch))).size > 1 &&
-          !this.voicingInputs.get(n)?.has(inputPitch)
+          !voicing.pitches.has(inputPitch)
         ) {
           voiced = n;
           voicedDistance = d;
@@ -413,30 +514,29 @@ export class Judge {
       }
     }
     if (voiced && voicedDistance <= best) {
-      this.voicingInputs.get(voiced)!.add(inputPitch!);
+      this.voicingInputs.get(voiced)!.pitches.add(inputPitch!);
       return voiced;
     }
     if (!closest) {
       this.stats.extra++;
-      this.stats.combo = 0;
+      this.breakCombo();
       this.onJudge({ grade: "extra", lane, delta: 0 });
       return null;
     }
     const grade: Grade = best <= this.windows[0]! + 1e-8 ? "perfect" : best <= this.windows[1]! + 1e-8 ? "great" : "good";
     const weight = { perfect: 1, great: 0.75, good: 0.4 }[grade];
     closest.state = 1;
-    closest.hitAt = t;
+    closest.hitAt = rawTime;
     closest.grade = grade;
     this.holdOutcomes.delete(lane);
-    this.voicingInputs.set(closest, new Set([inputPitch ?? closest.pitch]));
+    this.voicingInputs.set(closest, { time: t, pitches: new Set([inputPitch ?? closest.pitch]) });
     this.stats[grade]++;
     this.stats.weight += weight;
-    this.stats.combo++;
-    this.stats.maxCombo = Math.max(this.stats.maxCombo, this.stats.combo);
+    const multiplier = this.attackMultiplier(closest, weight, t);
     if (grade === "perfect" || grade === "great") {
       this.overdriveMeter = Math.min(100, this.overdriveMeter + (grade === "perfect" ? 3.5 : 2.0));
     }
-    const gained = Math.round(100 * weight * this.multiplier);
+    const gained = Math.round(100 * weight * multiplier);
     this.stats.score += gained;
     this.stats.offsets.push(((t - closest.time) / this.speed) * 1000);
     // Unconsumed per-hit timing data: keep only the most recent entries.
@@ -447,8 +547,9 @@ export class Judge {
     if (this.isHold(closest)) {
       closest.hold = "held";
       closest.token = token;
-      closest.holdMultiplier = this.multiplier;
+      closest.holdMultiplier = multiplier;
       this.activeHolds.add(closest);
+      if (offset) this.holdOffsets.set(closest, offset);
       if (!this.held.has(token)) this.held.set(token, new Set());
       this.held.get(token)!.add(closest);
     }
@@ -457,8 +558,9 @@ export class Judge {
   }
 
   /** Pitch input can match an authored target, but cannot verify its physical string. */
-  hitPitch(t: number, pitch: number, token = "midi"): ChartNote | null {
-    this.tick(t);
+  hitPitch(rawTime: number, pitch: number, token = "midi", offsetMs = 0): ChartNote | null {
+    this.tick(rawTime);
+    const t = rawTime - offsetMs * this.speed / 1000;
     let closest: ChartNote | null = null;
     let best = Infinity;
     for (let i = this.cursor; i < this.notes.length; i++) {
@@ -471,16 +573,17 @@ export class Judge {
         best = distance;
       }
     }
-    if (closest) return this.hit(t, closest.lane, token, pitch);
+    if (closest) return this.hit(rawTime, closest.lane, token, pitch, offsetMs);
     this.stats.extra++;
-    this.stats.combo = 0;
+    this.breakCombo();
     this.onJudge({ grade: "extra", delta: 0 });
     return null;
   }
 
   /** Fret selection is silent; one strum must match one complete authored onset. */
-  strum(t: number, frets: readonly number[], tokenForLane: (lane: number) => string = (lane) => `strum:${lane}`): ChartNote[] {
-    this.tick(t);
+  strum(rawTime: number, frets: readonly number[], tokenForLane: (lane: number) => string = (lane) => `strum:${lane}`, offsetMs = 0): ChartNote[] {
+    this.tick(rawTime);
+    const t = rawTime - offsetMs * this.speed / 1000;
     let closestStart = -1;
     let closestEnd = -1;
     let best = Infinity;
@@ -511,20 +614,21 @@ export class Judge {
       || held.size !== required.size || [...required].some((lane) => !held.has(lane))
       || group.some((note) => note.state !== 0 || this.lanes[note.lane]?.guitarString !== undefined)) {
       this.stats.extra++;
-      this.stats.combo = 0;
+      this.breakCombo();
       this.onJudge({ grade: "extra", lane: frets.find(validLane), delta: 0 });
       return [];
     }
 
     // Every gem shares the globally closest unresolved onset, so hit cannot
     // choose a different group. Reuse its grading and stable per-lane holds.
-    return group.map((note) => this.hit(t, note.lane, tokenForLane(note.lane))!);
+    return group.map((note) => this.hit(rawTime, note.lane, tokenForLane(note.lane), undefined, offsetMs)!);
   }
 
   private finishHold(n: ChartNote, success: boolean, time: number) {
     if (n.hold !== "held") return;
     n.hold = success ? "complete" : "broken";
     this.activeHolds.delete(n);
+    this.holdOffsets.delete(n);
     // Keep just the latest visual outcome per lane, in song time.
     this.holdOutcomes.set(n.lane, { time, completed: success });
     const set = this.held.get(n.token || "");
@@ -537,19 +641,19 @@ export class Judge {
       this.stats.score += 50 * (n.holdMultiplier || 1);
     } else {
       this.stats.holdBreaks++;
-      this.stats.combo = 0;
+      this.breakCombo();
       this.onJudge({ grade: "release", note: n, delta: 0 });
     }
   }
 
   release(token: string, t: number) {
     for (const n of [...(this.held.get(token) || [])]) {
-      this.finishHold(n, t >= n.time + n.duration - 0.09 * this.speed, t);
+      this.finishHold(n, this.reachedTail(n, t, 0.09), t);
     }
   }
 
   finish(t: number) {
-    this.tick(t + this.windows[2]! + 0.001);
+    this.tick(t + this.windows[2]! + this.maxInputDelay + 0.001);
     return { ...this.stats, accuracy: this.accuracy, total: this.notes.length };
   }
 

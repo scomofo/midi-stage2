@@ -121,6 +121,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |
 | `npm run test:setup` | Soundcheck, MIDI routing and saved-setup browser regression |
+| `npm run test:calibration` | Desktop timing check, MIDI profiles, corrected scoring and holds |
 | `npm run test:imports` | Chart/MIDI import, playback, saved songs and mobile regression |
 | `npm run test:audio` | Real WAV/MP3/FLAC import, backing playback, storage and rhythm-input regression |
 | `npm run test:audio-drums` | Desktop drum drafts, correction/export, original backing, MIDI lanes and reload |
@@ -154,6 +155,14 @@ without scoring. Choose a device and channel for each part; automatic routing
 sends channel 10 to drums and other channels to the first available melodic part.
 Each MIDI note plays one part. Explicit channel assignments take priority over
 all-channel assignments, followed by automatic routing; ties follow lineup order.
+
+In Studio, open **Soundcheck → Calibrate timing** before a set. Choose the
+computer keyboard or a connected MIDI input and start the test. Listen for four
+clicks, then press **Space** or play a single note on each of the next eight.
+Review the suggested correction and choose **Apply timing**. You can also enter
+a value from −150 to +150 ms or reset just that input. Positive values compensate
+for late taps. Each correction stays in this browser and affects Studio scoring,
+including holds. Playback and the House Lights opener keep their original timing.
 
 Your song, lineup, difficulty, tempo, guide, click, volume, focus view and MIDI
 assignments are remembered on this browser. Returning to Studio always opens a fresh ready

@@ -290,9 +290,10 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
     osc.connect(gain);
     gain.connect(this.master);
-    this.track(osc, gain);
+    const voice = this.track(osc, gain);
     osc.start(start);
     osc.stop(start + 0.05);
+    return voice;
   }
 
   hitSfx(grade: Grade) {

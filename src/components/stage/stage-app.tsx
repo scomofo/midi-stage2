@@ -51,6 +51,8 @@ import type { FullBandStemFiles } from "@/lib/midi-stage/multi-stem-import";
 import { SongLibraryPanel } from "@/components/stage/song-library-panel";
 import { addLibraryEntry, chartIdentity, loadSongLibrary, MAX_CHART_IMPORT_BYTES, prepareChartImport, songFromSavedChart, updateSongLibrary, visibleSongLibrary, withSongLibraryLock, type SavedChart } from "@/lib/midi-stage/song-library";
 import { SoundcheckPanel } from "@/components/stage/soundcheck-panel";
+import { InputTiming, type TimingCapture } from "@/components/stage/input-timing";
+import { KEYBOARD_ID, midiProfileId, loadInputOffsets, saveInputOffsets, type InputOffsets } from "@/lib/midi-stage/input-calibration";
 import type { SharedChart } from "@/lib/midi-stage/chart-format";
 import { isReviewableDrumDraft } from "@/lib/midi-stage/drum-chart-review";
 import { isReviewableKeyboardDraft } from "@/lib/midi-stage/keyboard-draft";
@@ -202,6 +204,9 @@ export function StageApp() {
   const guitarMidiReadyRef = useRef(false);
   const midiOwners = useRef(new Map<string, { playerId: Instrument; token: string }>());
   const [midiRoutes, setMidiRoutes] = useState(defaultMidiRoutes);
+  const [inputOffsets, setInputOffsets] = useState<InputOffsets>({});
+  const timingCapture = useRef<TimingCapture | null>(null);
+  const timingRef = useRef<{ offsets: InputOffsets; delays: Partial<Record<Instrument, number>> }>({ offsets: {}, delays: {} });
   const [preferencesHydrated, setPreferencesHydrated] = useState(false);
   const [soundcheckOpen, setSoundcheckOpen] = useState(false);
   const [unlockingSound, setUnlockingSound] = useState(false);
@@ -329,6 +334,7 @@ export function StageApp() {
     : null, [rehearsalBookmark, importedCharts, houseRiff, careerData]);
 
   const initBag = useCallback(() => {
+    timingCapture.current?.cancel();
     startTicket.current++;
     const audio = bag.current?.audio || new AudioEngine();
     audio.stop();
@@ -408,6 +414,7 @@ export function StageApp() {
       b.judges.set(
         p.id,
         new Judge(chart, {
+          maxInputDelayMs: b.demo ? 0 : timingRef.current.delays[p.id] ?? 0,
           difficulty: b.difficulty,
           speed: b.speed,
           drums: p.type === "drums",
@@ -478,7 +485,11 @@ export function StageApp() {
     }
   }
 
-  function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number) {
+  function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number, profileId?: string) {
+    if (timingCapture.current) return;
+    const keyboard = token.startsWith("key:") || token.startsWith("pad-key:");
+    const profile = profileId ?? (keyboard ? KEYBOARD_ID : undefined);
+    const offsetMs = profile ? timingRef.current.offsets[profile] ?? 0 : 0;
     if (b.song.guitarMode === "fret-strum" && p.id === "guitar") {
       if (!token.startsWith("midi:")) holdFret(b, lane, token);
       return;
@@ -488,11 +499,12 @@ export function StageApp() {
       if (!judge || inputPitch == null || !token.startsWith("midi:") || b.demo
         || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
       const t = b.status === "playing" ? b.audio.songAt() : b.position;
-      const scoring = b.status === "playing" && t >= -judge.windows[2]!;
+      const adjusted = t - offsetMs * b.speed / 1000;
+      const scoring = b.status === "playing" && adjusted >= -judge.windows[2]!;
       const matched = scoring
-        ? judge.hitPitch(t, inputPitch, token) : null;
+        ? judge.hitPitch(t, inputPitch, token, offsetMs) : null;
       if (scoring) b.guitarFeedback = {
-        value: getGuitarPitchFeedback(judge.notes, t, judge.windows[2]!, inputPitch, matched),
+        value: getGuitarPitchFeedback(judge.notes, adjusted, judge.windows[2]!, inputPitch, matched),
         until: performance.now() / 1000 + 2,
       };
       // Only an actual match can acknowledge an authored string target.
@@ -511,7 +523,7 @@ export function StageApp() {
     }
     if (!judge || lane < 0 || lane >= judge.lanes.length || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
     if (b.status === "ready") {
-      const source = token.startsWith("midi:") ? "MIDI" : token.startsWith("key:") || token.startsWith("pad-key:") ? "computer keyboard" : "touch / pointer";
+      const source = token.startsWith("midi:") ? "MIDI" : keyboard ? "computer keyboard" : "touch / pointer";
       setLastInstrument(p.id);
       setLastPlayed(`${p.label} · ${judge.lanes[lane]!.short} · ${source}`);
     }
@@ -521,7 +533,9 @@ export function StageApp() {
     b.flashes.push({ player: p.id, lane, until: now + 0.1, kind: "press" });
     const t = b.status === "playing" ? b.audio.songAt() : b.position;
     let matched = null;
-    if (b.status === "playing" && t >= -judge.windows[2]! && !b.demo) matched = judge.hit(t, lane, token, inputPitch);
+    if (b.status === "playing" && t - offsetMs * b.speed / 1000 >= -judge.windows[2]! && !b.demo) {
+      matched = judge.hit(t, lane, token, inputPitch, offsetMs);
+    }
     if (!b.demo) {
       if (b.song.matching === "rhythm") b.audio.monitor(token, "drums", 42, velocity, 0.06);
       // A keyboard lane may span several octaves. Follow the authored note,
@@ -561,15 +575,17 @@ export function StageApp() {
     setSelectedFrets([...new Set(b.fretInputs.values())].sort());
   }
 
-  function strumGuitar(direction: "up" | "down") {
+  function strumGuitar(direction: "up" | "down", keyboard = false) {
+    if (timingCapture.current) return;
     const b = bag.current;
     const judge = b?.judges.get("guitar");
     if (!b || !judge || b.song.guitarMode !== "fret-strum" || b.demo || b.status === "paused"
       || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
     const frets = [...new Set(b.fretInputs.values())].sort();
     const t = b.status === "playing" ? b.audio.songAt() : b.position;
-    const scoring = b.status === "playing" && t >= -judge.windows[2]!;
-    const notes = scoring ? judge.strum(t, frets, (lane) => `strum:guitar:${lane}`) : [];
+    const offsetMs = keyboard ? timingRef.current.offsets[KEYBOARD_ID] ?? 0 : 0;
+    const scoring = b.status === "playing" && t - offsetMs * b.speed / 1000 >= -judge.windows[2]!;
+    const notes = scoring ? judge.strum(t, frets, (lane) => `strum:guitar:${lane}`, offsetMs) : [];
     if (scoring) {
       for (const note of notes) b.audio.monitor(`strum:guitar:${note.lane}`, "guitar", note.pitch, note.velocity, note.duration / b.speed);
       if (!notes.length) b.audio.monitor("guitar:empty-strum", "drums", 37, 35, 0.05);
@@ -736,6 +752,7 @@ export function StageApp() {
       setToast("This passage has no notes for your lineup. Choose another passage or instrument.");
       return;
     }
+    timingCapture.current?.cancel();
     const ticket = ++startTicket.current;
     const resuming = b.status === "paused" && !demo;
     const training = b.tempoKey && activeTempoKeyRef.current === b.tempoKey ? tempoPlansRef.current[b.tempoKey] : null;
@@ -876,6 +893,7 @@ export function StageApp() {
   }, []);
 
   const resetReady = useCallback(() => {
+    timingCapture.current?.cancel();
     pendingTempoRestart.current = null;
     startTicket.current++;
     const b = bag.current;
@@ -1082,6 +1100,7 @@ export function StageApp() {
     setVolume(saved.volume);
     setFocusStage(saved.focusStage);
     setMidiRoutes(loadMidiRoutes());
+    setInputOffsets(loadInputOffsets());
     const bookmark = loadRehearsalBookmark();
     const resolved = bookmark ? resolveRehearsalBookmark(bookmark,
       restoredCatalog(bookmark.setup.difficulty, riff, career, library.entries)) : null;
@@ -1297,7 +1316,9 @@ export function StageApp() {
       const venueId = b.status === "ready" ? careerDataRef.current.selectedVenueId : venueAtStart.current;
       const activeVenue = VENUES.find((v) => v.id === venueId) || VENUES[0];
 
-      b.renderer.draw({
+      // Keep the idle venue off the main thread while we're measuring taps.
+      // The transport is stopped, and Soundcheck paints its own beat counter.
+      if (!timingCapture.current) b.renderer.draw({
         song: b.song,
         players: b.players,
         judges: b.judges,
@@ -1462,7 +1483,8 @@ export function StageApp() {
       if (finderOpen) return; // The finder owns all keys, including Escape.
       if (e.code === "Escape") {
         e.preventDefault();
-        if (libraryOpen) closeSongLibrary();
+        if (timingCapture.current) timingCapture.current.cancel();
+        else if (libraryOpen) closeSongLibrary();
         else if (feelOpen) setFeelOpen(false);
         else if (menu) setMenu(false);
         else if (soundcheckOpen) setSoundcheckOpen(false);
@@ -1471,6 +1493,13 @@ export function StageApp() {
       }
       if (e.ctrlKey || e.metaKey || e.altKey || el.isContentEditable || el.closest("input, select, textarea, [role=dialog]")) return;
       if (feelOpen || libraryOpen || menu) return;
+      if (timingCapture.current) {
+        if (e.code === "Space" && !el.closest("button, a")) {
+          e.preventDefault();
+          if (!e.repeat) timingCapture.current.tap(KEYBOARD_ID);
+        }
+        return;
+      }
       if (e.code === "Enter" && e.shiftKey) {
         e.preventDefault();
         if (!e.repeat) triggerOverdrive();
@@ -1480,7 +1509,7 @@ export function StageApp() {
       const activePlayers = b.players.filter((p) => p.enabled);
       if (b.song.guitarMode === "fret-strum" && ["ArrowDown", "ArrowUp", "Space"].includes(e.code)) {
         e.preventDefault();
-        if (!e.repeat) strumGuitar(e.code === "ArrowUp" ? "up" : "down");
+        if (!e.repeat) strumGuitar(e.code === "ArrowUp" ? "up" : "down", true);
         return;
       }
       if (e.code === "Space" && b.song.matching === "rhythm" && activePlayers.length === 1) {
@@ -1539,6 +1568,11 @@ export function StageApp() {
     onNoteOn: (note, velocity, token, source) => {
       const b = bag.current;
       if (!b) return;
+      const profile = midiProfileId(source.inputId);
+      if (timingCapture.current) {
+        timingCapture.current.tap(profile);
+        return;
+      }
       if (b.song.guitarMode === "fret-strum") return;
       const p = resolveMidiPlayer(b.players, midiRoutes, source);
       if (!p) return;
@@ -1547,7 +1581,7 @@ export function StageApp() {
         if (b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen || b.demo) return;
         const ownedToken = `${token}:${p.id}`;
         midiOwners.current.set(token, { playerId: p.id, token: ownedToken });
-        hit(b, p, 0, ownedToken, velocity, note);
+        hit(b, p, 0, ownedToken, velocity, note, profile);
         return;
       }
       const anyLane = judge?.lanes.findIndex((lane) => lane.any) ?? -1;
@@ -1557,7 +1591,7 @@ export function StageApp() {
       if (lane < 0 || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
       const ownedToken = `${token}:${p.id}`;
       midiOwners.current.set(token, { playerId: p.id, token: ownedToken });
-      hit(b, p, lane, ownedToken, velocity, note);
+      hit(b, p, lane, ownedToken, velocity, note, profile);
     },
     onNoteOff: (token) => {
       const owner = midiOwners.current.get(token);
@@ -1571,6 +1605,34 @@ export function StageApp() {
       : "MIDI disconnected. Reconnect your instrument or continue on keyboard."),
   });
   const guitarMidiReady = midi.connected && canReceiveMidi("guitar", players, midiRoutes, midi.inputs);
+  useLayoutEffect(() => {
+    // Only a connected source routed to this part can delay declaring a miss.
+    // Updating routes during a pause must preserve existing scores and holds.
+    const b = bag.current;
+    const delays: Partial<Record<Instrument, number>> = {};
+    for (const p of players) {
+      if (!p.enabled) continue;
+      const strings = song.guitarMode === "strings" && p.id === "guitar";
+      let delay = Math.max(0, strings ? 0 : inputOffsets[KEYBOARD_ID] ?? 0);
+      if (song.guitarMode !== "fret-strum") {
+        for (const input of midi.inputs) {
+          const ms = inputOffsets[midiProfileId(input.id)] ?? 0;
+          if (ms > delay && canReceiveMidi(p.id, players, midiRoutes, [input])) delay = ms;
+        }
+      }
+      delays[p.id] = delay;
+      b?.judges.get(p.id)?.setMaxInputDelayMs(b.demo ? 0 : delay);
+    }
+    timingRef.current = { offsets: inputOffsets, delays };
+  }, [inputOffsets, midi.inputs, midiRoutes, players, song, initBag]);
+
+  function applyTiming(id: string, ms: number) {
+    const next = { ...inputOffsets };
+    if (ms) next[id] = ms;
+    else delete next[id];
+    setInputOffsets(next);
+    return saveInputOffsets(next);
+  }
   useEffect(() => { guitarMidiReadyRef.current = guitarMidiReady; }, [guitarMidiReady]);
 
   function changeMidiRoute(id: Instrument, route: MidiRoute) {
@@ -1616,6 +1678,7 @@ export function StageApp() {
 
   useEffect(() => {
     const interrupt = () => {
+      timingCapture.current?.cancel();
       const b = bag.current;
       if (!b) return;
       if (b.status === "starting") {
@@ -2367,7 +2430,13 @@ export function StageApp() {
                 onConnect={() => void midi.connect()}
                 onRouteChange={changeMidiRoute}
                 onClose={() => setSoundcheckOpen(false)}
-              />
+              >
+                {bag.current && (
+                  <InputTiming audio={bag.current.audio} inputs={midi.inputs} capture={timingCapture}
+                    offsets={inputOffsets} onApply={applyTiming} muted={volume === 0}
+                    unavailable={status !== "ready" || !!results || unlockingSound || careerOpen || feelOpen || libraryOpen || finderOpen || menu} />
+                )}
+              </SoundcheckPanel>
             ) : null}
 
             <div ref={practiceRef} className="stage-practice-region">
