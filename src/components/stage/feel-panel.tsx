@@ -161,7 +161,7 @@ export function FeelPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
-                  onChange({ ...withPreset(name), tour: feel.tour !== false, gradeSounds: feel.gradeSounds });
+                  onChange({ ...withPreset(name), tour: feel.tour !== false, camera: feel.camera !== false, gradeSounds: feel.gradeSounds });
                   onPreview("perfect");
                 }}
                 className={cn(
@@ -201,6 +201,17 @@ export function FeelPanel({
           </span>
           <input type="checkbox" aria-label="Tour scenery" checked={feel.tour !== false}
             onChange={(event) => patch({ tour: event.target.checked })} />
+        </label>
+
+        <label className="room-scenery">
+          <span>
+            <strong>Concert camera</strong>
+            <small>{reduced || feel.preset === "calm" ? "Camera movement is off in quiet modes."
+              : feel.tour === false ? "Turn on Tour scenery to follow the band."
+              : "Follow the band as the song changes. The lanes stay fixed."}</small>
+          </span>
+          <input type="checkbox" aria-label="Concert camera" checked={feel.camera !== false}
+            onChange={(event) => patch({ camera: event.target.checked })} />
         </label>
 
         <ToggleRow

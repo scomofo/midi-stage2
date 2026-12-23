@@ -11,14 +11,22 @@ Stadium at 18. The game saves your selection in this browser.
 club backdrop and highway. Your venue selection stays saved. Switching between
 Calm, House and Arena preserves the scenery setting.
 
+**The room → Concert camera** follows the band between phrases. Play **Open
+Stage** in **Focus stage** to see keys, guitar and drums take turns before
+the full band comes into view. In Sunburst Amphitheater and World Arena
+Stadium, the featured musician also appears on a live video wall when the
+lights are on and the stage is at least 960 by 410 pixels. Turn the camera
+off for a wide shot without close-ups. Shake and punch have separate controls.
+
 ## How the stage works
 
 The desktop design keeps the notes, targets and feedback readable while the
 room responds to the song. React owns the [performance HUD](performance-hud.md)
 and controls. Canvas2D draws the stage in two passes.
 
-1. `StageRenderer` draws the room, lights, performers and crowd inside a saved
-   camera transform. Each venue has its own architecture, palette and audience.
+1. `StageRenderer` pans and zooms the room, lights and performers together.
+   The front rows stay in place during a pan. Each venue has its own
+   architecture, palette and audience.
    `tour-art.ts` paints the static scenery once per venue, viewport and device
    pixel ratio, capped at 2×. The renderer keeps one backdrop at a time.
 2. The renderer restores the transform before drawing the highways and judgments.
@@ -59,15 +67,21 @@ A practice section starts with the same lighting cue as the full song.
   without losing this response. The microphone, monitor, guide tones and
   metronome stay out of the analysis.
 - **Band.** The original local atlas at `public/art/band/club-band.png` supplies
-  four illustrations from the Canva source sheet. `tour-band.ts` animates
-  masked wrists, arms and drumsticks over the planted figures. Played parts
-  respond to hits and accompaniment follows chart onsets. The gestures show
-  rhythm. Use the highway for precise finger positions.
+  four illustrations from the Canva source sheet. `tour-band.ts` moves heads,
+  shoulders, arms and wrists while the players keep their feet planted.
+  A keyboard chord can move both hands. A crash and kick can land together.
+  Guitar strokes follow the picking guide. Played parts react to the actual
+  hit time and accompaniment follows chart onsets. Use the highway for
+  precise finger positions.
   Procedural performers appear while the atlas loads and
   remain available on a decode, network or dimension error or a 15-second timeout.
-- **Audience and Overdrive.** Human streak milestones and boost activation send
-  a wave through the wings. Each venue lights different fixtures during an active
-  boost. The HUD shows the actual charge and multiplier even with lights off.
+- **Audience and Overdrive.** Clean playing brings up hands, clapping and
+  phone lights. Mistakes cool the crowd and rests let the reaction fade.
+  Streaks and Overdrive send waves through the wings. Demo play earns no
+  applause. The crowd control sets the volume. The game loads a generated
+  stereo effect from `public/audio/tour-audience.mp3` without delaying the
+  count-in. Phrases use its quieter claps and Overdrive uses the full roar.
+  A synthesized cheer covers slow loads and browsers that cannot decode it.
 - **Quiet modes.** Calm and system reduced motion park the band, lights and
   audience, suppress sparks and camera movement, and preserve note travel,
   judgment cues and the boost label. Beat and section cues use song time so
@@ -110,6 +124,7 @@ the following commands against its URL.
 
 ```sh
 npm run test:tour -- http://127.0.0.1:8082
+npm run test:concert -- http://127.0.0.1:8082
 npm run test:graphics -- http://127.0.0.1:8082 --desktop-only
 ```
 
@@ -119,6 +134,9 @@ npm run test:graphics -- http://127.0.0.1:8082 --desktop-only
   same keys passage in each venue and mode, comparing pointer targets, grades
   and scores. A separate guitar chord checks that the picking guide preserves
   every fret numeral.
+- `test:concert` plays four parts through the keyboard controls with a fixed
+  song clock. It checks gestures, applause, video walls, pause, demo,
+  reduced motion, saved camera settings and lane hit testing.
 - `test:graphics` covers dense chords, multiplayer, hold feedback, strum cues,
   motion settings, caching and real Web Audio routing. It uses immediate and
   delayed 90 Hz sources to check backing response, isolation and muting.

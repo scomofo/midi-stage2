@@ -74,7 +74,9 @@ Every encore has drums, keys, guitar and bass at all three difficulties.
 The setlist, stage finder and section practice all include your earned tracks.
 
 **Focus stage** gives the band and highways the full width of the window.
-The beams, crowd and performers follow the song while the strike line stays put.
+Play **Open Stage** to see the camera move from keys to guitar and drums.
+Hit a clean phrase and the crowd joins in. The strike line stays put.
+Switch off **The room → Concert camera** to keep a wide view of the band.
 Choose **The room → Calm** for a still stage, or switch off **Tour scenery**
 to play in the original club. See [World Tour graphics](docs/concert-graphics.md)
 for the visual cues and desktop test guide.
@@ -130,6 +132,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:guitar` | Authored strings/frets, exact-pitch MIDI, arcade strums, holds and touch |
 | `npm run test:guitar-import` | Desktop MusicXML/string-fret imports, correction/export, reload and exact-pitch playback |
 | `npm run test:tour` | World Tour selection, replay scores, motion settings and strike alignment |
+| `npm run test:concert` | Four-player gestures, stereo applause, video walls, camera controls and fixed targets |
 | `npm run test:graphics` | Concert rendering, lane targets, reduced motion and saved/live strum arrows |
 
 ## Player experience
@@ -293,7 +296,7 @@ no notes are disabled so every selected highway has something to play.
 
 ## The room
 
-The stage feel is customizable — shake, juice, bloom, punch, lights, crowd,
+The stage feel is customizable — concert camera, shake, juice, bloom, punch, lights, crowd,
 trails, gobos, and moving-head cues — with Calm / House / Arena presets. Your
 settings persist in `localStorage` and are validated against the preset on
 every load.

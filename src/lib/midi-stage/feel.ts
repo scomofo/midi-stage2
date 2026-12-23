@@ -33,6 +33,7 @@ export const HEAD_COPY: Record<HeadCue, { label: string; line: string }> = {
 
 export type Feel = {
   tour?: boolean;
+  camera?: boolean;
   gradeSounds?: boolean;
   preset: FeelPreset | "custom";
   shake: number;
@@ -155,6 +156,7 @@ export function loadFeel(): Feel {
       ...withPreset("house"),
       ...parsed,
       tour: parsed.tour !== false,
+      camera: parsed.camera !== false,
       gradeSounds: parsed.gradeSounds === true,
       shake: clamp01(Number(parsed.shake ?? house.shake)),
       juice: clamp01(Number(parsed.juice ?? house.juice)),

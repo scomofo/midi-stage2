@@ -1,15 +1,12 @@
 import { VENUES } from "./career";
-import { crowdWave, type ConcertCue, type OverdriveCue } from "./concert-cues";
+import type { ConcertCue, OverdriveCue } from "./concert-cues";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
 type Context = CanvasRenderingContext2D;
 const ivory = "#fff6da";
 
-function noise(seed: number) {
-  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
-  return value - Math.floor(value);
-}
+export { paintTourAudience } from "./tour-audience";
 
 // Only the finite set of venue and fixture colors reaches this unit gradient.
 const lightsByColor = new Map<string, CanvasGradient>();
@@ -191,96 +188,5 @@ export function paintTourLabel(ctx: Context, w: number, h: number, state: DrawSt
   ctx.font = '600 14px "IBM Plex Mono", monospace';
   ctx.fillStyle = tint;
   ctx.fillText(`CAPACITY   ${venue.capacity.toUpperCase()}`, 17, 45);
-  ctx.restore();
-}
-
-// Four rows of deterministic silhouettes. Restrict reactions to the outer
-// wings, even for a single wide player, and skip all movement in quiet modes.
-const rows = Array.from({ length: 4 }, (_, row) =>
-  Array.from({ length: 44 }, (_, column) => {
-    const seed = row * 71 + column * 7;
-    return { offset: noise(seed) - 0.45, y: noise(seed + 89), size: noise(seed + 71),
-      phase: noise(seed + 93) * Math.PI, arm: noise(seed + 31), phone: noise(seed + 49) > 0.8 };
-  }),
-);
-
-export function paintTourAudience(ctx: Context, w: number, h: number, state: DrawState, cue: ConcertCue) {
-  const { crowd } = state.feel;
-  if (crowd < 0.03) return;
-  const id = state.activeVenue?.id ?? "garage";
-  const colors = tourColors(id);
-  const population = state.players.filter(player => player.enabled).length >= 3 ? 6
-    : id === "garage" ? 7 : id === "neon-club" ? 12 : id === "music-hall" ? 14 : 22;
-  const quiet = state.reduced || state.feel.preset === "calm";
-  const reaction = !quiet && !state.demo && (state.status === "paused" || state.status === "playing") ? state.crowdReaction : null;
-  const elapsed = reaction ? (state.t - reaction.time) / state.speed : -1;
-  ctx.save();
-  ctx.scale(w / 1440, h / 790);
-  ctx.translate(0, -110);
-  ctx.lineCap = "round";
-  for (let side = 0; side < 2; side++) {
-    ctx.save();
-    if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
-    const tint = colors[side];
-    for (let row = 0; row < 4; row++) {
-      const count = Math.max(4, population - row);
-      for (let column = 0; column < count; column++) {
-        const p = rows[row][column + side * 22];
-        const x = (column + p.offset) * 554 / count;
-        const s = 0.89 + 0.43 * row + p.size * 0.45;
-        const delay = row * 0.13 + x / 2320 + side * 0.06;
-        const wave = reaction && x < 230 && row * 0.23 < reaction.strength
-          ? crowdWave(reaction, elapsed, delay) * reaction.strength * crowd : 0;
-        const bounce = quiet ? 0 : Math.sin(cue.beatPosition * Math.PI + p.phase) * (1.8 + row + 3 * cue.lift);
-        const y = 542 + (id === "garage" ? 67 : 0) + row * 98 + 37 * p.y + x * 0.047 - bounce - wave * 24;
-        const skin = column % 2 ? "#080912" : "#0c0d19";
-        ctx.globalAlpha = Math.sqrt(crowd);
-        ctx.fillStyle = skin;
-        ctx.strokeStyle = tint + "4a";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.ellipse(x, y, 12 * s, 15 * s, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fill();
-        ctx.fillRect(x - 7 * s, y + 8 * s, 14 * s, 13 * s);
-        ctx.beginPath();
-        ctx.ellipse(x, y + 40 * s, 26 * s, 25 * s, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillRect(x - 24 * s, y + 38 * s, 48 * s, 55 * s);
-        if (p.arm > (id === "garage" ? 0.05 : 0.22) && wave <= 0.03) continue;
-        const handX = x + s * (17 + 15 * p.size);
-        const handY = y - s * (29 + p.y * 24 + wave * 28);
-        ctx.strokeStyle = skin;
-        ctx.lineWidth = 9 * s;
-        ctx.beginPath();
-        ctx.moveTo(x + 11 * s, y + 25 * s);
-        ctx.lineTo(x + 24 * s, y - 2 * s);
-        ctx.lineTo(handX, handY);
-        ctx.stroke();
-        ctx.fillStyle = tint;
-        ctx.globalAlpha = crowd * (0.32 + wave * 0.6);
-        ctx.fillRect(handX - 5 * s, handY + 5 * s, 10 * s, 2.5 * s);
-        if (p.phone) {
-          ctx.fillStyle = ivory;
-          ctx.fillRect(handX - 4 * s, handY - 18 * s, 9 * s, 16 * s);
-        } else {
-          ctx.globalAlpha = crowd;
-          ctx.lineWidth = 2.5 * s;
-          ctx.beginPath();
-          ctx.moveTo(handX - 6 * s, handY - 14 * s);
-          ctx.lineTo(handX, handY);
-          ctx.lineTo(handX + 5 * s, handY - 13 * s);
-          ctx.stroke();
-        }
-      }
-    }
-    ctx.restore();
-  }
-  const shade = ctx.createLinearGradient(0, 562, 0, 900);
-  shade.addColorStop(0, "#06081000");
-  shade.addColorStop(1, "#060810e6");
-  ctx.fillStyle = shade;
-  ctx.globalAlpha = crowd;
-  ctx.fillRect(0, 562, 1440, 338);
   ctx.restore();
 }

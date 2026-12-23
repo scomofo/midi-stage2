@@ -8,6 +8,7 @@ function parameter() {
     value: 0, targets,
     setValueAtTime() {},
     exponentialRampToValueAtTime() {},
+    linearRampToValueAtTime() {},
     cancelScheduledValues() {},
     setTargetAtTime(value: number) { targets.push(value); },
   };
@@ -24,10 +25,13 @@ class TestGain extends TestNode {
 }
 
 class TestSource extends TestNode {
+  buffer: AudioBuffer | null = null;
+  loop = false;
+  offset = 0;
   playbackRate = parameter();
   onended: ((event: Event) => void) | null = null;
   stops: number[] = [];
-  start() {}
+  start(_when: number, offset = 0) { this.offset = offset; }
   stop(time: number) { this.stops.push(time); }
 }
 
@@ -69,6 +73,23 @@ function fixture() {
 }
 
 describe("crowd audio", () => {
+  it("uses the stereo tail, swell and attack for progressively larger reactions", () => {
+    const { engine, sources, crowd, gains } = fixture();
+    const audience = { duration: 4.4 } as AudioBuffer;
+    Object.assign(engine, { audience });
+    engine.setCrowdLevel(1);
+    engine.crowdCheer(0.88, 0.2);
+    engine.crowdCheer(0.75, 0.32);
+    engine.crowdCheer(1.5, 0.78);
+    assert.deepEqual(sources.map(source => source.offset), [2.08, 0.47, 0]);
+    assert.ok(sources.every(source => source.buffer === audience && !source.loop));
+    assert.ok(gains.every(gain => gain.destinations[0] === crowd));
+    assert.equal(sources[0].stops.at(-1), 10.05);
+    assert.ok(sources[2].stops[0] > 13 && sources[2].stops[0] < 14.4);
+    engine.stop();
+    assert.equal(sources[2].stops.at(-1), 10.05);
+  });
+
   it("routes unlock and platinum cues through the audience bus and silences them on restart", () => {
     for (const platinum of [false, true]) {
       const { engine, crowd, context, sources, gains } = fixture();

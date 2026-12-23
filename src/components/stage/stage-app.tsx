@@ -82,6 +82,7 @@ import { HOUSE_RIFF, type Riff } from "@/lib/midi-stage/house-lights";
 import { LIVE_ID, loadGig } from "@/lib/midi-stage/house-encore";
 import { catalog } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
+import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
 import { nextStrum, suggestedStrum, type StrumDirection } from "@/lib/midi-stage/strum-guide";
 import { summarizeTiming } from "@/lib/midi-stage/timing-summary";
@@ -91,7 +92,7 @@ import type {
   Callout,
   Difficulty,
   Flash,
-  Grade,
+  JudgeResult,
   GuitarPosition,
   Instrument,
   Particle,
@@ -129,6 +130,7 @@ type Bag = {
   flashes: Flash[];
   callouts: Callout[];
   crowdReaction: CrowdReaction | null;
+  performance: ConcertPerformance;
   energy: number;
   trauma: number;
   reduced: boolean;
@@ -362,6 +364,7 @@ export function StageApp() {
       flashes: [],
       callouts: [],
       crowdReaction: null,
+      performance: new ConcertPerformance(),
       energy: 0.35,
       trauma: 0,
       reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -401,6 +404,7 @@ export function StageApp() {
 
   function rebuild(b: Bag) {
     b.crowdReaction = null;
+    b.performance = new ConcertPerformance();
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
       // Keep the full song's lanes/keyboard mapping while narrowing targets.
@@ -418,13 +422,16 @@ export function StageApp() {
           difficulty: b.difficulty,
           speed: b.speed,
           drums: p.type === "drums",
-          onJudge: (r) => onJudge(b, p, r.grade, r.note?.lane ?? r.lane, r.delta, r.note?.pitch, r.score),
+          onJudge: (r) => onJudge(b, p, r),
         }),
       );
     }
   }
 
-  function onJudge(b: Bag, p: Player, grade: Grade, lane: number | undefined, delta: number, pitch?: number, score = 0) {
+  function onJudge(b: Bag, p: Player, result: JudgeResult) {
+    const { grade, delta, note, score = 0 } = result;
+    const lane = note?.lane ?? result.lane;
+    const pitch = note?.pitch;
     if (b.feel.gradeSounds) b.audio.hitSfx(grade);
     const now = performance.now() / 1000;
     const feelNow = b.feel;
@@ -441,6 +448,13 @@ export function StageApp() {
     const judge = b.judges.get(p.id);
     const combo = judge?.stats.combo ?? 0;
     const landed = grade === "perfect" || grade === "great" || grade === "good";
+    if (b.status === "playing") {
+      const time = landed && note?.hitAt !== undefined ? note.hitAt : b.audio.songAt();
+      const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
+      if (cheer && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd > 0) {
+        b.audio.crowdCheer(0.88, 0.22 * cheer);
+      }
+    }
     if (landed && [10, 25, 50, 100, 200].includes(combo)) {
       recordCrowdReaction(b, "streak", combo);
       if (feelNow.callouts) {
@@ -1335,6 +1349,9 @@ export function StageApp() {
         flashes: b.flashes,
         callouts: b.callouts,
         crowdReaction: b.crowdReaction,
+        strikes: b.performance.strikes,
+        applause: b.performance.sample(t, b.speed, !b.demo && !b.reduced && t >= 0 &&
+          (b.status === "playing" || b.status === "paused") && b.feel.preset !== "calm" && b.feel.tour !== false && b.feel.crowd > 0),
         pressed: b.pressed,
         reduced: b.reduced,
         feel: b.feel,

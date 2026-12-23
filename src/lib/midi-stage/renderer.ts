@@ -1,4 +1,5 @@
 import { createTourArt } from "./tour-art";
+import { concertShot, type Applause, type Feature, type Strikes } from "./concert-direction";
 import { paintTourBand } from "./tour-band";
 import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
@@ -66,6 +67,9 @@ export type DrawState = {
   bloom: number;
   combo: number;
   crowdReaction?: CrowdReaction | null;
+  strikes?: Strikes;
+  applause?: Applause;
+  feature?: Feature;
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
@@ -309,6 +313,15 @@ export class StageRenderer {
     ctx.translate(w * 0.5 + ox, h * 0.5 + oy);
     ctx.scale(1 + punch, 1 + punch);
     ctx.translate(-w * 0.5, -h * 0.5);
+    // Move the room and band together around the downstage edge. Audience
+    // silhouettes in the foreground stay close to the player for parallax.
+    ctx.save();
+    if (tour && !quiet && state.feel.camera !== false && (state.status === "playing" || state.status === "paused")) {
+      const shot = concertShot(state.song, state.t, state.speed, state.feel.preset === "arena");
+      if (shot.feature) state = { ...state, feature: shot.feature };
+      ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
+      ctx.scale(shot.zoom, shot.zoom);
+    }
     if (tour) {
       ctx.drawImage(backdrop, 0, 0, w, h);
       const dim = 0.35 * (1 - state.feel.lights) + (state.t < 0 && !quiet ? 0.4 : 0);
@@ -328,6 +341,7 @@ export class StageRenderer {
     }
     if (!tour) paintBackline(ctx, w, h, state);
     this.paintBand(state);
+    ctx.restore();
     this.paintCrowd(state);
     if (!tour) this.paintVignette(state);
     ctx.restore();
