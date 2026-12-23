@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { installMidiInputs } from './fixtures/midi-inputs.mjs';
 
 const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const screenshotDir = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
@@ -20,34 +21,7 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript(() => {
-    const access = new EventTarget();
-    access.inputs = new Map();
-    for (const [id, name] of [['qa-keys', 'Rehearsal keyboard'], ['qa-spare', 'Spare keyboard']]) {
-      const input = Object.assign(new EventTarget(), { id, name, manufacturer: 'MIDI Stage QA', state: 'connected' });
-      access.inputs.set(id, input);
-    }
-    const fake = window.fakeMidi = {
-      requests: 0,
-      send(id, channel, note, velocity = 100) {
-        const event = new Event('midimessage');
-        Object.defineProperty(event, 'data', { value: new Uint8Array([0x90 | (channel - 1), note, velocity]) });
-        access.inputs.get(id).dispatchEvent(event);
-      },
-      disconnect(id) {
-        access.inputs.get(id).state = 'disconnected';
-        access.dispatchEvent(new Event('statechange'));
-      },
-      reconnect(id) {
-        access.inputs.get(id).state = 'connected';
-        access.dispatchEvent(new Event('statechange'));
-      },
-    };
-    Object.defineProperty(navigator, 'requestMIDIAccess', {
-      configurable: true,
-      value: async () => { fake.requests++; return access; },
-    });
-  });
+  await page.addInitScript(installMidiInputs);
 
   const frames = () => page.evaluate(() => new Promise((done) => {
     let count = 0;

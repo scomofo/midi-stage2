@@ -130,6 +130,7 @@ type SessionOverlayProps = {
   /** A scored guitar part can also be one member of a mixed-instrument lineup. */
   scoredGuitar?: boolean;
   guitarTuning?: readonly number[];
+  keysMidi?: "ready" | "unassigned";
   guitarMidiReady?: boolean;
   guitarConnecting?: boolean;
   onConnectGuitar?: () => void;
@@ -314,6 +315,7 @@ export function SessionOverlay({
   realGuitar = false,
   scoredGuitar = false,
   guitarTuning = [40, 45, 50, 55, 59, 64],
+  keysMidi,
   guitarMidiReady = false,
   guitarConnecting = false,
   onConnectGuitar,
@@ -335,6 +337,11 @@ export function SessionOverlay({
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
   const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
+  const gigInstructions = keysMidi === "ready"
+    ? "Play E or G in any octave at the strike line. Hold long notes through the tail. Listen for the guitar to answer."
+    : keysMidi === "unassigned"
+      ? "Press A or S at the strike line and hold long notes. To play MIDI, choose a Keys input in Soundcheck."
+      : "Press A or S at the strike line. Hold long notes through the tail. Listen for the guitar to play your riff back.";
   // Never round a near miss up to the next star threshold.
   const attackPercent = results && Math.floor(results.accuracy * 10) / 10;
   const passage = isResults ? results.practice ?? results.recommendation?.section : practice;
@@ -601,7 +608,7 @@ export function SessionOverlay({
                 : rhythm
                 ? "Tap once per gem as it crosses the strike line. Use your mapped key, tap the HIT pad, or play any MIDI note. No holds needed."
                 : openingGig
-                ? "Press A or S at the strike line. Hold long notes through the tail. Listen for the guitar to play your riff back."
+                ? gigInstructions
                 : "Hit each gem as it crosses the strike line. Hold long notes to the end. You can use keys, MIDI, or tap the lanes."}
             </p>
             <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />

@@ -115,7 +115,14 @@ const Sleeve = memo(function Sleeve({ feature }: { feature: string }) {
   );
 });
 
-function instructions({ status, step, take, error, saved }: HouseFrame, comparison: boolean) {
+const SHORTCUTS = ["rest", "A", "S"] as const;
+const PITCHES = ["rest", "E", "G"] as const;
+
+function instructions(
+  { status, step, take, error, saved }: HouseFrame,
+  comparison: boolean,
+  [, low, high]: typeof SHORTCUTS | typeof PITCHES,
+) {
   const bar = Math.floor(step / 8);
   const demo = take.mode === "demo";
   // During a comparison the question is whether listeners recognize a
@@ -132,7 +139,7 @@ function instructions({ status, step, take, error, saved }: HouseFrame, comparis
     return [
       "Soundcheck",
       "Give the band a riff.",
-      "Try A and S or tap the pads. Start a take and play your rhythm at the red light. The band will answer.",
+      `Try ${low} and ${high} or tap the pads. Start a take and play your rhythm at the red light. The band will answer.`,
     ];
   if (status === "starting") return ["Soundcheck", "Tuning up…", "Getting your audio ready."];
   if (status === "paused")
@@ -146,20 +153,20 @@ function instructions({ status, step, take, error, saved }: HouseFrame, comparis
       return [
         "Side A / Take complete",
         "You wrote the hook.",
-        "Play your riff with the band at your first gig, or try another take here on A and S.",
+        `Play your riff with the band at your first gig, or try another take here on ${low} and ${high}.`,
       ];
     if (neutral)
       return [
         "Side A / Take complete",
         "That’s a take.",
-        "Play the hook with the band at your first gig, or try another rhythm here on A and S.",
+        `Play the hook with the band at your first gig, or try another rhythm here on ${low} and ${high}.`,
       ];
     return [
       "Side A / Take complete",
       "Now it’s your turn.",
       saved
         ? "The band used its own riff this time. Your last riff is still ready for your first gig."
-        : "Play the house riff at your first gig, or start a new take and tap A or S during “Your riff”.",
+        : `Play the house riff at your first gig, or start a new take and tap ${low} or ${high} during “Your riff”.`,
     ];
   }
   if (bar < 2)
@@ -177,7 +184,7 @@ function instructions({ status, step, take, error, saved }: HouseFrame, comparis
         ]
       : [
           "02 / Warm up",
-          "Try A and S now.",
+          `Try ${low} and ${high} now.`,
           "Tap the keys or pads. This is practice. Play again when the light turns red.",
         ];
   if (bar < 6)
@@ -190,7 +197,7 @@ function instructions({ status, step, take, error, saved }: HouseFrame, comparis
       : [
           `03 / Your riff   ${bar - 3}/2`,
           "Play your own rhythm.",
-          "Tap A or S. The band hears the last bar you play. Even one note works.",
+          `Tap ${low} or ${high}. The band hears the last bar you play. Even one note works.`,
         ];
   if (bar === 6)
     return [
@@ -238,7 +245,6 @@ export function HouseLights({
 }) {
   const [frame, setFrame] = useState(openingFrame);
   const [initialized, setInitialized] = useState(false);
-  const [midiRequested, setMidiRequested] = useState(false);
   const session = useRef<HouseSession | null>(null);
   const pads = useRef<(HTMLButtonElement | null)[]>([]);
   const tap = useCallback((key: HouseKey) => {
@@ -249,16 +255,19 @@ export function HouseLights({
     pad.animate([{ filter: "brightness(1.38)" }, { filter: "brightness(1)" }], { duration: 150 });
   }, []);
 
-  const midi = useStageMidi({
-    onNoteOn(note) {
-      const key = midiKey(note);
-      if (key) tap(key);
+  const midi = useStageMidi(
+    {
+      onNoteOn(note) {
+        const key = midiKey(note);
+        if (key) tap(key);
+      },
+      onNoteOff() {},
+      onDisconnect() {
+        session.current?.pause();
+      },
     },
-    onNoteOff() {},
-    onDisconnect() {
-      session.current?.pause();
-    },
-  });
+    "A and S on your keyboard, or use the pads",
+  );
 
   useEffect(() => {
     const game = new HouseSession(setFrame);
@@ -305,7 +314,8 @@ export function HouseLights({
     (running || paused) && (step < BREAK || (step >= ANSWER && step < CADENCE)) ? step % 8 : -1;
   const [comparison, setComparison] = useState(false);
   const fixedReply = take.reply === "fixed" && done;
-  const [cue, heading, hint] = instructions(frame, comparison);
+  const labels = midi.connected ? PITCHES : SHORTCUTS;
+  const [cue, heading, hint] = instructions(frame, comparison, labels);
   const feature =
     step < WARM_UP
       ? "cover"
@@ -370,17 +380,15 @@ export function HouseLights({
             <div
               className="hl-grid"
               role="img"
-              aria-label={
-                "Notes, eight steps. " + pattern.map((n) => ["rest", "A", "S"][n]).join(" ")
-              }
+              aria-label={"Notes, eight steps. " + pattern.map((n) => labels[n]).join(" ")}
             >
               {pattern.map((note, i) => (
                 <div key={i} className={"cell" + (cursor === i ? " here" : "")}>
                   <div className={"tile s" + (note === 2 ? " on" : "")}>
-                    {note === 2 ? "S" : ""}
+                    {note === 2 ? labels[2] : ""}
                   </div>
                   <div className={"tile a" + (note === 1 ? " on" : "")}>
-                    {note === 1 ? "A" : ""}
+                    {note === 1 ? labels[1] : ""}
                   </div>
                   <div className="beat">{i % 2 ? "&" : i / 2 + 1}</div>
                 </div>
@@ -388,15 +396,15 @@ export function HouseLights({
             </div>
             <div className="pads">
               {([1, 2] as const).map((key) => {
-                const label = key === 1 ? "A" : "S";
-                const pitch = key === 1 ? "E" : "G";
+                const shortcut = SHORTCUTS[key];
+                const pitch = PITCHES[key];
                 return (
                   <button
                     key={key}
                     type="button"
                     className={"hl-pad " + (key === 1 ? "hl-one" : "hl-two")}
-                    aria-label={`Play ${pitch} with ${label}`}
-                    aria-keyshortcuts={label}
+                    aria-label={`Play ${pitch} with ${shortcut}`}
+                    aria-keyshortcuts={shortcut}
                     ref={(el) => {
                       pads.current[key] = el;
                     }}
@@ -408,8 +416,8 @@ export function HouseLights({
                       if (e.detail === 0) tap(key);
                     }}
                   >
-                    {label}
-                    <span>{pitch}4</span>
+                    {labels[key]}
+                    <span>{midi.connected ? `Key ${shortcut}` : `${pitch}4`}</span>
                   </button>
                 );
               })}
@@ -485,9 +493,7 @@ export function HouseLights({
                   ? "MIDI live · Play E and G in any octave"
                   : midi.connecting
                     ? "Waiting for permission…"
-                    : !midiRequested
-                      ? "A and S on your keyboard, or use the pads"
-                      : midi.last)}
+                    : midi.last)}
             </span>
             {!midi.connected && (
               <button
@@ -495,7 +501,6 @@ export function HouseLights({
                 className="midi"
                 disabled={!initialized || midi.connecting || running || status === "starting"}
                 onClick={() => {
-                  setMidiRequested(true);
                   session.current?.unlock();
                   void midi.connect();
                 }}

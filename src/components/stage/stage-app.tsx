@@ -1993,7 +1993,14 @@ export function StageApp() {
   const realGuitar = scoredGuitar && enabled.length === 1;
   const needsGuitarMidi = scoredGuitar && !guitarMidiReady && status !== "playing" && !(status === "paused" && bag.current?.demo);
   const connectGuitar = () => { setSoundcheckOpen(true); focusSoundcheck(); if (!midi.connected) void midi.connect(); };
-  const setupLabel = `${enabled.map((player) => player.label).join(" + ")} · ${difficulty[0]!.toUpperCase()}${difficulty.slice(1)} · ${Math.round(speed * 100)}% tempo · ${scoredGuitar ? guitarMidiReady ? "Guitar MIDI ready" : "Play along · MIDI needed for scoring" : guitarMode ? "Fret + strum" : midi.connected ? "MIDI connected" : "Keyboard ready"}`;
+  const soloKeys = enabled.length === 1 && enabled[0]?.id === "keys";
+  const keysMidi = !midi.connected || !soloKeys ? undefined
+    : canReceiveMidi("keys", players, midiRoutes, midi.inputs) ? "ready" : "unassigned";
+  const inputLabel = scoredGuitar ? guitarMidiReady ? "Guitar MIDI ready" : "Play along · MIDI needed for scoring"
+    : guitarMode ? "Fret + strum"
+    : keysMidi === "unassigned" ? "Check Keys input in Soundcheck"
+    : midi.connected ? "MIDI connected" : "Keyboard ready";
+  const setupLabel = `${enabled.map((player) => player.label).join(" + ")} · ${difficulty[0]!.toUpperCase()}${difficulty.slice(1)} · ${Math.round(speed * 100)}% tempo · ${inputLabel}`;
   const rehearsalSetupLabel = savedRehearsal ? `${savedRehearsal.bookmark.setup.enabledPlayers.map((id) => players.find((player) => player.id === id)?.label ?? id).join(" + ")} · ${savedRehearsal.bookmark.setup.difficulty} · ${Math.round(savedRehearsal.bookmark.setup.speed * 100)}% tempo` : "";
   const finderItems: StageFinderItem[] = finderOpen ? [
     ...(savedRehearsal ? [{ id: "continue-rehearsal", group: "Stage" as const, icon: "passage" as const, label: "Continue last rehearsal", detail: `${savedRehearsal.song.name} · ${savedRehearsal.section.name} · ${rehearsalSetupLabel}`, keywords: ["saved", "continue", "practice", "bookmark", "return"], disabled: !ready || busy, onSelect: continueRehearsal }] : []),
@@ -2044,8 +2051,7 @@ export function StageApp() {
   }, [timelineSections, stageSong.duration]);
 
   const firstGig = song.id === LIVE_ID;
-  const stayOnTwoKeys = song.id === "first-rehearsal" && difficulty === "chill"
-    && enabled.length === 1 && enabled[0]!.id === "keys";
+  const stayOnTwoKeys = song.id === "first-rehearsal" && difficulty === "chill" && soloKeys;
   const nextSong = stayOnTwoKeys
     ? songs.find((entry) => entry.id === "paper-planes")!
     : songs[(songs.findIndex((entry) => entry.id === song.id) + 1) % songs.length]!;
@@ -2492,6 +2498,7 @@ export function StageApp() {
                 realGuitar={realGuitar}
                 scoredGuitar={scoredGuitar}
                 guitarTuning={song.guitarTuning}
+                keysMidi={keysMidi}
                 guitarMidiReady={guitarMidiReady}
                 guitarConnecting={midi.connecting}
                 onConnectGuitar={connectGuitar}

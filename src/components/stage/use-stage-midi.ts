@@ -21,7 +21,15 @@ function connectionError(error: unknown) {
   return "MIDI could not connect. Check your instrument's USB connection and try again.";
 }
 
-export function useStageMidi(callbacks: MidiCallbacks) {
+// House Lights and Studio share a document, but each screen owns its own
+// listeners and held notes. Keep only the user's pending or granted request
+// across route changes. A page reload always starts disconnected.
+let sessionAccess: Promise<MIDIAccess> | null = null;
+
+export function useStageMidi(
+  callbacks: MidiCallbacks,
+  initialHint = "MIDI is optional. Connect an instrument for MIDI note input.",
+) {
   const callbacksRef = useRef(callbacks);
   const mounted = useRef(false);
   const generation = useRef(0);
@@ -29,12 +37,11 @@ export function useStageMidi(callbacks: MidiCallbacks) {
   const pending = useRef<Promise<void> | null>(null);
   const bindings = useRef(new Map<string, InputBinding>());
   const notes = useRef(new MidiNotes());
-  const stateListener = useRef<(() => void) | null>(null);
   const [state, setState] = useState<MidiState>({
     connected: false,
     connecting: false,
     inputs: [],
-    last: "MIDI is optional. Connect an instrument for MIDI note input.",
+    last: initialHint,
     error: null,
   });
 
@@ -126,11 +133,17 @@ export function useStageMidi(callbacks: MidiCallbacks) {
 
     const request = (async () => {
       try {
-        // Called synchronously from the Connect button's user gesture.
-        const granted = await navigator.requestMIDIAccess({ sysex: false });
+        if (!sessionAccess) {
+          // Only a Connect gesture starts a new request. Allow another try
+          // after denial, even if the original screen has since unmounted.
+          sessionAccess = navigator.requestMIDIAccess({ sysex: false }).catch((error) => {
+            sessionAccess = null;
+            throw error;
+          });
+        }
+        const granted = await sessionAccess;
         if (!current()) return;
         access.current = granted;
-        stateListener.current = syncInputs;
         granted.addEventListener("statechange", syncInputs);
         syncInputs();
       } catch (cause) {
@@ -150,18 +163,17 @@ export function useStageMidi(callbacks: MidiCallbacks) {
 
   useEffect(() => {
     mounted.current = true;
+    const inputs = bindings.current;
+    if (sessionAccess) void connect();
     return () => {
       mounted.current = false;
       generation.current += 1;
       pending.current = null;
-      if (access.current && stateListener.current) {
-        access.current.removeEventListener("statechange", stateListener.current);
-      }
-      stateListener.current = null;
+      access.current?.removeEventListener("statechange", syncInputs);
       access.current = null;
-      for (const [id, binding] of bindings.current) detachInput(id, binding);
+      for (const [id, binding] of inputs) detachInput(id, binding);
     };
-  }, [detachInput]);
+  }, [connect, detachInput, syncInputs]);
 
   return { ...state, connect };
 }

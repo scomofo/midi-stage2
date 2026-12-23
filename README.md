@@ -11,7 +11,9 @@ It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 Open **/** on a desktop and press **Start take**. Listen for two bars, try
 **A** (E) and **S** (G), then invent a rhythm when the red light comes on.
 You can also use the pads or connect a MIDI keyboard and play E or G in
-any octave. In this 29-second opener there are no grades. The guitar repeats
+any octave. With MIDI connected, the pads and grid show E and G. The small
+labels on the pads still show the computer keys. In this 29-second opener
+there are no grades. The guitar repeats
 your last nonempty writing bar and the whole band joins in. Silence gets a
 clearly identified house riff.
 
@@ -25,7 +27,9 @@ personal best and they share one set of tour stars.
 
 **Open Studio** or **/studio** goes straight to the full setlist, practice,
 imports, instrument routing and saved setup. The **House Lights** link at the
-top of Studio returns to the opener when a set is stopped.
+top of Studio returns to the opener when a set is stopped. Connect MIDI once
+to keep playing as you move between House Lights and Studio. After a reload
+or in a new tab, click **Connect MIDI** again.
 
 ![Open Stage at sunset in Sunburst Amphitheater](screenshots/world-tour-sunburst.jpg)
 
@@ -88,7 +92,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run typecheck` | `tsc --noEmit`                                                        |
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
-| `npm run test:first-show` | Real-time take, replay, personalized gig and Studio reload on desktop |
+| `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
 | `npm run test:career` | Empty save, early releases, earned invitation and venue reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
@@ -130,8 +134,8 @@ all-channel assignments, followed by automatic routing; ties follow lineup order
 
 Your song, lineup, difficulty, tempo, guide, click, volume, focus view and MIDI
 assignments are remembered on this browser. Returning to Studio always opens a fresh ready
-set. MIDI permission and sound still require a click, and a missing assigned
-device stays marked disconnected until you reconnect or choose another input.
+set. Enable sound in Soundcheck or start a set to hear Studio. A missing
+assigned device stays marked disconnected until you reconnect or choose another input.
 
 Leaving the window, hiding the tab, disconnecting a MIDI input, or opening a
 settings panel pauses the set. Resume is deliberate. The game bundles its fonts

@@ -52,6 +52,8 @@ server running, use the commands below.
 
 - `npm run test:first-show` plays through the real audio clock, verifies the
   written notes, replays the reply, opens Studio and reloads the live riff.
+  Simulated MIDI inputs check that the same keyboard works in both screens,
+  that reload starts disconnected and that a denied request can be retried.
   This also runs against a built server given its origin as the first argument.
 - `npm run test:career` starts with an empty save and uses a controlled song
   clock. The same 16 attacks earn zero stars on short taps and five on full
