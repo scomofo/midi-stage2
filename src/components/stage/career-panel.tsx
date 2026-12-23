@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Award, Check, Drum, Flame, Guitar, Lock, MapPin, Music2, Star, Trophy, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { VENUES, ACHIEVEMENTS, getTotalStars, getUnlockedVenues, type CareerData } from "@/lib/midi-stage/career";
+import { VENUES, ACHIEVEMENTS, getTourProgress, type CareerData } from "@/lib/midi-stage/career";
 import { ShowPoster } from "./show-poster";
 import "./career-panel.css";
 
@@ -22,8 +22,7 @@ const awards: Record<string, typeof Award> = {
 };
 
 export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) {
-  const totalStars = getTotalStars(data);
-  const unlockedVenues = getUnlockedVenues(totalStars);
+  const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -75,11 +74,20 @@ export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) 
         </div>
       </div>
       <div className="tour-list">
+        <div className="tour-objective">
+          <span className="tour-label">{complete ? "Tour complete" : `Gig ${unlocked.length} of ${VENUES.length}`}</span>
+          <strong>{complete ? "You headlined every venue." : cleared
+            ? `Earn ${needed} more career ${needed === 1 ? "star" : "stars"}.`
+            : `Earn 3 stars at ${current.name}.`}</strong>
+          <p>Stars use the lower of attack accuracy and hold completion. Reach 75% on both to clear a gig. Songs without holds use attacks alone. Only your best stars per song count.</p>
+          {next && <p>Next up · {next.name} · {needed ? `${totalStars}/${next.starsRequired} stars` : "Star goal met"}</p>}
+        </div>
         <section>
-          <h3 className="tour-label"><MapPin size={15} /> Tour venues · {unlockedVenues.length}/{VENUES.length} unlocked</h3>
-          {VENUES.map((venue) => {
-            const locked = totalStars < venue.starsRequired;
+          <h3 className="tour-label"><MapPin size={15} /> Tour venues · {unlocked.length}/{VENUES.length} unlocked</h3>
+          {VENUES.map((venue, index) => {
+            const locked = !unlocked.includes(venue);
             const active = data.selectedVenueId === venue.id;
+            const played = data.clearedVenueIds.includes(venue.id);
             return (
               <button
                 key={venue.id}
@@ -94,8 +102,9 @@ export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) 
                   <strong>{venue.name}</strong>
                   <small>{venue.location} · {venue.capacity}</small>
                   <span className="tour-label">
-                    {locked ? <><Lock size={12} /> Locked · {totalStars}/{venue.starsRequired} stars</>
-                      : active ? <><Check size={13} /> Active stage</> : "Unlocked"}
+                    {locked ? <><Lock size={12} /> {totalStars >= venue.starsRequired ? "Stars ready" : `${totalStars}/${venue.starsRequired} stars`}
+                      {!data.clearedVenueIds.includes(VENUES[index - 1]!.id) && " · Clear previous gig"}</>
+                      : <>{played && <Check size={13} />} {active ? "Active stage" : "Unlocked"} · {played ? "Gig cleared" : "Play this gig"}</>}
                   </span>
                 </span>
               </button>

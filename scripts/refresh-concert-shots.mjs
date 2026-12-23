@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = join(root, 'screenshots');
 await mkdir(outDir, { recursive: true });
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const browser = await chromium.launch({
   headless: true,
   args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],

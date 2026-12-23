@@ -4,9 +4,10 @@ import { Button } from "@/components/ui/button";
 import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
 import type { PracticeRecommendation } from "@/lib/midi-stage/practice-recommendation";
-import { VENUES } from "@/lib/midi-stage/career";
+import { VENUES, getTourProgress, type CareerData, type TourResult } from "@/lib/midi-stage/career";
 import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
+import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
 
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
@@ -20,9 +21,10 @@ export type SessionResults = {
   miss: number;
   extra: number;
   combo: number;
-  stars: number;
+  tour?: TourResult;
   holdBreaks: number;
   holds: number;
+  holdTargets: number;
   previousBest: number;
   newBest: boolean;
   bestSaved: boolean;
@@ -116,7 +118,9 @@ type SessionOverlayProps = {
   mode: "ready" | "paused" | "results";
   songName: string;
   song?: Song;
-  venueId?: string;
+  career: CareerData;
+  careerSaveFailed: boolean;
+  onVisitVenue: (venueId: string) => void;
   nextSongName: string;
   busy: boolean;
   demo: boolean;
@@ -142,6 +146,39 @@ type SessionOverlayProps = {
   /** Defer the pause handoff while a drawer or dialog owns keyboard focus. */
   allowPauseFocus?: boolean;
 };
+
+function TourProgress({
+  career, careerSaveFailed, onVisitVenue, busy, tour, holdTargets,
+}: Pick<SessionOverlayProps, "career" | "careerSaveFailed" | "onVisitVenue" | "busy"> & { tour: TourResult; holdTargets: number }) {
+  const { totalStars, current, next, needed, cleared, complete } = getTourProgress(career);
+  const visit = !cleared && current.id !== career.selectedVenueId;
+  const goal = cleared && next
+    ? `Earn ${needed} more ${needed === 1 ? "star" : "stars"} for ${next.name}.`
+    : `Earn 3 stars at ${current.name}.`;
+  const headline = tour.unlocked ? `${tour.unlocked.name} unlocked`
+    : complete ? "Tour complete · Stadium Rockstar"
+    : tour.cleared ? `${current.name} cleared`
+    : goal;
+  return (
+    <section className="session-tour" aria-label="World Tour progress">
+      <div className="session-tour-total">
+        <span>World Tour</span>
+        <span>{tour.gained > 0 && `+${tour.gained} · `}{totalStars} career {totalStars === 1 ? "star" : "stars"}</span>
+      </div>
+      <strong>{headline}</strong>
+      {!tour.credited && <p>No tour credit for this set.</p>}
+      {tour.unlocked
+        ? <p>Take the stage there for your next three-star show.</p>
+        : !complete && (cleared
+        ? <p>{tour.cleared && goal} Try another song or improve your best stars.</p>
+        : <p>For 3 stars, reach 75% attack accuracy{holdTargets > 0 && " and finish 75% of holds"}.</p>)}
+      {visit && <Button type="button" variant="secondary" onClick={() => onVisitVenue(current.id)} disabled={busy}>
+        Go to {current.name}<ArrowRight size={16} aria-hidden="true" />
+      </Button>}
+      {careerSaveFailed && <p role="status">Tour progress is available for this visit only.</p>}
+    </section>
+  );
+}
 
 function practiceTip(results: SessionResults, rhythm: boolean, guitarMode: boolean, realGuitar: boolean) {
   if (realGuitar) {
@@ -264,7 +301,9 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOver
 
 export function SessionOverlay({
   song,
-  venueId,
+  career,
+  careerSaveFailed,
+  onVisitVenue,
   mode,
   songName,
   nextSongName,
@@ -290,9 +329,14 @@ export function SessionOverlay({
   onPractice,
   allowPauseFocus = true,
 }: SessionOverlayProps) {
+  const venueId = results?.tour?.venueId ?? career.selectedVenueId;
   const venue = VENUES.find((place) => place.id === venueId) ?? VENUES[0]!;
+  const goal = getTourProgress(career);
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
+  const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
+  // Never round a near miss up to the next star threshold.
+  const attackPercent = results && Math.floor(results.accuracy * 10) / 10;
   const passage = isResults ? results.practice ?? results.recommendation?.section : practice;
   const isPaused = mode === "paused";
   const needsGuitarMidi = (realGuitar || scoredGuitar) && !guitarMidiReady;
@@ -355,8 +399,10 @@ export function SessionOverlay({
           </div>
           {isResults ? (
             <dl className="session-headline-stats">
-              <div><dt>Accuracy</dt><dd>{Math.round(results.accuracy)}<small>%</small></dd></div>
-              <div><dt>Best streak</dt><dd>{results.combo}<small> notes</small></dd></div>
+              <div><dt>Attack accuracy</dt><dd>{attackPercent}<small>%</small></dd></div>
+              {results.holdTargets > 0
+                ? <div><dt>Holds completed</dt><dd>{results.holds}<small> / {results.holdTargets}</small></dd></div>
+                : <div><dt>Best streak</dt><dd>{results.combo}<small> notes</small></dd></div>}
             </dl>
           ) : null}
         </div>
@@ -370,17 +416,21 @@ export function SessionOverlay({
                 ? "Now make it yours."
                 : results.practice
                   ? "One passage stronger."
+                  : !results.tour?.credited && results.holdTargets > 0 && results.holdBreaks > 0
+                    ? "Let the notes ring."
                   : results.newBest && !results.bestSaved
                     ? "Your set is complete."
                     : results.newBest
                       ? "Your best set yet."
-                      : results.accuracy >= 90
+                      : results.tour && results.tour.stars >= 4
                         ? "You found the pocket."
                         : "One set further."}
             </h2>
             <p id="session-result-summary" className="sr-only">
               {songName}. {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"} {results.score.toLocaleString()}.
-              {" "}Accuracy {Math.round(results.accuracy)} percent.
+              {" "}Attack accuracy {attackPercent} percent.
+              {results.holdTargets > 0 && ` ${results.holds} of ${results.holdTargets} holds completed.`}
+              {results.tour?.unlocked && ` ${results.tour.unlocked.name} unlocked.`}
               {" "}{runContext}.
               {results.practice ? ` ${results.practice.name}, take ${results.practice.pass}. Practice score not saved.` : ""}
               {!results.practice && results.newBest && !results.bestSaved ? " Could not save your personal best on this device. Your score is still shown here." : ""}
@@ -395,20 +445,20 @@ export function SessionOverlay({
                     {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"}
                   </span>
                   <strong className="session-score">{results.score.toLocaleString()}</strong>
-                  <div
+                  {results.tour && <div
                     className="session-stars"
                     role="img"
-                    aria-label={`${results.stars} out of 5 stars`}
+                    aria-label={`${results.tour.stars} out of 5 stars`}
                   >
                     {Array.from({ length: 5 }, (_, index) => (
                       <Star
                         key={index}
                         size={18}
-                        className={index < results.stars ? "is-earned" : ""}
+                        className={index < results.tour!.stars ? "is-earned" : ""}
                         aria-hidden="true"
                       />
                     ))}
-                  </div>
+                  </div>}
                   {results.demo ? (
                     <span className="session-save-note">{realGuitar ? "PLAY ALONG · UNSCORED" : "AUTOPLAY · NOT SAVED"}</span>
                   ) : results.practice ? (
@@ -451,6 +501,14 @@ export function SessionOverlay({
                   </Button>
                 </div>
                 {nextSongName ? <p className="session-next-song">Up next: {nextSongName}</p> : null}
+                {results.tour && <TourProgress
+                  tour={results.tour}
+                  holdTargets={results.holdTargets}
+                  career={career}
+                  careerSaveFailed={careerSaveFailed}
+                  onVisitVenue={onVisitVenue}
+                  busy={busy}
+                />}
                 <dl className="session-judgements" aria-label="Note breakdown">
                   <div>
                     <dt>Perfect</dt>
@@ -471,8 +529,8 @@ export function SessionOverlay({
                 </dl>
                 <p className="session-detail-stats">
                   {results.extra} extra {realGuitar ? results.extra === 1 ? "note" : "notes" : guitarMode ? results.extra === 1 ? "strum" : "strums" : results.extra === 1 ? "press" : "presses"}
-                  {!rhythm && results.holds + results.holdBreaks > 0
-                    ? ` · ${results.holds} holds completed · ${results.holdBreaks} broken`
+                  {!rhythm && results.holdTargets > 0
+                    ? ` · ${results.holdBreaks} broken holds · Best streak ${results.combo}`
                     : ""}
                 </p>
               </div>
@@ -532,8 +590,8 @@ export function SessionOverlay({
           </>
         ) : (
           <>
-            <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : "YOUR NEXT SESSION"}</div>
-            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>Take the stage.</h2>
+            <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : "YOUR NEXT SESSION"}</div>
+            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>{openingGig ? "Play the hook." : "Take the stage."}</h2>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description">
               {realGuitar
@@ -542,6 +600,8 @@ export function SessionOverlay({
                 ? "Hold every fret in the gem, then strum as it crosses the strike line. Frets choose the shape; only a strum scores. Keep holding through long tails."
                 : rhythm
                 ? "Tap once per gem as it crosses the strike line. Use your mapped key, tap the HIT pad, or play any MIDI note. No holds needed."
+                : openingGig
+                ? "Press A or S at the strike line. Hold long notes through the tail. Listen for the guitar to play your riff back."
                 : "Hit each gem as it crosses the strike line. Hold long notes to the end. You can use keys, MIDI, or tap the lanes."}
             </p>
             <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
@@ -571,7 +631,10 @@ export function SessionOverlay({
                 ? "Start with a count-in. Repeat section gives you a fresh score on every take. Practice scores aren’t saved."
                 : guitarMode
                   ? "Arcade guitar · keyboard / touch. Choose another song to play MIDI."
-                  : "Solo by default. Add your band from the green room."}
+                  : goal.complete ? "World Tour complete. Play any unlocked venue."
+                  : goal.cleared ? `World Tour · Earn ${goal.needed} more ${goal.needed === 1 ? "star" : "stars"} from song bests.`
+                  : goal.current.id !== venue.id ? `World Tour · Play your next gig at ${goal.current.name}.`
+                  : "World Tour · Earn 3 stars here with 75% attack accuracy and 75% of any holds."}
               {practice && guitarMode ? " Arcade guitar uses keyboard or touch. Choose another song to play MIDI." : null}
               {practice && realGuitar ? " Each repeat starts a fresh take. Practice scores aren’t saved." : null}
             </p>

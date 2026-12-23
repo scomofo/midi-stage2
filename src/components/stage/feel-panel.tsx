@@ -161,7 +161,7 @@ export function FeelPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
-                  onChange({ ...withPreset(name), tour: feel.tour !== false });
+                  onChange({ ...withPreset(name), tour: feel.tour !== false, gradeSounds: feel.gradeSounds });
                   onPreview("perfect");
                 }}
                 className={cn(
@@ -208,6 +208,13 @@ export function FeelPanel({
           hint="The stage hits itself on the beat so you can watch."
           on={tapping}
           onToggle={onToggleTap}
+        />
+
+        <ToggleRow
+          label="Timing sounds"
+          hint="Add a short sound for each judgment over the band."
+          on={feel.gradeSounds === true}
+          onToggle={() => patch({ gradeSounds: !feel.gradeSounds })}
         />
 
         <Section title="THE HOUSE">

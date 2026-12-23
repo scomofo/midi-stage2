@@ -1,20 +1,50 @@
 # MIDI / STAGE 2
 
-A browser MIDI rhythm game — real instruments, real play. Built with
-**React 19 + TanStack Start + Vite + Tailwind CSS v4**; the stage is rendered on
-`<canvas>` and every sound is synthesized live with the **Web Audio API**. This
-is the React rewrite of the vanilla-JS
-[`midi-stage`](https://github.com/scomofo/midi-stage).
+Play an original riff and hear the band play it back. MIDI Stage is a local
+rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
+It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
+
+## Play House Lights
+
+![The guitarist answers an eight-step riff in House Lights](screenshots/house-lights.webp)
+
+Open **/** on a desktop and press **Start take**. Listen for two bars, try
+**A** (E) and **S** (G), then invent a rhythm when the red light comes on.
+You can also use the pads or connect a MIDI keyboard and play E or G in
+any octave. In this 29-second opener there are no grades. The guitar repeats
+your last nonempty writing bar and the whole band joins in. Silence gets a
+clearly identified house riff.
+
+**New take** records another idea. **Replay my riff** jumps to the break and
+answer. **Play first gig** takes that eight-step pattern into **House Lights
+Live**, a 24-bar scored show with a guitar reply and a final sustained G.
+It starts in Focus view on Chill at 75% tempo with the guide and click on.
+The riff strip replaces Overdrive for this song. The latest live riff and setup
+stay in this browser when storage is available. Each variation has its own
+personal best and they share one set of tour stars.
+
+**Open Studio** or **/studio** goes straight to the full setlist, practice,
+imports, instrument routing and saved setup. The **House Lights** link at the
+top of Studio returns to the opener when a set is stopped.
 
 ![Open Stage at sunset in Sunburst Amphitheater](screenshots/world-tour-sunburst.jpg)
 
+See the [desktop playtest guide](docs/first-show.md) for the two reply modes and checks.
+
 ## World Tour
 
-Play full sets to collect stars. Open **World Tour** to preview five stages and
-select any venue you’ve unlocked. The Rehearsal Garage is open from the start.
-At 12 stars you can play the sunset show at **Sunburst Amphitheater**, shown
-above with a scripted keys performance. Practice and autoplay leave your career
-records alone.
+Start in **The Rehearsal Garage**. Earn at least three stars on a full song
+in each new room. Stars use the lower of attack accuracy and the percentage
+of required holds completed. If a chart has no holds, only attack accuracy
+counts. Three stars require 75% on both measures. A missed sustained note
+counts toward the required holds. Dropping every hold earns no tour credit.
+
+Only your best star rating per song counts toward the career total. Clear
+the preceding room and reach 3, 7, 12 or 18 total stars to unlock **Neon
+Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
+**World Arena Stadium**, respectively. Accept the invitation in your results
+or choose an unlocked venue in **World Tour**. Practice and autoplay leave
+career records alone. Older saves retain previously unlocked rooms.
 
 **Focus stage** gives the band and highways the full width of the window.
 The beams, crowd and performers follow the song while the strike line stays put.
@@ -24,13 +54,18 @@ for the visual cues and desktop test guide.
 
 ## How it works
 
-- Pick a song from the setlist and a lineup of 1–4 players (drums, keys,
-  guitar, bass). The five procedural songs are **First Rehearsal**, **Open Stage**,
-  **Neon Circuit**, **After Hours**, and **Voltage Run**. **Backline Drive** adds
-  an authored guitar riff, with real-string and optional arcade arrangements.
-- Notes stream down the lane highway; hit them in time. Timing windows scale
-  with tempo and difficulty (chill / standard / expert); long notes are hold
-  notes, and sustained holds earn extra score.
+- Pick a song from the setlist and a lineup of 1–4 players on drums, keys,
+  guitar and bass. Ten songs have keys parts, totaling 12:30 at original tempo.
+  **Backline Drive** adds two dedicated guitar arrangements.
+- After **House Lights Live** or the beginner rehearsal on solo Chill keys,
+  **Paper Planes** keeps E and G on A and S. **Copper Wire** adds stop-time
+  syncopation and **Satellite Heart** introduces a climbing broken-chord hook.
+  **Voltage Run** has a new score and **Overdrive Horizon** now develops the
+  keys line through the sections.
+- Press when the note reaches the strike line and hold through the tail.
+  If two octaves share a keyboard lane, its hold ends by the next attack.
+  MIDI can still sustain distinct pitches independently. Enable optional
+  judgment tones in **The room → Timing sounds**.
 - Judgment and the song clock run off the **audio clock** (output-latency
   compensated), so scoring stays fair even when you touch volume, tempo, or
   pause mid-song.
@@ -53,6 +88,8 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run typecheck` | `tsc --noEmit`                                                        |
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
+| `npm run test:first-show` | Real-time take, replay, personalized gig and Studio reload on desktop |
+| `npm run test:career` | Empty save, early releases, earned invitation and venue reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |
@@ -92,7 +129,7 @@ Each MIDI note plays one part. Explicit channel assignments take priority over
 all-channel assignments, followed by automatic routing; ties follow lineup order.
 
 Your song, lineup, difficulty, tempo, guide, click, volume, focus view and MIDI
-assignments are remembered on this browser. Returning always opens a fresh ready
+assignments are remembered on this browser. Returning to Studio always opens a fresh ready
 set. MIDI permission and sound still require a click, and a missing assigned
 device stays marked disconnected until you reconnect or choose another input.
 

@@ -1,31 +1,9 @@
+import { makeHouseLive } from "./house-encore";
+import type { Riff } from "./house-lights";
 import type { Harmony, Instrument, Part, Song } from "./types";
-import { INSTRUMENTS } from "./types";
+import { LABELS, beats, emptyParts } from "./song-score";
+import { makeCopperWire, makePaperPlanes, makeSatelliteHeart, makeVoltageRun } from "./band-songs";
 import { makeBacklineDrive, makeBacklineDriveArcade } from "./guitar-song";
-
-const LABELS: Record<Instrument, string> = {
-  drums: "Drums",
-  keys: "Keys",
-  guitar: "Guitar",
-  bass: "Bass",
-};
-
-function emptyParts(): Part[] {
-  return INSTRUMENTS.map((type, i) => ({
-    id: type,
-    name: LABELS[type],
-    type,
-    channel: type === "drums" ? 10 : i,
-    notes: [],
-  }));
-}
-
-function beats(duration: number, beat: number) {
-  const out: Song["beats"] = [];
-  for (let t = 0, i = 0; t <= duration + 1e-6; t += beat, i++) {
-    out.push({ time: t, bar: i % 4 === 0 });
-  }
-  return out;
-}
 
 export function makeOpenStage(difficulty: "chill" | "standard" | "expert" = "standard"): Song {
   const bpm = 96;
@@ -154,6 +132,7 @@ export function makeOpenStage(difficulty: "chill" | "standard" | "expert" = "sta
 }
 
 export function makePocketSong(id: 0 | 1 | 2): Song {
+  if (id === 2) return makeVoltageRun("standard");
   const info = [
     {
       id: "neon-circuit",
@@ -172,15 +151,6 @@ export function makePocketSong(id: 0 | 1 | 2): Song {
       bars: 24,
       tag: "DOWNTEMPO",
       art: "hours" as const,
-    },
-    {
-      id: "voltage-run",
-      name: "Voltage Run",
-      subtitle: "Fast hands, tight fills, no holding back.",
-      bpm: 144,
-      bars: 32,
-      tag: "HIGH ENERGY",
-      art: "voltage" as const,
     },
   ][id];
   const beat = 60 / info.bpm;
@@ -209,7 +179,7 @@ export function makePocketSong(id: 0 | 1 | 2): Song {
     }
     for (let g = 0; g < 4; g++) add("guitar", b + g, scale[(r + (g === 3 ? 2 : 0)) % 5]! - 12, g === 3 ? 0.7 : 0.5, 84);
     if (bar % 4 === 3) add("guitar", b + 3.5, scale[(r + 1) % 5]! - 12, 0.35, 78);
-    for (let k = 0; k < (id === 2 ? 4 : 2); k++) add("bass", b + k * (id === 2 ? 1 : 2), root - 24, id === 2 ? 0.8 : 1.7, 95);
+    for (let k = 0; k < 2; k++) add("bass", b + k * 2, root - 24, 1.7, 95);
   }
   parts.forEach((p) => p.notes.sort((a, b) => a.time - b.time || a.pitch - b.pitch));
   const duration = info.bars * 4 * beat;
@@ -294,12 +264,30 @@ export function makeOverdriveHorizon(difficulty: "chill" | "standard" | "expert"
     for (const pitch of pitches) add("keys", b, pitch, duration, difficulty === "expert" ? 95 : 88);
   };
 
-  const scale = [60, 62, 63, 65, 67, 70, 72];
-  const bassScale = [36, 38, 39, 41, 43];
+  const soloLines = [
+    [67, 70, 72, 75, 79, 75, 72, 67],
+    [65, 67, 70, 74, 77, 74, 70, 65],
+    [67, 70, 75, 79, 82, 79, 77, 75],
+    [68, 72, 77, 75, 72, 68, 65, 63],
+  ];
+  const bassScale = [36, 38, 39, 41];
+  // Cm – B♭/D – E♭ – Fm. Turn the chord shapes into a rising answer
+  // in the verse, then let them ring under the guitar solo.
+  const shapes: [number, number, number][] = [[60, 63, 67], [58, 62, 65], [58, 63, 67], [60, 65, 68]];
 
   for (let bar = 0; bar < bars; bar++) {
     const b = bar * 4;
-    const chorus = (bar >= 16 && bar < 24) || bar >= 28;
+    const chorus = (bar >= 16 && bar < 24) || (bar >= 28 && bar < 32);
+    const solo = bar >= 24 && bar < 28;
+    const verse = bar >= 8 && bar < 16;
+    if (bar === bars - 1) {
+      add("drums", b, 36, 0.15, 113);
+      add("drums", b, 49, 0.8, 103);
+      add("bass", b, 36, 3.4, 101);
+      add("guitar", b, 48, 3.4, 94);
+      addChord(b, difficulty === "chill" ? [60] : [60, 63, 67], 3.4);
+      continue;
+    }
 
     add("drums", b, 36, 0.15, 105);
     add("drums", b + 2, 36, 0.15, 100);
@@ -307,7 +295,7 @@ export function makeOverdriveHorizon(difficulty: "chill" | "standard" | "expert"
     add("drums", b + 1, 38, 0.15, 100);
     add("drums", b + 3, 38, 0.15, 105);
 
-    for (let h = 0; h < 8; h++) {
+    for (let h = 0; h < (bar % 4 === 3 ? 6 : 8); h++) {
       add("drums", b + h * 0.5, chorus ? 51 : 42, 0.1, h % 2 ? 65 : 85);
     }
     if (bar % 4 === 0) add("drums", b, 49, 0.8, 105);
@@ -322,22 +310,36 @@ export function makeOverdriveHorizon(difficulty: "chill" | "standard" | "expert"
       add("bass", b + k * 0.5, p, 0.35, 90);
     }
 
-    if (difficulty === "chill") {
-      addChord(b, [60, 63, 67], 3.2);
-      add("guitar", b, 48, 1.8, 85);
-      add("guitar", b + 2, 51, 1.8, 85);
-    } else if (difficulty === "standard") {
-      addChord(b, [60, 63, 67], 1.6);
-      addChord(b + 2, [63, 67, 72], 1.6);
-      for (let g = 0; g < 4; g++) {
-        add("guitar", b + g, scale[(g + bar) % scale.length]!, 0.6, 90);
-      }
+    const shape = shapes[bar % 4]!;
+    const [low, mid, high] = shape;
+    const easy = difficulty === "chill", expert = difficulty === "expert";
+    if (solo) {
+      addChord(b, easy ? [mid] : shape, 3.35);
+      if (expert) addChord(b + 3.5, [high], 0.32);
+    } else if (chorus) {
+      addChord(b, easy ? [high] : shape, 1.2);
+      if (!easy) addChord(b + 1.5, [mid], 0.65);
+      addChord(b + 2.5, expert ? [low, high] : [high], 0.75);
+      if (expert) addChord(b + 3.5, [mid], 0.33);
+    } else if (verse) {
+      const phrase = bar % 2 ? [high, mid, low, mid] : [low, mid, high, mid];
+      for (const t of easy ? [0, 2] : [0, 1, 2, 3]) addChord(b + t, [phrase[t]!], expert && t === 1 ? 0.35 : 0.65);
+      if (expert) addChord(b + 1.5, [bar % 2 ? high : low], 0.32);
     } else {
-      addChord(b, [60, 63, 67, 72], 1.2);
-      addChord(b + 1.5, [63, 67, 70, 75], 1.2);
-      addChord(b + 3, [65, 68, 72, 77], 0.8);
-      for (let g = 0; g < 8; g++) {
-        add("guitar", b + g * 0.5, scale[(g * 2 + bar) % scale.length]!, 0.35, 95);
+      addChord(b, easy ? [low] : shape, bar < 4 ? 2.7 : 1.3);
+      if (bar >= 4) addChord(b + 2, easy ? [high] : [mid, high], 1.16);
+      if (expert) addChord(b + 3.5, [low], 0.35);
+    }
+
+    if (easy) {
+      add("guitar", b, low - 12, 1.8, 85);
+      add("guitar", b + 2, mid - 12, 1.8, 85);
+    } else {
+      // Leave space under the keys until the four-bar solo takes the lead.
+      const line = solo ? soloLines[bar % 4]! : [low, mid, high, mid, low, high, mid, high];
+      for (let g = 0; g < 8; g += expert ? 1 : 2) {
+        const pitch = line[g]! - (solo ? 0 : 12);
+        add("guitar", b + g * 0.5, pitch, expert ? 0.35 : 0.6, g % 2 ? 78 : 91);
       }
     }
   }
@@ -348,8 +350,8 @@ export function makeOverdriveHorizon(difficulty: "chill" | "standard" | "expert"
   return {
     id: "overdrive-horizon",
     name: "Overdrive Horizon",
-    subtitle: "High BPM AAA Synth Rock. Unleash Stage Overdrive.",
-    tag: "AAA ARENA ROCK",
+    subtitle: "Trade a climbing verse for a wall of chords in the chorus.",
+    tag: "ARENA ROCK",
     bpm,
     duration,
     original: true,
@@ -364,14 +366,31 @@ export function makeOverdriveHorizon(difficulty: "chill" | "standard" | "expert"
       { time: 32 * 4 * beat, name: "OUTRO" },
     ],
     arrangement: difficulty,
-    arrangementDescription: "Fast tempo, heavy syncopated riffs and arena drops designed to max out Overdrive.",
+    arrangementDescription: {
+      chill: "Single notes trace the chords before the guitar solo.",
+      standard: "A rising melody breaks into a syncopated chord chorus.",
+      expert: "Offbeat answers and paired accents over a fast guitar line.",
+    }[difficulty],
     key: "C minor",
     art: "voltage",
   };
 }
 
-export function catalog(difficulty: "chill" | "standard" | "expert"): Song[] {
-  return [makeOpenStage(difficulty), makeFirstRehearsal(), makePocketSong(0), makePocketSong(1), makePocketSong(2), makeBacklineDrive(difficulty), makeBacklineDriveArcade(difficulty), makeOverdriveHorizon(difficulty)];
+export function catalog(difficulty: "chill" | "standard" | "expert", riff?: Riff): Song[] {
+  return [
+    makeOpenStage(difficulty),
+    makeFirstRehearsal(),
+    makePocketSong(0),
+    makePocketSong(1),
+    makeVoltageRun(difficulty),
+    makeBacklineDrive(difficulty),
+    makeBacklineDriveArcade(difficulty),
+    makeOverdriveHorizon(difficulty),
+    makeHouseLive(difficulty, riff),
+    makePaperPlanes(difficulty),
+    makeCopperWire(difficulty),
+    makeSatelliteHeart(difficulty),
+  ];
 }
 
 export { LABELS };

@@ -47,6 +47,8 @@ export type Song = {
   beats: { time: number; bar: boolean }[];
   sections: { time: number; name: string }[];
   harmony?: Harmony[];
+  /** Disambiguates best scores and rehearsals without multiplying tour credit. */
+  variation?: string;
   arrangement?: string;
   arrangementDescription?: string;
   key?: string;
@@ -81,6 +83,8 @@ export type Lane = {
 export type ChartNote = Note & {
   id: number;
   lane: number;
+  /** Longer tail available to separate physical pitches sharing one lane. */
+  pitchedDuration?: number;
   chord?: boolean;
   name?: string;
   roman?: string;

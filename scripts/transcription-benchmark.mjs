@@ -9,7 +9,7 @@ import { renderTranscriptionReport } from './lib/transcription-report.mjs';
 import { captureTranscriptionRevision } from './lib/transcription-revision.mjs';
 
 const args = process.argv.slice(2);
-const url = args.find((arg) => /^https?:\/\//.test(arg)) ?? 'http://127.0.0.1:8082';
+const url = new URL('/studio', args.find((arg) => /^https?:\/\//.test(arg)) ?? 'http://127.0.0.1:8082').href;
 const recordOnly = args.includes('--record-only');
 const only = args.find((arg) => arg.startsWith('--only='))?.slice(7).split(',');
 const output = resolve(process.env.SESSION_SCREENSHOT_DIR || '/workspace/screenshots/transcription-benchmark');

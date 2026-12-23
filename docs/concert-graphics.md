@@ -1,7 +1,7 @@
 # World Tour graphics and strum guide
 
 Open **World Tour** and select an unlocked venue. The stage changes immediately.
-The Rehearsal Garage is open from the start. Career stars unlock Neon Circuit Club
+The Rehearsal Garage is open from the start. Earn three stars in each room. Career totals unlock Neon Circuit Club
 at 3, Metropolis Music Hall at 7, Sunburst Amphitheater at 12 and World Arena
 Stadium at 18. The game saves your selection in this browser.
 
@@ -28,6 +28,16 @@ Venue previews come from `public/art/venues/`. The setlist and tickets add a
 local pattern based on note counts per bar, grouping adjacent bars on long
 charts. This uses chart data and works without access to the recording.
 The live stage draws independently of the preview files.
+
+## From record sleeve to stage
+
+House Lights starts with a record sleeve. During a take the illustrations
+follow the keys player, the drum break and the guitar answer, then show
+the quartet for the chorus. The portraits use a local WebP derived from
+the existing cast. Studio keeps its separate articulated performers.
+In House Lights Live the keys and guitar take turns in the spotlight.
+The drum riser, feet and floor shadows stay above the note highway.
+A practice section starts with the same lighting cue as the full song.
 
 ## What moves
 

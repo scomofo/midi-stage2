@@ -125,10 +125,13 @@ export function lanesFor(song: Song, player: Player): Lane[] {
   if (player.type === "drums") return DRUMS.map((d) => ({ ...d, notes: [...(d.notes || [])] }));
   const part = sourceFor(song, player);
   const pitches = [...new Set(part.notes.map((n) => pc(n.pitch)))].sort((a, b) => a - b);
+  // Carry the two pad colors into the first show and its beginner follow-up.
+  const twoKeys = song.original && player.type === "keys" && pitches.length === 2 && pitches[0] === 4 && pitches[1] === 7;
+  const colors = twoKeys ? ["#ad9aff", "#ffca44"] : LANE_COLORS;
   return pitches.map((p, i) => {
     const all = part.notes.filter((n) => pc(n.pitch) === p).map((n) => n.pitch).sort((a, b) => a - b);
     const pitch = all[Math.floor(all.length / 2)] || 60 + p;
-    return { name: PC[p]!, short: PC[p]!, pitch, pc: p, color: LANE_COLORS[i % LANE_COLORS.length]! };
+    return { name: PC[p]!, short: PC[p]!, pitch, pc: p, color: colors[i % colors.length]! };
   });
 }
 
@@ -262,6 +265,26 @@ export function makeChart(song: Song, player: Player, start = 0, end = song.dura
     }
   }
 
+  if (!strings && !fretStrum) {
+    // A laptop key has to come up before it can attack again. End its
+    // visible tail at the next head on that lane. The normal 90 ms release
+    // tolerance gives time to lift, even when the two pitches are octaves.
+    // A MIDI player can hold those pitches independently. Preserve that
+    // voicing up to the next use of the *same* pitch. Never edit the song.
+    const nextLane = new Map<number, number>();
+    const nextPitch = new Map<number, number>();
+    for (let i = playable.length - 1; i >= 0; i--) {
+      const note = playable[i]!;
+      const next = nextLane.get(note.lane);
+      if (next !== undefined && next < note.time + note.duration - 1e-8) {
+        const pitched = Math.min(note.duration, (nextPitch.get(note.pitch) ?? end) - note.time);
+        note.duration = next - note.time;
+        if (pitched > note.duration + 1e-8) note.pitchedDuration = pitched;
+      }
+      nextLane.set(note.lane, note.time);
+      nextPitch.set(note.pitch, note.time);
+    }
+  }
   return { lanes, notes: playable };
 }
 
@@ -331,6 +354,10 @@ export class Judge {
     const s = this.stats;
     const n = s.perfect + s.great + s.good + s.miss + s.extra;
     return n ? (100 * s.weight) / n : 100;
+  }
+
+  isHold(note: Pick<ChartNote, "duration">): boolean {
+    return !this.drums && note.duration / this.speed >= 0.35;
   }
 
   tick(t: number) {
@@ -414,7 +441,10 @@ export class Judge {
     this.stats.offsets.push(((t - closest.time) / this.speed) * 1000);
     // Unconsumed per-hit timing data: keep only the most recent entries.
     if (this.stats.offsets.length > 200) this.stats.offsets.splice(0, this.stats.offsets.length - 200);
-    if (!this.drums && closest.duration / this.speed >= 0.35) {
+    if (inputPitch !== undefined && closest.pitchedDuration !== undefined) {
+      closest.duration = closest.pitchedDuration;
+    }
+    if (this.isHold(closest)) {
       closest.hold = "held";
       closest.token = token;
       closest.holdMultiplier = this.multiplier;

@@ -6,7 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const screenshotDir = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
 if (screenshotDir) {
   assert.ok(screenshotDir === '/workspace/screenshots' || screenshotDir.startsWith('/workspace/screenshots/'),

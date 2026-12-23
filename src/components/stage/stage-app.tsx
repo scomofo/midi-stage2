@@ -2,6 +2,7 @@ import type { GuitarCandidateDecisions, ShortChordCandidate } from "@/lib/midi-s
 import { hasScoredGuitar, isGuitarOnlySong, lineupForSong } from "@/lib/midi-stage/lineup";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import {
+  Disc3,
   Lamp,
   Cable,
   SlidersHorizontal,
@@ -18,10 +19,11 @@ import {
   X,
   Trophy,
 } from "lucide-react";
+import { RiffGuide } from "./riff-guide";
 import { OverdriveControl } from "@/components/stage/overdrive-control";
 import { ShowPoster } from "./show-poster";
 import { CareerPanel } from "@/components/stage/career-panel";
-import { loadCareerData, checkNewAchievements, saveCareerData, VENUES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
+import { checkNewAchievements, getTourProgress, loadCareerData, newCareer, saveCareerData, VENUES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
 import { Button } from "@/components/ui/button";
 import { FeelPanel } from "@/components/stage/feel-panel";
 import { SessionOverlay, type SessionResults } from "@/components/stage/session-overlay";
@@ -68,10 +70,12 @@ import {
   keyLabel,
   makeChart,
   noteName,
-  stars,
   defaultPlayers,
 } from "@/lib/midi-stage/engine";
 import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi-stage/feel";
+import { Link } from "@tanstack/react-router";
+import { HOUSE_RIFF, type Riff } from "@/lib/midi-stage/house-lights";
+import { LIVE_ID, loadGig } from "@/lib/midi-stage/house-encore";
 import { catalog } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
@@ -158,7 +162,7 @@ function saveBest(key: string, n: number) {
 }
 
 function bestKey(song: Song, difficulty: string, speed: number, players: Player[]) {
-  return `midi-stage-best/${song.id}/${difficulty}/${speed}/${players.filter((p) => p.enabled).map((p) => p.id).join(",")}`;
+  return `midi-stage-best/${song.id}${song.variation ? "/" + song.variation : ""}/${difficulty}/${speed}/${players.filter((p) => p.enabled).map((p) => p.id).join(",")}`;
 }
 
 
@@ -228,8 +232,10 @@ export function StageApp() {
   const [strumGuide, setStrumGuide] = useState(false);
   const [metronome, setMetronome] = useState(false);
   const [volume, setVolume] = useState(55);
-  const [careerData, setCareerData] = useState<CareerData>(() => loadCareerData());
+  // Match server markup. The layout effect restores the ticket and canvas together.
+  const [careerData, setCareerData] = useState(newCareer);
   const careerDataRef = useRef(careerData);
+  const venueAtStart = useRef(careerData.selectedVenueId);
   const careerSaveFailed = useRef(false);
   const readLatestCareer = useCallback(() => {
     // Keep unsaved results usable during this visit. Otherwise read updates from other tabs.
@@ -291,7 +297,8 @@ export function StageApp() {
   const [feelTap, setFeelTap] = useState(true);
   const previewFeelRef = useRef<(kind: "perfect" | "miss") => void>(() => {});
 
-  const builtInSongs = useMemo(() => catalog(difficulty), [difficulty]);
+  const [houseRiff, setHouseRiff] = useState<Riff>(HOUSE_RIFF);
+  const builtInSongs = useMemo(() => catalog(difficulty, houseRiff), [difficulty, houseRiff]);
   const songs = useMemo(() => [...builtInSongs, ...importedCharts.map(songFromSavedChart)], [builtInSongs, importedCharts]);
   const importedSelection = importedCharts.find((entry) => entry.id === songId);
   // Editing a different saved song must not rebuild a paused take.
@@ -304,8 +311,8 @@ export function StageApp() {
   const stageSong = useMemo(() => practice ? practiceSong(song, practice) : song, [song, practice]);
   const tempoKey = useMemo(() => practice ? tempoPlanKey(song, practice, players, difficulty) : null, [song, practice, players, difficulty]);
   const savedRehearsal = useMemo(() => rehearsalBookmark
-    ? resolveRehearsalBookmark(rehearsalBookmark, [...catalog(rehearsalBookmark.setup.difficulty), ...importedCharts.map(songFromSavedChart)])
-    : null, [rehearsalBookmark, importedCharts]);
+    ? resolveRehearsalBookmark(rehearsalBookmark, [...catalog(rehearsalBookmark.setup.difficulty, houseRiff), ...importedCharts.map(songFromSavedChart)])
+    : null, [rehearsalBookmark, importedCharts, houseRiff]);
 
   const initBag = useCallback(() => {
     startTicket.current++;
@@ -397,7 +404,7 @@ export function StageApp() {
   }
 
   function onJudge(b: Bag, p: Player, grade: Grade, lane: number | undefined, delta: number, pitch?: number, score = 0) {
-    b.audio.hitSfx(grade);
+    if (b.feel.gradeSounds) b.audio.hitSfx(grade);
     const now = performance.now() / 1000;
     const feelNow = b.feel;
     b.callouts = b.callouts.filter((c) => c.until > now);
@@ -720,6 +727,7 @@ export function StageApp() {
     if (!resuming && demo && !manual && training?.streak) storeTempoPlan(b.tempoKey!, { ...training, streak: 0 });
     b.guitarFeedback = null;
     if (!resuming) {
+      venueAtStart.current = careerDataRef.current.selectedVenueId;
       if (!repeating) {
         b.practicePass = 1;
         setPracticePass(1);
@@ -778,6 +786,7 @@ export function StageApp() {
         const bookmark: RehearsalBookmark = {
           version: 1,
           songId: b.fullSong.id,
+          variation: b.fullSong.variation,
           section: { id: b.practice.id, start: b.practice.start, end: b.practice.end },
           setup: {
             difficulty: b.difficulty,
@@ -819,7 +828,7 @@ export function StageApp() {
 
   const triggerOverdrive = useCallback(() => {
     const b = bag.current;
-    if (!b || b.status !== "playing" || b.demo || b.audio.songAt() < 0) return;
+    if (!b || b.fullSong.id === LIVE_ID || b.status !== "playing" || b.demo || b.audio.songAt() < 0) return;
     if ([...b.judges.values()].some((judge) => judge.overdriveActive)) return;
     let triggered = false;
     for (const j of b.judges.values()) {
@@ -896,6 +905,7 @@ export function StageApp() {
     let good = 0;
     let holdBreaks = 0;
     let holds = 0;
+    let holdTargets = 0;
     let miss = 0;
     let extra = 0;
     let combo = 0;
@@ -910,6 +920,7 @@ export function StageApp() {
       good += f.good;
       holdBreaks += f.holdBreaks;
       holds += f.holds;
+      for (const note of j.notes) if (j.isHold(note)) holdTargets++;
       miss += f.miss;
       extra += f.extra;
       combo = Math.max(combo, f.maxCombo);
@@ -917,7 +928,7 @@ export function StageApp() {
       weight += f.weight;
       n += f.perfect + f.great + f.good + f.miss + f.extra;
     }
-    const accuracy = n ? (100 * weight) / n : 100;
+    const accuracy = n ? (100 * weight) / n : 0;
     const key = bestKey(b.song, b.difficulty, b.speed, b.players);
     const previousBest = b.practice ? 0 : loadBest(key);
     const newBest = !b.demo && !b.practice && score > previousBest;
@@ -925,11 +936,14 @@ export function StageApp() {
     if (newBest && bestSaved) setBest(score);
     const careerMode = b.practice ? "practice" : b.demo ? "autoplay" : "performance";
     const currentCareer = careerMode === "practice" ? careerDataRef.current : readLatestCareer();
-    const { updatedData, newlyUnlocked } = checkNewAchievements(currentCareer, careerMode === "performance" ? {
+    const { updatedData, newlyUnlocked, tour } = checkNewAchievements(currentCareer, careerMode === "performance" ? {
       mode: careerMode,
       songId: b.song.id,
+      venueId: venueAtStart.current,
       accuracy,
-      stars: stars(accuracy),
+      hits: perfect + great + good,
+      holds,
+      holdTargets,
       score,
       maxCombo: combo,
       overdriveActivated,
@@ -949,13 +963,14 @@ export function StageApp() {
       good,
       holds,
       holdBreaks,
+      holdTargets,
       previousBest,
       newBest,
       bestSaved,
       miss,
       extra,
       combo,
-      stars: stars(accuracy),
+      tour,
       demo: b.demo,
       difficulty: b.difficulty,
       speed: b.speed,
@@ -1011,8 +1026,21 @@ export function StageApp() {
     const plans = loadTempoPlans();
     tempoPlansRef.current = plans;
     setTempoPlans(plans);
-    const availableSongs = [...catalog("standard"), ...library.entries.map(songFromSavedChart)];
+    const { riff, enterGig } = loadGig(window.location.hash);
+    setHouseRiff(riff);
+    const availableSongs = [...catalog("standard", riff), ...library.entries.map(songFromSavedChart)];
     const saved = loadSessionPreferences(availableSongs.map((entry) => entry.id));
+    if (enterGig) {
+      // This explicit first gig always uses the two keys just learned.
+      // Subsequent visits to Studio restore the player's normal preferences.
+      saved.songId = LIVE_ID;
+      saved.enabledPlayers = ["keys"];
+      saved.difficulty = "chill";
+      saved.speed = 0.75;
+      saved.guide = true;
+      saved.metronome = true;
+      saved.focusStage = true;
+    }
     savedCharts.current = library.entries;
     setImportedCharts(library.entries);
     const mixes = loadStemMixes(library.entries.map(entry => entry.id));
@@ -1032,17 +1060,22 @@ export function StageApp() {
     setMidiRoutes(loadMidiRoutes());
     const bookmark = loadRehearsalBookmark();
     const resolved = bookmark ? resolveRehearsalBookmark(bookmark, [
-      ...catalog(bookmark.setup.difficulty), ...library.entries.map(songFromSavedChart),
+      ...catalog(bookmark.setup.difficulty, riff), ...library.entries.map(songFromSavedChart),
     ]) : null;
     setRehearsalBookmark(resolved?.bookmark ?? null);
     if (!resolved) clearRehearsalBookmark();
     setPreferencesHydrated(true);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!preferencesHydrated) return;
     saveSessionPreferences({ songId, enabledPlayers: players.filter((p) => p.enabled).map((p) => p.id), difficulty, speed, guide, strumGuide, metronome, volume, focusStage });
-  }, [preferencesHydrated, songId, players, difficulty, speed, guide, strumGuide, metronome, volume, focusStage]);
+    // Keep the handoff through React's mount replay. Only consume it when
+    // the selected arrangement has actually committed, even without storage.
+    if (songId === LIVE_ID && location.hash === "#gig-" + houseRiff.join("")) {
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+    }
+  }, [preferencesHydrated, songId, players, difficulty, speed, guide, strumGuide, metronome, volume, focusStage, houseRiff]);
 
   useEffect(() => {
     if (preferencesHydrated) saveMidiRoutes(midiRoutes);
@@ -1127,14 +1160,11 @@ export function StageApp() {
     const career = loadCareerData();
     careerDataRef.current = career;
     setCareerData(career);
-  }, []);
-
-  useEffect(() => {
     setFeel(loadFeel());
     setFeelHydrated(true);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!feelHydrated) return;
     const b = bag.current;
     if (b) {
@@ -2013,6 +2043,12 @@ export function StageApp() {
     });
   }, [timelineSections, stageSong.duration]);
 
+  const firstGig = song.id === LIVE_ID;
+  const stayOnTwoKeys = song.id === "first-rehearsal" && difficulty === "chill"
+    && enabled.length === 1 && enabled[0]!.id === "keys";
+  const nextSong = stayOnTwoKeys
+    ? songs.find((entry) => entry.id === "paper-planes")!
+    : songs[(songs.findIndex((entry) => entry.id === song.id) + 1) % songs.length]!;
   const venue = VENUES.find((place) => place.id === careerData.selectedVenueId) ?? VENUES[0];
   return (
     <div className={cn("stage-shell flex min-h-dvh flex-col", focusStage && "stage-focused", status === "playing" && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
@@ -2029,10 +2065,11 @@ export function StageApp() {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-2 text-[10px] tracking-[0.16em] text-muted sm:flex">
-            <span className={cn("size-1.5 rounded-full", midi.connected ? "bg-accent" : "bg-tungsten")} />
-            LOCAL SET
-          </span>
+          {status === "ready" && (
+            <Link to="/" className="hidden items-center gap-2 px-2 py-2 text-sm font-medium text-muted hover:text-fg sm:inline-flex">
+              <Disc3 className="size-4 text-accent" aria-hidden="true" /> House Lights
+            </Link>
+          )}
           <Button size="sm" variant="ghost" className="hidden sm:inline-flex" aria-label="World Tour Career" onClick={() => { if (bag.current?.status === "starting") resetReady(); else pauseSession(); setCareerOpen(true); }}>
             <Trophy className="size-3.5 text-accent" />
             <span>World Tour</span>
@@ -2188,7 +2225,7 @@ export function StageApp() {
                 </strong>
                 <span className="font-mono text-sm tabular-nums">{formatTime(Math.ceil(stageSong.duration / speed))}</span>
                 <span className="hidden rounded-full px-2 py-1 text-[9px] tracking-[0.14em] text-accent shadow-[0_0_0_1px_rgba(143,212,196,0.3)] sm:inline">
-                  NO-FAIL PRACTICE
+                  {practice ? "PRACTICE · NO STARS" : bag.current?.demo || results?.demo ? "AUTOPLAY" : "FULL SET · SCORED"}
                 </span>
               </div>
             </div>
@@ -2348,7 +2385,7 @@ export function StageApp() {
                 </strong>
               </div>
               <div className="hud-chip">
-                <span>ACCURACY</span>
+                <span title="Accuracy of note attacks. Hold completion also counts toward tour stars.">ATTACKS</span>
                 <strong>
                   {Math.round(hud.accuracy)}
                   <small className="text-[10px] text-subtle">%</small>
@@ -2384,9 +2421,12 @@ export function StageApp() {
                 <span><span aria-label="Remaining time">{formatTime(Math.max(0, stageSong.duration - elapsed) / speed)}</span> <small>remaining</small></span>
               </div>
             </div>
-            <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
+            {firstGig ? (
+              <RiffGuide riff={houseRiff} section={currentSectionName} elapsed={elapsed}
+                bpm={song.bpm} running={status === "playing" && !countIn} />
+            ) : <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
               status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
-              onActivate={triggerOverdrive} />
+              onActivate={triggerOverdrive} />}
           </div>
           {guitarMode || realGuitar || (strumGuide && (rhythm || enabled.some((p) => p.type === "guitar"))) ? (
             <div className="stage-energy-strip tour-next">
@@ -2437,7 +2477,14 @@ export function StageApp() {
             {overlay && status !== "playing" && !feelOpen ? (
               <SessionOverlay
                 song={song}
-                venueId={careerData.selectedVenueId}
+                career={careerData}
+                careerSaveFailed={careerSaveFailed.current}
+                onVisitVenue={(venueId) => {
+                  const latest = readLatestCareer();
+                  if (!getTourProgress(latest).unlocked.some((venue) => venue.id === venueId)) return;
+                  commitCareer({ ...latest, selectedVenueId: venueId });
+                  resetReady();
+                }}
                 mode={results ? "results" : status === "paused" ? "paused" : "ready"}
                 songName={song.name}
                 rhythm={rhythm}
@@ -2460,8 +2507,8 @@ export function StageApp() {
                 onQuickStart={quickStart}
                 onPractice={openRecommendedPractice}
                 onBack={() => { resetReady(); if (practice) setPracticeSelection(null); }}
-                nextSongName={songs[(songs.findIndex((s) => s.id === song.id) + 1) % songs.length]!.name}
-                onNext={() => selectSong(songs[(songs.findIndex((s) => s.id === song.id) + 1) % songs.length]!)}
+                nextSongName={nextSong.name}
+                onNext={() => selectSong(nextSong)}
               />
             ) : null}
 

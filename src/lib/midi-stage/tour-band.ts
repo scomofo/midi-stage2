@@ -1,8 +1,10 @@
+import { preceding } from "./concert-cues";
+import { LIVE_ID } from "./house-encore";
 import { lowerBound } from "./engine";
 import { PERFORMER_CELLS } from "./performer-assets";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
-import type { Instrument } from "./types";
+import type { Instrument, Song } from "./types";
 
 type Context = CanvasRenderingContext2D;
 
@@ -11,7 +13,9 @@ type Context = CanvasRenderingContext2D;
 const FIGURES = [
   {
     id: "keys",
-    x: 0.35,
+    x: 0.256,
+    lamp: 254,
+    feet: [245, 705, 468, 692],
     arms: [
       "M260 331 Q274 309 295 330 L325 349 Q358 351 370 374 L367 380 L356 380 L348 388 L335 381 L326 388 L309 365 Q270 362 260 344Z",
       "M391 328 Q405 312 422 332 L438 343 Q467 343 489 364 L478 375 L465 377 L457 367 L442 365 L438 378 L429 378 L420 365 Q403 363 391 347Z",
@@ -19,7 +23,8 @@ const FIGURES = [
   },
   {
     id: "drums",
-    x: 0.45,
+    x: 0.428,
+    lamp: 496,
     arms: [
       "M225 314 L224 277 Q229 245 257 252 Q277 269 269 309 L281 329 L274 345 L236 330Z",
       "M469 348 L489 321 Q507 309 504 283 Q503 246 531 252 Q556 255 549 311 L530 321 Q504 389 469 348Z",
@@ -29,12 +34,16 @@ const FIGURES = [
   },
   {
     id: "guitar",
-    x: 0.58,
+    x: 0.588,
+    lamp: 944,
+    feet: [209, 712, 471, 717],
     arms: ["M200 312 Q209 290 233 300 L260 338 Q310 355 306 376 L283 396 Q264 391 247 364Z"],
   },
   {
     id: "bass",
-    x: 0.68,
+    x: 0.74,
+    lamp: 1186,
+    feet: [182, 704, 431, 714],
     arms: ["M176 329 Q185 306 208 311 L224 334 Q238 340 251 384 L215 393 Q203 384 199 353Z"],
   },
 ] as const;
@@ -219,6 +228,85 @@ function response(state: DrawState, id: Instrument) {
   return 0;
 }
 
+type Focus = "keys" | "guitar" | "band" | "break" | null;
+
+// Use the authored section names, including the single marker at t=0 when
+// rehearsing a passage. A seek should always land on exactly the same look.
+export function tourBandFocus(song: Pick<Song, "id" | "sections">, time: number, quiet: boolean): Focus {
+  if (quiet || time < 0) return null;
+  const name = song.sections[preceding(song.sections, time)]?.name;
+  if (song.id === LIVE_ID) {
+    if (name === "Your riff") return "keys";
+    if (name === "Guitar reply") return "guitar";
+    if (name === "Full band") return "band";
+    if (name === "Breakdown") return "break";
+  }
+  return name && /chorus/i.test(name) ? "band" : null;
+}
+
+// Each column comes from a fixed truss fixture in tour-show.ts. Soft edges
+// and the floor pool make the shaft visible behind the actual player.
+function spotlight(ctx: Context, x: number, top: number, target: number, floor: number, width: number, color: string, power: number) {
+  if (power < 0.01) return;
+  ctx.save();
+  const shaft = ctx.createLinearGradient(x, top, target, floor);
+  shaft.addColorStop(0, color + "f0");
+  shaft.addColorStop(0.38, color + "84");
+  shaft.addColorStop(1, color + "0d");
+  ctx.fillStyle = shaft;
+  ctx.globalAlpha = Math.min(1, power * 0.36);
+  const source = width * 0.08;
+  for (let i = 0; i < 3; i++) {
+    const radius = width * (1 - i * 0.21);
+    ctx.beginPath();
+    ctx.moveTo(x - source, top);
+    ctx.lineTo(x + source, top);
+    ctx.lineTo(target + radius, floor);
+    ctx.lineTo(target - radius, floor);
+    ctx.fill();
+  }
+  pool(ctx, color, x, top, width * 0.6, width * 0.39, power);
+  pool(ctx, "#fff8dc", x, top, width * 0.28, width * 0.07, power);
+  pool(ctx, color, target, floor, width * 1.62, width * 0.23, power * 0.86);
+  ctx.restore();
+}
+
+function drumLogo(ctx: Context) {
+  // Silk-screened mark on the bass drum head, in the atlas artwork's coordinates.
+  ctx.save();
+  ctx.translate(408, 584);
+  ctx.rotate(-0.06);
+  ctx.fillStyle = "#332226";
+  ctx.beginPath();
+  ctx.arc(0, 0, 65, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#f5dab3";
+  ctx.fillRect(-34, -10, 11, 30);
+  ctx.fillRect(-15, -33, 11, 64);
+  ctx.fillRect(4, -22, 11, 46);
+  ctx.fillRect(23, -4, 11, 20);
+  ctx.restore();
+}
+
+function riser(ctx: Context, tint: string, level: number) {
+  // The bass drum is upstage on a flight case with a recessed strip light.
+  ctx.fillStyle = "#131520";
+  ctx.fillRect(26, 696, 716, 130);
+  ctx.fillStyle = "#343240";
+  ctx.fillRect(26, 696, 716, 40);
+  ctx.fillStyle = "#090c16";
+  ctx.fillRect(28, 743, 712, 66);
+  ctx.fillStyle = "#67606a";
+  ctx.fillRect(26, 734, 716, 5);
+  ctx.fillRect(26, 815, 716, 4);
+  ctx.save();
+  ctx.fillStyle = tint;
+  ctx.globalAlpha = level;
+  for (let i = 0; i < 12; i++) ctx.fillRect(42 + i * 58, 754, 48, 7);
+  pool(ctx, tint, 384, 758, 410, 43, level * 0.32);
+  ctx.restore();
+}
+
 export function paintTourBand(
   ctx: Context,
   w: number,
@@ -236,27 +324,60 @@ export function paintTourBand(
   }
   const cell = atlas.naturalWidth / 2;
   const colors = tourColors(state.activeVenue?.id ?? "garage");
-  const size = Math.min(w * 0.127, h * 0.233);
+  // The top 6% includes the count-in lamps. The highways begin at 34.5%.
+  // Uniformly scale each cell inside that space and keep each foot planted.
+  const scale = Math.min(w * 0.195, h * 0.337);
+  const { lights } = state.feel;
+  const focus = tourBandFocus(state.song, state.t, !lights || !moving);
+  const solo = focus === "keys" || focus === "guitar";
+  const chorus = focus === "band";
+  const pulse = moving ? Math.exp(-6 * (beat % 1)) : 0;
+  // Pull down the back wall during solos, leaving the lanes untouched.
+  if (lights) {
+    const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.41);
+    scrim.addColorStop(0, "#070a1900");
+    scrim.addColorStop(0.25, "#070a19");
+    scrim.addColorStop(0.76, "#070a19");
+    scrim.addColorStop(1, "#070a1900");
+    ctx.save();
+    ctx.globalAlpha = lights * (solo ? 0.65 : focus === "break" ? 0.73 : 0.32);
+    ctx.fillStyle = scrim;
+    ctx.fillRect(0, 0, w, h * 0.41);
+    ctx.restore();
+  }
   for (let i = 0; i < FIGURES.length; i++) {
     const figure = FIGURES[i];
     const drums = figure.id === "drums";
     const [col, row] = PERFORMER_CELLS[figure.id];
     const attack = react ? response(state, figure.id) : 0;
     const held = react && state.judges.get(figure.id)?.activeHolds.size;
-    const brightness = state.feel.lights * (0.42 + Math.max(attack, held ? 0.48 : 0) * 0.58);
+    const lead = focus === figure.id;
+    const size = drums ? scale * 0.92 : scale;
+    const floor = h * (drums ? 0.298 : 0.342);
+    const center = w * figure.x;
+    const accent = Math.max(attack, held ? 0.48 : 0);
+    const color = colors[i % 2];
+    const tint = lead ? (figure.id === "keys" ? "#ffe097" : "#8beaff") : color;
+    const wash = lead ? 1 : solo || focus === "break" ? 0.12 : chorus ? 0.79 : 0.43;
+    const power = lights * (wash * (1 + pulse * 0.24) + accent * (lead ? 0.6 : 0.28));
+    spotlight(ctx, w * figure.lamp / 1440, h * 32 / 790, center, floor, size * 0.38, tint, power);
+    if (lead) {
+      const lamp = figure.id === "keys" ? 375 : 823;
+      spotlight(ctx, w * lamp / 1440, h * 26 / 790, center, floor, size * 0.39, "#fff7da", power * 0.82);
+    }
     const pose = rig[i];
     ctx.save();
-    ctx.translate(w * figure.x - size / 2, h * (drums ? 0.295 : 0.33) - (size * 15) / 16);
+    ctx.translate(center - size / 2, floor - (size * 15) / 16);
     ctx.scale(size / 768, size / 768);
-    if (drums) {
-      ctx.fillStyle = "#15111c";
-      ctx.fillRect(17, 693, 742, 137);
-      ctx.fillStyle = "#f0be9e";
-      ctx.fillRect(17, 693, 742, 7);
+    pool(ctx, tint, 384, 360, 460, 444, power * 0.86);
+    if (drums) riser(ctx, color, Math.min(power, 1));
+    pool(ctx, tint, 384, 720, 412, 54, power * 0.75);
+    pool(ctx, "#070514", 364, 720, 401, 38, 0.78);
+    if (!drums) {
+      const [lx, ly, rx, ry] = figure.feet;
+      pool(ctx, "#030413", lx, ly, 127, 23, 1);
+      pool(ctx, "#030413", rx, ry, 147, 21, 1);
     }
-    pool(ctx, colors[i % 2], 384, 495, 640, 594, brightness);
-    pool(ctx, "#070514", 384, 720, 420, 58, 0.95);
-    pool(ctx, colors[i % 2], 384, 720, 360, 59, brightness);
     ctx.save();
     if (moving && pose.texture) {
       ctx.clip(pose.body, "evenodd");
@@ -265,7 +386,13 @@ export function paintTourBand(
     ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
     ctx.restore();
     if (moving && pose.texture) play(ctx, pose, figure.id, beat, attack);
-    pool(ctx, "#fff4d6", 384, 720, 193, 25, attack * state.feel.lights * 0.74);
+    if (drums) drumLogo(ctx);
+    if (solo && !lead) pool(ctx, "#060b1d", 384, 378, 510, 543, 0.54 * lights);
+    if (lead || chorus) {
+      pool(ctx, "#fff2ca", 336, 174, 151, 126, power * 0.14);
+      pool(ctx, tint, 384, 650, 450, 131, power * 0.21);
+    }
+    pool(ctx, "#fff4d6", 384, 720, 193, 25, attack * lights * 0.74);
     ctx.restore();
   }
 }
