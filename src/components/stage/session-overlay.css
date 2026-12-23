@@ -203,6 +203,42 @@
   max-width: 100%;
   white-space: normal;
 }
+.session-encore-goal,
+.session-encore {
+  background: color-mix(in srgb, var(--color-accent) 7%, var(--color-surface));
+  border: 1px solid color-mix(in srgb, var(--color-accent) 22%, transparent);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  padding: var(--session-space-md);
+}
+.session-encore-goal {
+  margin-top: var(--session-space-md);
+  display: flex;
+  align-items: center;
+  gap: var(--session-space-md);
+  font-size: var(--session-text-sm);
+}
+.session-encore-goal strong, .session-encore-goal svg { color: var(--color-accent); flex-shrink: 0; }
+.session-encore-goal p { color: var(--color-muted); line-height: 1.45; }
+.session-encore .tour-record { min-height: 0; }
+.session-encore .tour-record h4 { font: 700 1.25rem/1.2 var(--font-display); }
+.session-encore .tour-record p { font-size: var(--session-text-sm); }
+.session-encore button { margin-top: 12px; width: 100%; }
+.session-recommendation + .session-encore { margin-top: 16px; }
+.session-encore[data-platinum="true"] {
+  background:
+    linear-gradient(90deg, var(--color-bg) 6%, color-mix(in srgb, var(--color-bg) 77%, transparent)),
+    url("/art/venues/world-arena.jpg") center / cover;
+  padding-block: var(--session-space-xl);
+}
+.session-encore[data-platinum="true"] .tour-record p { color: var(--color-fg); }
+@media (prefers-reduced-motion: no-preference) {
+  .session-encore [data-earned="true"] .tour-vinyl { animation: encore-press 900ms ease-out; }
+}
+@keyframes encore-press {
+  from { transform: scale(.86) rotate(-65deg); }
+  to { transform: scale(1) rotate(0); }
+}
 .session-back {
   margin-top: var(--session-space-xs);
   font-size: var(--session-text-sm);

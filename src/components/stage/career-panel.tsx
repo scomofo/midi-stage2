@@ -1,14 +1,16 @@
-import { useEffect, useRef } from "react";
-import { Award, Check, Drum, Flame, Guitar, Lock, MapPin, Music2, Star, Trophy, X, Zap } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
+import { ArrowRight, Award, Check, Disc3, Drum, Flame, Guitar, Lock, Music2, Star, Trophy, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { VENUES, ACHIEVEMENTS, getTourProgress, type CareerData } from "@/lib/midi-stage/career";
+import { ACHIEVEMENTS, ENCORES, VENUES, getTourProgress, suggestedSet, type CareerData } from "@/lib/midi-stage/career";
 import { ShowPoster } from "./show-poster";
+import { PlatinumDownload } from "./platinum-download";
 import "./career-panel.css";
 
 type CareerPanelProps = {
   data: CareerData;
   onClose: () => void;
   onSelectVenue: (venueId: string) => void;
+  onLoadSong: (songId: string, venueId: string) => void;
 };
 
 const awards: Record<string, typeof Award> = {
@@ -21,7 +23,47 @@ const awards: Record<string, typeof Award> = {
   world_arena_rockstar: Drum,
 };
 
-export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) {
+function EncoreTicket({ data, onLoadSong }: Pick<CareerPanelProps, "data" | "onLoadSong">) {
+  const index = VENUES.findIndex(({ id }) => id === data.selectedVenueId);
+  const venue = VENUES[index]!;
+  const record = ENCORES[index]!;
+  const earned = data.encoreSongIds.includes(record.songId);
+  const finale = earned && venue.id === "world-arena";
+  const platinum = finale && data.finaleCleared;
+  const set = earned ? record : suggestedSet(data, venue.id);
+  return (
+    <section className="tour-ticket" aria-labelledby="tour-stage" aria-live="polite">
+      <div className="tour-ticket-art">
+        <ShowPoster venueId={venue.id} />
+        <span className="tour-label">Active stage · 0{index + 1} / 0{VENUES.length}</span>
+        <h3 id="tour-stage">{venue.name}</h3>
+        <p>{venue.location} · {venue.capacity}</p>
+      </div>
+      <div className="tour-ticket-body">
+        <div className="tour-record" data-earned={earned} data-platinum={platinum}>
+          <div className="tour-vinyl" aria-hidden="true" style={{ "--label": venue.primaryColor } as CSSProperties}>
+            {platinum ? <Trophy /> : earned ? <Check /> : <Lock />}
+          </div>
+          <div>
+            <span className="tour-label">{platinum ? "Platinum record" : finale ? "Tour finale" : earned ? "Encore collected" : "Unlock this encore"}</span>
+            <h4>{record.title}</h4>
+            <p>{platinum ? "You closed the tour with a platinum performance."
+              : finale ? "Earn 3 stars here on Last Light for a platinum record."
+              : earned ? "In your song library. Play it on any stage."
+              : <>{record.goal} Earn 3 stars in the same show.</>}</p>
+          </div>
+        </div>
+        <Button type="button" onClick={() => onLoadSong(set.songId, venue.id)}>
+          Load {set.title} <ArrowRight aria-hidden="true" size={16} />
+        </Button>
+        {platinum ? <PlatinumDownload career={data} />
+          : <small>{earned ? "Choose your part and difficulty before the show." : "Try this song or pick your own, then press Start set."}</small>}
+      </div>
+    </section>
+  );
+}
+
+export function CareerPanel({ data, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const panel = useRef<HTMLDivElement>(null);
 
@@ -54,76 +96,88 @@ export function CareerPanel({ data, onClose, onSelectVenue }: CareerPanelProps) 
         }
       }}
     >
-      <header className="flex items-center justify-between gap-3">
+      <header className="tour-heading">
         <div>
           <div className="tour-label text-accent"><Trophy size={15} /> World Tour Career</div>
           <h2 id="tour-heading" className="font-display mt-1 text-2xl font-bold tracking-tight">Hall of Fame &amp; Venues</h2>
         </div>
+        <dl className="tour-stats">
+          <div>
+            <dt className="tour-label">Stars</dt>
+            <dd className="text-tungsten"><Star size={16} fill="currentColor" /> {totalStars}</dd>
+          </div>
+          <div>
+            <dt className="tour-label">Encores</dt>
+            <dd className="text-accent"><Disc3 size={18} /> {data.encoreSongIds.length}/{ENCORES.length}</dd>
+          </div>
+          <div>
+            <dt className="tour-label">Career score</dt>
+            <dd>{data.totalScore.toLocaleString()}</dd>
+          </div>
+        </dl>
         <Button size="icon" variant="ghost" aria-label="Close World Tour" onClick={onClose}>
           <X size={20} />
         </Button>
       </header>
-      <div className="tour-stats">
-        <div>
-          <span className="tour-label">Career total stars</span>
-          <strong className="text-accent"><Star size={18} fill="currentColor" /> {totalStars}</strong>
-        </div>
-        <div>
-          <span className="tour-label">Total career score</span>
-          <strong>{data.totalScore.toLocaleString()}</strong>
-        </div>
-      </div>
       <div className="tour-list">
-        <div className="tour-objective">
-          <span className="tour-label">{complete ? "Tour complete" : `Gig ${unlocked.length} of ${VENUES.length}`}</span>
-          <strong>{complete ? "You headlined every venue." : cleared
-            ? `Earn ${needed} more career ${needed === 1 ? "star" : "stars"}.`
-            : `Earn 3 stars at ${current.name}.`}</strong>
-          <p>Stars use the lower of attack accuracy and hold completion. Reach 75% on both to clear a gig. Songs without holds use attacks alone. Only your best stars per song count.</p>
-          {next && <p>Next up · {next.name} · {needed ? `${totalStars}/${next.starsRequired} stars` : "Star goal met"}</p>}
-        </div>
-        <section>
-          <h3 className="tour-label"><MapPin size={15} /> Tour venues · {unlocked.length}/{VENUES.length} unlocked</h3>
-          {VENUES.map((venue, index) => {
-            const locked = !unlocked.includes(venue);
-            const active = data.selectedVenueId === venue.id;
-            const played = data.clearedVenueIds.includes(venue.id);
-            return (
-              <button
-                key={venue.id}
-                type="button"
-                className="tour-venue"
-                disabled={locked}
-                aria-pressed={active}
-                onClick={() => onSelectVenue(venue.id)}
-              >
-                <ShowPoster venueId={venue.id} />
-                <span>
-                  <strong>{venue.name}</strong>
-                  <small>{venue.location} · {venue.capacity}</small>
-                  <span className="tour-label">
-                    {locked ? <><Lock size={12} /> {totalStars >= venue.starsRequired ? "Stars ready" : `${totalStars}/${venue.starsRequired} stars`}
-                      {!data.clearedVenueIds.includes(VENUES[index - 1]!.id) && " · Clear previous gig"}</>
-                      : <>{played && <Check size={13} />} {active ? "Active stage" : "Unlocked"} · {played ? "Gig cleared" : "Play this gig"}</>}
+        <div className="tour-route">
+          <section aria-labelledby="tour-progress">
+            <div className="tour-objective">
+              <h3 id="tour-progress" className="tour-label">{complete ? "Tour complete" : `Gig ${unlocked.length} of ${VENUES.length}`}</h3>
+              <strong>{complete ? "You headlined every venue." : cleared
+                ? `Earn ${needed} more career ${needed === 1 ? "star" : "stars"}.`
+                : `Earn 3 stars at ${current.name}.`}</strong>
+              {next ? <p>Next · {next.name} · {needed ? `${totalStars}/${next.starsRequired} stars` : "Star goal met"}</p>
+                : <p>{data.finaleCleared ? "Platinum record earned · Last Light" : "Finale · Earn Last Light and play it at the stadium."}</p>}
+            </div>
+            {VENUES.map((venue, index) => {
+              const locked = !unlocked.includes(venue);
+              const active = data.selectedVenueId === venue.id;
+              const played = data.clearedVenueIds.includes(venue.id);
+              const record = ENCORES[index]!;
+              const earned = data.encoreSongIds.includes(record.songId);
+              return (
+                <button
+                  key={venue.id}
+                  type="button"
+                  className="tour-venue"
+                  disabled={locked}
+                  aria-pressed={active}
+                  onClick={() => onSelectVenue(venue.id)}
+                >
+                  <ShowPoster venueId={venue.id} />
+                  <span>
+                    <strong>{venue.name}</strong>
+                    <small>
+                      {locked ? <><Lock size={12} /> {totalStars >= venue.starsRequired ? "Stars ready" : `${totalStars}/${venue.starsRequired} stars`}
+                        {!data.clearedVenueIds.includes(VENUES[index - 1]!.id) && " · Clear previous gig"}</>
+                        : earned ? <><Disc3 size={14} /> {record.title} · Collected</>
+                        : played ? <><Check size={14} /> Cleared · Encore still locked</>
+                        : <><Music2 size={14} /> Unlock {record.title}</>}
+                    </small>
                   </span>
-                </span>
-              </button>
-            );
-          })}
-        </section>
+                </button>
+              );
+            })}
+          </section>
+          <EncoreTicket data={data} onLoadSong={onLoadSong} />
+        </div>
+        <p className="tour-rules">For 3 stars, reach 75% attack accuracy and finish 75% of any holds. Only your best stars per song count toward the tour.</p>
         <section>
           <h3 className="tour-label"><Award size={15} /> Achievements · {data.unlockedAchievements.length}/{ACHIEVEMENTS.length}</h3>
-          {ACHIEVEMENTS.map((ach) => {
-            const unlocked = data.unlockedAchievements.includes(ach.id);
-            const Icon = awards[ach.id] ?? Award;
-            return (
-              <div className="tour-award" data-earned={unlocked} key={ach.id}>
-                <Icon aria-hidden="true" size={18} />
-                <div><strong>{ach.title}</strong><small>{ach.description}</small></div>
-                {unlocked ? <Check aria-label="Earned" size={15} /> : <Lock aria-label="Locked" size={14} />}
-              </div>
-            );
-          })}
+          <div className="tour-awards">
+            {ACHIEVEMENTS.map((ach) => {
+              const unlocked = data.unlockedAchievements.includes(ach.id);
+              const Icon = awards[ach.id] ?? Award;
+              return (
+                <div className="tour-award" data-earned={unlocked} key={ach.id}>
+                  <Icon aria-hidden="true" size={18} />
+                  <div><strong>{ach.title}</strong><small>{ach.description}</small></div>
+                  {unlocked ? <Check aria-label="Earned" size={15} /> : <Lock aria-label="Locked" size={14} />}
+                </div>
+              );
+            })}
+          </div>
         </section>
       </div>
     </div>

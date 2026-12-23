@@ -57,13 +57,18 @@ server running, use the commands below.
   This also runs against a built server given its origin as the first argument.
 - `npm run test:career` starts with an empty save and uses a controlled song
   clock. The same 16 attacks earn zero stars on short taps and five on full
-  holds. The club invitation and venue must persist through reload.
+  holds. The club invitation, venue and unlocked song must persist through
+  reload. The test plays each encore on Chill, triggers Overdrive at the
+  amphitheater and earns platinum on Last Light. A second reload checks
+  the complete collection and a return to the garage.
 - `npm run test:tour` restores an older save, toggles scenery and replays
   the same score in all five venues.
 - `npm run test:graphics -- http://127.0.0.1:8082 --desktop-only` checks
   rendering, audio analysis, strum cues and reduced motion.
 
 The keyboard sweep uses one simulated key per lane. It exercises every keys
-chart at all 16 practice speeds and all three difficulties. The MIDI octave
+chart at all 16 practice speeds and all three difficulties. The encore
+sweep covers 960 combinations across five songs and four instruments,
+including a 40 ms lift between attacks on the same key. The MIDI octave
 test keeps two different physical notes sounding at once. Neither test
 measures input latency on a musician's hardware.

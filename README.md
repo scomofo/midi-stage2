@@ -50,6 +50,29 @@ Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
 or choose an unlocked venue in **World Tour**. Practice and autoplay leave
 career records alone. Older saves retain previously unlocked rooms.
 
+### Collect the five encores
+
+Open **World Tour** and choose **Load First Rehearsal** for a two-key start.
+Earn at least three stars and meet the venue goal in the same full set.
+Take the new song to the next room with **Go to**, or return to any
+unlocked stage later. You can clear the tour without these bonus goals.
+
+| Stage | Goal | Song you keep | Tempo |
+| --- | --- | --- | --- |
+| The Rehearsal Garage | Reach an eight-note streak on one part | First Sparks | 96 BPM |
+| Neon Circuit Club | Land 12 Perfect hits across the band | Neon Relay | 120 BPM |
+| Metropolis Music Hall | Reach 90% attack accuracy | Velvet Hour | 80 BPM |
+| Sunburst Amphitheater | Activate Overdrive at 30% charge with Shift + Enter | Daybreak | 108 BPM |
+| World Arena Stadium | Hit every note and finish every hold | Last Light | 132 BPM |
+
+Earn three stars on **Last Light** in **World Arena Stadium** for a platinum
+record. Download your tour poster from the results or the stadium in
+**World Tour**. Your browser draws it locally with your stars, career score
+and encore collection. The finale brings back the two-note opening from **First Sparks**.
+On Chill, the keyboard parts grow from two lanes to four over the five songs.
+Every encore has drums, keys, guitar and bass at all three difficulties.
+The setlist, stage finder and section practice all include your earned tracks.
+
 **Focus stage** gives the band and highways the full width of the window.
 The beams, crowd and performers follow the song while the strike line stays put.
 Choose **The room → Calm** for a still stage, or switch off **Tour scenery**
@@ -59,7 +82,7 @@ for the visual cues and desktop test guide.
 ## How it works
 
 - Pick a song from the setlist and a lineup of 1–4 players on drums, keys,
-  guitar and bass. Ten songs have keys parts, totaling 12:30 at original tempo.
+  guitar and bass. Ten starting songs have keys parts, plus five earnable encores.
   **Backline Drive** adds two dedicated guitar arrangements.
 - After **House Lights Live** or the beginner rehearsal on solo Chill keys,
   **Paper Planes** keeps E and G on A and S. **Copper Wire** adds stop-time
@@ -93,7 +116,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
-| `npm run test:career` | Empty save, early releases, earned invitation and venue reload on desktop |
+| `npm run test:career` | Empty save, early releases, all five encores, platinum finale and reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |

@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useRef } from "react";
-import { ArrowRight, Cable, Eye, Keyboard, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
+import { useEffect, useMemo, useRef, type CSSProperties } from "react";
+import { ArrowRight, Cable, Check, Disc3, Eye, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
 import type { PracticeRecommendation } from "@/lib/midi-stage/practice-recommendation";
-import { VENUES, getTourProgress, type CareerData, type TourResult } from "@/lib/midi-stage/career";
+import { ENCORES, FINALE_ID, VENUES, getTourProgress, type CareerData, type TourResult } from "@/lib/midi-stage/career";
 import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
+import { PlatinumDownload } from "./platinum-download";
 
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
@@ -119,8 +120,11 @@ type SessionOverlayProps = {
   songName: string;
   song?: Song;
   career: CareerData;
+  activeVenueId: string;
+  encoreUnavailable?: string;
   careerSaveFailed: boolean;
   onVisitVenue: (venueId: string) => void;
+  onLoadSong: (songId: string, venueId: string) => void;
   nextSongName: string;
   busy: boolean;
   demo: boolean;
@@ -149,10 +153,11 @@ type SessionOverlayProps = {
 };
 
 function TourProgress({
-  career, careerSaveFailed, onVisitVenue, busy, tour, holdTargets,
-}: Pick<SessionOverlayProps, "career" | "careerSaveFailed" | "onVisitVenue" | "busy"> & { tour: TourResult; holdTargets: number }) {
+  career, careerSaveFailed, onVisitVenue, onLoadSong, busy, tour, holdTargets,
+}: Pick<SessionOverlayProps, "career" | "careerSaveFailed" | "onVisitVenue" | "onLoadSong" | "busy"> & { tour: TourResult; holdTargets: number }) {
   const { totalStars, current, next, needed, cleared, complete } = getTourProgress(career);
   const visit = !cleared && current.id !== career.selectedVenueId;
+  const reward = tour.encore?.earned && ENCORES.find((item) => item.venueId === tour.venueId);
   const goal = cleared && next
     ? `Earn ${needed} more ${needed === 1 ? "star" : "stars"} for ${next.name}.`
     : `Earn 3 stars at ${current.name}.`;
@@ -168,15 +173,54 @@ function TourProgress({
       </div>
       <strong>{headline}</strong>
       {!tour.credited && <p>No tour credit for this set.</p>}
-      {tour.unlocked
+      {visit && reward
+        ? <p>Take your new song, {reward.title}, to {current.name}.</p>
+        : tour.unlocked
         ? <p>Take the stage there for your next three-star show.</p>
         : !complete && (cleared
         ? <p>{tour.cleared && goal} Try another song or improve your best stars.</p>
         : <p>For 3 stars, reach 75% attack accuracy{holdTargets > 0 && " and finish 75% of holds"}.</p>)}
-      {visit && <Button type="button" variant="secondary" onClick={() => onVisitVenue(current.id)} disabled={busy}>
+      {visit && <Button type="button" variant={reward ? "primary" : "secondary"}
+        onClick={() => reward ? onLoadSong(reward.songId, current.id) : onVisitVenue(current.id)} disabled={busy}>
         Go to {current.name}<ArrowRight size={16} aria-hidden="true" />
       </Button>}
       {careerSaveFailed && <p role="status">Tour progress is available for this visit only.</p>}
+    </section>
+  );
+}
+
+function EncoreReport({ tour, career, onLoadSong, busy, song, encoreUnavailable }: Pick<SessionOverlayProps,
+  "career" | "onLoadSong" | "busy" | "song" | "encoreUnavailable"> & { tour: TourResult }) {
+  const index = ENCORES.findIndex((item) => item.venueId === tour.venueId);
+  const track = ENCORES[index];
+  if (!track) return null;
+  const finale = track.songId === FINALE_ID && song?.id === FINALE_ID && !career.finaleCleared;
+  if (!tour.encore && !tour.platinum && !finale) return null;
+  const { current, cleared } = getTourProgress(career);
+  const earned = tour.encore?.earned;
+  const canLoad = earned && (cleared || current.id === career.selectedVenueId);
+  return (
+    <section className="session-encore" aria-label="Encore result" data-platinum={tour.platinum}>
+      <div className="tour-record" data-earned={Boolean(earned || tour.platinum)} data-platinum={tour.platinum}>
+        <div className="tour-vinyl" aria-hidden="true" style={{ "--label": VENUES[index]!.primaryColor } as CSSProperties}>
+          {tour.platinum ? <Trophy /> : earned ? <Check /> : <Lock />}
+        </div>
+        <div>
+          <span className="tour-label">{tour.platinum ? "Platinum record" : finale ? "Finale" : earned ? "Encore unlocked" : "Encore challenge"}</span>
+          <h4>{track.title}</h4>
+          <p>{tour.platinum ? `All five stages cleared · ${career.encoreSongIds.length}/5 encores collected`
+            : finale ? "Earn 3 stars on this song at the stadium for platinum."
+            : earned && track.songId === FINALE_ID ? "Play this finale here for 3 stars to earn a platinum record."
+            : earned ? `${tour.encore?.detail} · Added to your setlist`
+            : encoreUnavailable ? `${encoreUnavailable} Try First Rehearsal here.`
+            : tour.encore?.met ? "Goal met. Earn 3 stars in the same set to unlock the song."
+            : <>{tour.encore?.detail}. {track.goal} Earn 3 stars in the same set.</>}</p>
+        </div>
+      </div>
+      {tour.platinum && <PlatinumDownload career={career} />}
+      {canLoad && <Button type="button" onClick={() => onLoadSong(track.songId, track.venueId)} disabled={busy}>
+        Load {track.title}<ArrowRight size={16} aria-hidden="true" />
+      </Button>}
     </section>
   );
 }
@@ -303,8 +347,11 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOver
 export function SessionOverlay({
   song,
   career,
+  activeVenueId,
+  encoreUnavailable,
   careerSaveFailed,
   onVisitVenue,
+  onLoadSong,
   mode,
   songName,
   nextSongName,
@@ -331,9 +378,11 @@ export function SessionOverlay({
   onPractice,
   allowPauseFocus = true,
 }: SessionOverlayProps) {
-  const venueId = results?.tour?.venueId ?? career.selectedVenueId;
+  const venueId = results?.tour?.venueId ?? activeVenueId;
   const venue = VENUES.find((place) => place.id === venueId) ?? VENUES[0]!;
   const goal = getTourProgress(career);
+  const challenge = ENCORES.find((track) => track.venueId === venue.id && !career.encoreSongIds.includes(track.songId));
+  const finale = venue.id === "world-arena" && song?.id === FINALE_ID && !practice;
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
   const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
@@ -419,7 +468,9 @@ export function SessionOverlay({
               {results.practice ? "PRACTICE COMPLETE" : "SET COMPLETE"}{results.demo ? " · AUTOPLAY" : ""}
             </div>
             <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1} aria-describedby="session-result-summary">
-              {results.demo
+              {results.tour?.platinum
+                ? "You went platinum."
+                : results.demo
                 ? "Now make it yours."
                 : results.practice
                   ? "One passage stronger."
@@ -438,6 +489,7 @@ export function SessionOverlay({
               {" "}Attack accuracy {attackPercent} percent.
               {results.holdTargets > 0 && ` ${results.holds} of ${results.holdTargets} holds completed.`}
               {results.tour?.unlocked && ` ${results.tour.unlocked.name} unlocked.`}
+              {results.tour?.encore?.earned && ` Encore unlocked. ${ENCORES.find((track) => track.venueId === venue.id)?.title} is in your setlist.`}
               {" "}{runContext}.
               {results.practice ? ` ${results.practice.name}, take ${results.practice.pass}. Practice score not saved.` : ""}
               {!results.practice && results.newBest && !results.bestSaved ? " Could not save your personal best on this device. Your score is still shown here." : ""}
@@ -514,6 +566,7 @@ export function SessionOverlay({
                   career={career}
                   careerSaveFailed={careerSaveFailed}
                   onVisitVenue={onVisitVenue}
+                  onLoadSong={onLoadSong}
                   busy={busy}
                 />}
                 <dl className="session-judgements" aria-label="Note breakdown">
@@ -545,6 +598,8 @@ export function SessionOverlay({
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
                   <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
                 ) : null}
+                {results.tour && <EncoreReport tour={results.tour} career={career} song={song} busy={busy}
+                  encoreUnavailable={encoreUnavailable} onLoadSong={onLoadSong} />}
                 {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
                 <div className="session-practice-tip">
                   <span>{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>
@@ -570,6 +625,7 @@ export function SessionOverlay({
             <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1} aria-describedby="session-pause-status session-pause-description">Take a breath.</h2>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description" id="session-pause-description">
+              {career.selectedVenueId !== venue.id && `This set stays at ${venue.name}. Your new venue starts with the next set. `}
               {realGuitar
                 ? "Your place is saved. Read the next string and fret before you resume. MIDI note-off ends a sustained hold."
                 : guitarMode
@@ -597,8 +653,8 @@ export function SessionOverlay({
           </>
         ) : (
           <>
-            <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : "YOUR NEXT SESSION"}</div>
-            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>{openingGig ? "Play the hook." : "Take the stage."}</h2>
+            <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : finale ? "WORLD TOUR · FINALE" : career.encoreSongIds.includes(song?.id ?? "") ? "WORLD TOUR · ENCORE" : "YOUR NEXT SESSION"}</div>
+            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>{openingGig ? "Play the hook." : finale ? "One last song." : "Take the stage."}</h2>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description">
               {realGuitar
@@ -624,6 +680,16 @@ export function SessionOverlay({
                 {realGuitar ? "Play along" : "Watch the house"}
               </Button>
             </div>
+            {!practice && (challenge || finale) && <div className="session-encore-goal">
+              <Disc3 aria-hidden="true" size={20} />
+              <div>
+                <strong>{finale ? career.finaleCleared ? "Platinum record earned" : "Play for platinum" : `Unlock ${challenge?.title}`}</strong>
+                <p>{finale ? career.finaleCleared ? "Return for another stadium encore." : "Earn 3 stars on Last Light at the stadium."
+                  : encoreUnavailable ?? `${challenge?.goal} Earn 3 stars in the same set.`}</p>
+                {challenge && encoreUnavailable && <Button type="button" variant="secondary" size="sm"
+                  onClick={() => onLoadSong("first-rehearsal", venueId)} disabled={busy}>Load First Rehearsal</Button>}
+              </div>
+            </div>}
             <div className="session-first-time">
               <span>{guitarMode || realGuitar ? "Warm up on keys instead?" : "First time on stage?"}</span>
               <Button type="button" variant="ghost" onClick={onQuickStart} disabled={busy}>

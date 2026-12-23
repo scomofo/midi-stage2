@@ -40,6 +40,11 @@ function fixture() {
   const context = {
     state: "running",
     currentTime: 10,
+    createOscillator() {
+      const node = Object.assign(new TestSource(), { frequency: parameter() });
+      sources.push(node);
+      return node;
+    },
     createBufferSource() {
       const node = new TestSource();
       sources.push(node);
@@ -64,6 +69,23 @@ function fixture() {
 }
 
 describe("crowd audio", () => {
+  it("routes unlock and platinum cues through the audience bus and silences them on restart", () => {
+    for (const platinum of [false, true]) {
+      const { engine, crowd, context, sources, gains } = fixture();
+      engine.encoreSting(platinum);
+      engine.setCrowdLevel(0.8);
+      engine.setVolume(0);
+      engine.encoreSting(platinum);
+      assert.equal(sources.length, 0);
+      engine.setVolume(0.5);
+      engine.encoreSting(platinum);
+      assert.equal(sources.length, platinum ? 8 : 4);
+      assert.ok(gains.every((gain) => gain.destinations[0] === crowd));
+      engine.stop();
+      assert.ok(sources.every((node) => node.stops.at(-1) === context.currentTime + 0.05));
+    }
+  });
+
   it("honors the independent crowd level and master mute", () => {
     const { engine, crowd, master, sources, gains } = fixture();
     engine.crowdCheer(1, 0.5);

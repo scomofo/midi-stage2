@@ -378,6 +378,21 @@ export class AudioEngine {
     src.stop(until);
   }
 
+  // Echo the first rehearsal's E–G hook. The stadium ending lifts the
+  // third to G♯, as in the closing chord of Last Light. Use the audience
+  // bus so Calm, crowd level and the normal stop envelopes all apply.
+  encoreSting(platinum: boolean) {
+    const bus = this.buses.crowd;
+    if (!this.ctx || this.ctx.state !== "running" || !bus || !this.crowdLevel || !this.volume) return;
+    const start = this.ctx.currentTime + 0.12;
+    const pitches = platinum ? [64, 67, 71, 76, 80, 83, 88] : [64, 67, 71, 76];
+    pitches.forEach((pitch, i) => {
+      const resolution = i === pitches.length - 1;
+      this.tone("keys", pitch, resolution ? 97 : 84, start + i * 0.12, resolution ? 0.73 : 0.23, 0.6, bus);
+    });
+    if (platinum) this.tone("bass", 40, 92, start + 0.48, 1, 0.55, bus);
+  }
+
   overdriveSting() {
     if (!this.ctx || this.ctx.state !== "running") return;
     const ctx = this.ctx;

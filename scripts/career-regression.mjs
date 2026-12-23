@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// Earn the first invitation from an empty browser. Only the song clock is
+// Play the tour from an empty browser to platinum. Only the song clock is
 // controlled. Keyboard input, judgment, results and writes all use the app.
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
@@ -12,7 +12,7 @@ if (output) {
   assert.ok(output === '/workspace/screenshots' || output.startsWith('/workspace/screenshots/'));
   await mkdir(output, { recursive: true });
 }
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
+const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--disable-accelerated-2d-canvas'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   const errors = [];
@@ -86,6 +86,7 @@ try {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await observeStage();
   assert.equal(await readCareer(), null);
+  assert.equal(await page.getByRole('button', { name: 'Download tour poster' }).count(), 0);
   assert.equal(await page.evaluate(() => window.careerProbe.stage.activeVenue.id), 'garage');
   await playRehearsal(false);
   assert.equal(await readCareer(), null, 'perfect attacks alone must not save tour progress');
@@ -97,12 +98,15 @@ try {
   await playRehearsal(true);
   assert.equal(await results.locator('.session-stars').getAttribute('aria-label'), '5 out of 5 stars');
   const earned = await readCareer();
+  assert.deepEqual(earned.encoreSongIds, ['encore-ignition']);
+  assert.match(await results.locator('.session-encore').innerText(), /First Sparks/);
   assert.deepEqual(earned.songStars, { 'first-rehearsal': 5 });
   assert.deepEqual(earned.clearedVenueIds, ['garage']);
   assert.ok(earned.unlockedAchievements.includes('first_gig'));
   assert.ok(earned.unlockedAchievements.includes('flawless_virtuoso'));
   assert.equal(earned.selectedVenueId, 'garage', 'the player chooses when to change venue');
   await invitation.click();
+  await page.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
   await page.locator('[data-session-overlay="ready"] .session-ticket-label', { hasText: 'Neon Circuit Club' }).waitFor();
   await page.waitForFunction(() => window.careerProbe.stage.activeVenue.id === 'neon-club');
   const saved = await readCareer();
@@ -113,15 +117,115 @@ try {
   assert.deepEqual(await readCareer(), saved);
   assert.equal(await page.evaluate(() => window.careerProbe.stage.activeVenue.id), 'neon-club');
   assert.match(await page.locator('.session-ticket-label').textContent(), /Neon Circuit Club/);
+  assert.equal(await page.locator('.session-song').textContent(), 'First Sparks');
   await page.getByRole('button', { name: 'World Tour Career' }).click();
   const panel = page.getByRole('dialog', { name: 'Hall of Fame & Venues' });
   assert.equal(await panel.getByRole('button', { name: /Neon Circuit Club/ }).getAttribute('aria-pressed'), 'true');
   assert.equal(await panel.getByRole('button', { name: /Metropolis Music Hall/ }).isDisabled(), true);
   assert.match(await panel.locator('.tour-objective').innerText(), /5\/7 stars/);
   if (output) await page.screenshot({ path: join(output, 'career-reloaded.png') });
+  await panel.getByRole('button', { name: 'Load First Sparks' }).click();
+  const ready = page.locator('[data-session-overlay="ready"]');
+  const journey = [
+    ['First Sparks', 'neon-club', 'encore-afterglow', 'Metropolis Music Hall'],
+    ['Neon Relay', 'music-hall', 'encore-velvet', 'Sunburst Amphitheater'],
+    ['Velvet Hour', 'amphitheater', 'encore-sundown', 'World Arena Stadium'],
+    ['Daybreak', 'world-arena', 'encore-headliner'],
+    ['Last Light', 'world-arena'],
+  ];
+  const collected = ['encore-ignition'];
+  for (const [title, venueId, reward, next] of journey) {
+    await ready.locator('.session-song', { hasText: title }).waitFor();
+    await clock(-1);
+    await ready.locator('[data-session-primary]').click();
+    await page.waitForFunction(([name, id]) => {
+      const { stage } = window.careerProbe;
+      return stage.status === 'playing' && !stage.demo && stage.song.name === name && stage.activeVenue.id === id;
+    }, [title, venueId]);
+    const events = await page.evaluate(() => {
+      const notes = window.careerProbe.stage.judges.get('keys').notes;
+      return notes.flatMap(({ time, duration, lane }) => {
+        const key = ['a', 's', 'w', 'e'][lane];
+        return [{ time, key, down: true }, { time: time + duration, key, down: false }];
+      }).sort((a, b) => a.time - b.time || Number(a.down) - Number(b.down));
+    });
+    assert.ok(events.length >= 48 && events.every((event) => event.key), title);
+    // Keep using the window's keyboard handlers. Dispatch short phrases
+    // between frames so slow CI runners don't need 1,300 protocol trips.
+    for (let i = 0; i < events.length; i += 10) {
+      await page.evaluate((phrase) => {
+        for (const { time, down, key } of phrase) {
+          window.careerProbe.time = time;
+          document.body.dispatchEvent(new KeyboardEvent(down ? 'keydown' : 'keyup', {
+            code: 'Key' + key.toUpperCase(), key, bubbles: true, cancelable: true,
+          }));
+        }
+      }, events.slice(i, i + 10));
+      if (i === 20 && reward) {
+        if (venueId === 'amphitheater') await page.keyboard.press('Shift+Enter');
+        await page.locator('[data-encore-goal].accent').waitFor();
+        if (venueId === 'neon-club') {
+          await page.getByRole('button', { name: 'World Tour Career' }).click();
+          await panel.getByRole('button', { name: /Rehearsal Garage/ }).click();
+          await page.keyboard.press('Escape');
+          assert.equal((await readCareer()).selectedVenueId, 'garage');
+          const paused = page.locator('[data-session-overlay="paused"]');
+          await paused.locator('.session-ticket-label', { hasText: 'Neon Circuit Club' }).waitFor();
+          await paused.getByRole('button', { name: 'Resume set', exact: true }).click();
+          await page.waitForFunction(() => window.careerProbe.stage.status === 'playing');
+          assert.equal(await page.evaluate(() => window.careerProbe.stage.activeVenue.id), venueId);
+        }
+      }
+    }
+    if (output && !reward) await page.screenshot({ path: join(output, 'career-stadium.png') });
+    await clock(await page.evaluate(() => window.careerProbe.stage.song.duration + 1));
+    await progress.waitFor();
+    assert.equal(await results.locator('.session-stars').getAttribute('aria-label'), '5 out of 5 stars', title);
+    const data = await readCareer();
+    if (reward) collected.push(reward);
+    assert.deepEqual(data.encoreSongIds, collected);
+    assert.equal(data.finaleCleared, !reward);
+    console.log('Played', title, 'at', venueId, '·', collected.length, 'encores collected');
+    if (next) await progress.getByRole('button', { name: 'Go to ' + next }).click();
+    else if (reward) await results.getByRole('button', { name: 'Load Last Light' }).click();
+    else {
+      await results.getByRole('heading', { name: 'You went platinum.' }).waitFor();
+      if (output) await results.locator('.session-panel').screenshot({ path: join(output, 'career-platinum.png') });
+      const downloading = page.waitForEvent('download');
+      await results.getByRole('button', { name: 'Download tour poster' }).click();
+      const poster = await downloading;
+      const bytes = await readFile(await poster.path());
+      assert.equal(bytes.toString('ascii', 1, 4), 'PNG');
+      assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [2400, 3600]);
+      if (output) await poster.saveAs(join(output, poster.suggestedFilename()));
+    }
+  }
+  const complete = await readCareer();
+  assert.equal(complete.clearedVenueIds.length, 5);
+  assert.equal(Object.keys(complete.songStars).length, 6);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready.locator('.session-song', { hasText: 'Last Light' }).waitFor();
+  await page.getByRole('button', { name: 'World Tour Career' }).click();
+  await panel.locator('.tour-record[data-platinum="true"]').waitFor();
+  await panel.getByRole('button', { name: 'Download tour poster' }).waitFor();
+  assert.deepEqual(await readCareer(), complete);
+  await panel.getByRole('button', { name: /Rehearsal Garage/ }).click();
+  await panel.getByRole('button', { name: 'Load First Sparks' }).click();
+  await ready.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
+  assert.equal((await readCareer()).selectedVenueId, 'garage');
+  const section = page.getByRole('combobox', { name: 'Practice section', exact: true });
+  await section.selectOption({ index: 1 });
+  const passage = await section.inputValue();
+  await ready.locator('[data-session-primary]').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('midi-stage/rehearsal-bookmark'))?.songId === 'encore-ignition');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: /^Continue rehearsal:/ }).click();
+  await ready.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
+  assert.equal(await section.inputValue(), passage);
+  assert.deepEqual((await readCareer()).songStars, complete.songStars);
   for (const message of platformErrors) console.warn('Platform extension unavailable:', message);
   assert.deepEqual(errors, []);
-  console.log('Career passed: broken sustains, full retry, first invitation, venue selection and clean reload.');
+  console.log('Career passed: failed sustains, retry, all five earned songs, Overdrive, platinum, reload and revisit.');
 } finally {
   await browser.close();
 }

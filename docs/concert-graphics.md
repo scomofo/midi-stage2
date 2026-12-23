@@ -1,6 +1,8 @@
 # World Tour graphics and strum guide
 
-Open **World Tour** and select an unlocked venue. The stage changes immediately.
+Open **World Tour** and select an unlocked venue. The stage changes immediately
+in setup. A paused performance keeps its original venue and rewards through
+the last note. Your new selection applies to the next set.
 The Rehearsal Garage is open from the start. Earn three stars in each room. Career totals unlock Neon Circuit Club
 at 3, Metropolis Music Hall at 7, Sunburst Amphitheater at 12 and World Arena
 Stadium at 18. The game saves your selection in this browser.
@@ -28,6 +30,13 @@ Venue previews come from `public/art/venues/`. The setlist and tickets add a
 local pattern based on note counts per bar, grouping adjacent bars on long
 charts. This uses chart data and works without access to the recording.
 The live stage draws independently of the preview files.
+
+`tour-celebration.ts` adds a distinct light pattern in each room during
+streaks, Overdrive and encore transitions. The last four beats of a full
+encore trigger a closing cue. Last Light adds two staggered firework bursts
+above the band. The effects follow the song clock and freeze during pause.
+Calm, reduced motion, disabled Tour scenery and zero light intensity suppress
+these cues. The unlock melody and final cadence use the crowd volume control.
 
 ## From record sleeve to stage
 

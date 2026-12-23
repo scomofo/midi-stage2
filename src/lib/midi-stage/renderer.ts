@@ -1,5 +1,6 @@
 import { createTourArt } from "./tour-art";
 import { paintTourBand } from "./tour-band";
+import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
@@ -314,6 +315,7 @@ export class StageRenderer {
       ctx.fillStyle = hexA("#060b17", dim);
       ctx.fillRect(0, 0, w, h);
       paintTourRig(ctx, w, h, state, this.cue, boost);
+      if (!quiet) paintTourCelebration(ctx, w, h, state, this.cue.sectionProgress);
     } else {
       this.paintHouse(state);
       this.paintTruss(state);

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { checkNewAchievements, getTourProgress, newCareer, parseCareer, VENUES } from "./career.ts";
+import { checkNewAchievements, encoreBlocker, getTourProgress, newCareer, parseCareer, suggestedSet, ENCORES, FINALE_ID, VENUES } from "./career.ts";
+import { makeEncoreSongs } from "./encore-songs.ts";
 import { defaultPlayers, Judge, makeChart } from "./engine.ts";
 import { makeFirstRehearsal } from "./songs.ts";
 
@@ -11,6 +12,8 @@ const performance = {
   score: 1000,
   accuracy: 98,
   hits: 16,
+  perfect: 16,
+  miss: 0,
   holds: 16,
   holdTargets: 16,
   maxCombo: 16,
@@ -19,6 +22,81 @@ const performance = {
 } as const;
 
 describe("career results", () => {
+  it("checks what each lineup can achieve before asking for an encore", () => {
+    assert.ok(encoreBlocker("garage", [5, 5], true));
+    assert.equal(encoreBlocker("garage", [1, 8], true), undefined);
+    assert.ok(encoreBlocker("neon-club", [5, 6], true));
+    assert.equal(encoreBlocker("neon-club", [5, 7], true), undefined);
+    assert.ok(encoreBlocker("music-hall", [], true));
+    assert.ok(encoreBlocker("amphitheater", [50], false));
+    assert.ok(encoreBlocker("amphitheater", [8, 8], true));
+    assert.equal(encoreBlocker("amphitheater", [9], true), undefined);
+    assert.equal(encoreBlocker("world-arena", [1], true), undefined);
+  });
+
+  it("links every venue to a playable song without requiring a previous encore", () => {
+    const shows = makeEncoreSongs("chill");
+    assert.deepEqual(ENCORES.map(e => e.venueId), VENUES.map(v => v.id));
+    assert.deepEqual(ENCORES.map(e => [e.songId, e.title]), shows.map(s => [s.id, s.name]));
+    let career = newCareer();
+    for (const [index, { venueId, songId }] of ENCORES.entries()) {
+      assert.equal(suggestedSet(newCareer(), venueId).songId, "first-rehearsal");
+      const previous = suggestedSet(career, venueId);
+      assert.equal(previous.songId, shows[index - 1]?.id ?? "first-rehearsal");
+      assert.equal(getTourProgress(career).current.id, venueId);
+      const session = { ...performance, venueId, songId: previous.songId };
+      const show = checkNewAchievements(career, session);
+      assert.ok(show.tour?.encore?.earned);
+      assert.ok(!career.encoreSongIds.includes(songId));
+      career = parseCareer(JSON.stringify(show.updatedData));
+      assert.ok(career.encoreSongIds.includes(songId));
+      assert.equal(checkNewAchievements(career, session).tour?.encore, undefined);
+    }
+    assert.equal(career.encoreSongIds.length, 5);
+    assert.equal(career.finaleCleared, false);
+    const closer = { ...performance, songId: FINALE_ID, venueId: "world-arena" };
+    for (const set of [{ ...closer, venueId: "garage" }, { ...closer, accuracy: 74.99 }]) {
+      assert.equal(checkNewAchievements(career, set).updatedData.finaleCleared, false);
+    }
+    const win = checkNewAchievements(career, { ...closer, accuracy: 75 });
+    assert.equal(win.tour?.platinum, true);
+    const saved = parseCareer(JSON.stringify(win.updatedData));
+    assert.ok(saved.finaleCleared);
+    assert.equal(checkNewAchievements(saved, closer).tour?.platinum, undefined);
+  });
+
+  it("keeps stars and optional challenges independent and supports revisits", () => {
+    const nearMisses = [{ maxCombo: 7 }, { perfect: 11 }, { accuracy: 89.99 }, { overdriveActivated: false }, { miss: 1 }];
+    let career = parseCareer(JSON.stringify({ songStars: { a: 5, b: 5, c: 5, d: 5 } }));
+    for (const [index, venue] of VENUES.entries()) {
+      const set = { ...performance, venueId: venue.id };
+      const below = checkNewAchievements(career, { ...set, accuracy: 74.99 });
+      assert.equal(below.tour?.encore?.earned, false);
+      const missed = checkNewAchievements(career, { ...set, ...nearMisses[index] });
+      assert.ok(missed.tour!.stars >= 3);
+      assert.equal(missed.tour?.encore?.met, false);
+      assert.deepEqual(missed.updatedData.encoreSongIds, []);
+      career = missed.updatedData;
+    }
+    assert.ok(getTourProgress(career).complete);
+    assert.equal(checkNewAchievements(career, { ...performance, venueId: "world-arena", holds: 15 }).tour?.encore?.earned, false);
+    const revisit = checkNewAchievements(career, { ...performance, maxCombo: 8 });
+    assert.equal(revisit.tour?.gained, 0);
+    assert.deepEqual(revisit.updatedData.encoreSongIds, ["encore-ignition"]);
+    assert.deepEqual(career.encoreSongIds, []);
+  });
+
+  it("discards fake rewards, duplicate records and platinum without a qualifying finale", () => {
+    const locked = checkNewAchievements(newCareer(), { ...performance, venueId: "world-arena" });
+    assert.deepEqual(locked.updatedData.encoreSongIds, []);
+    const old = parseCareer(JSON.stringify({ songStars: { a: 5 }, encoreSongIds: ["encore-ignition"] }));
+    assert.deepEqual(old.encoreSongIds, []);
+    const saved = parseCareer(JSON.stringify({ ...old, finaleCleared: true,
+      encoreSongIds: ["unknown", FINALE_ID, "encore-ignition", "encore-ignition", "encore-afterglow"] }));
+    assert.deepEqual(saved.encoreSongIds, ["encore-ignition"]);
+    assert.equal(saved.finaleCleared, false);
+  });
+
   it("leaves a new career untouched by autoplay, practice and empty or passive sets", () => {
     const initial = newCareer();
     for (const mode of ["practice", "autoplay"] as const) {

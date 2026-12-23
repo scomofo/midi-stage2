@@ -1,5 +1,5 @@
 import type { GuitarCandidateDecisions, ShortChordCandidate } from "@/lib/midi-stage/guitar-short-chord-audit";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Check,
@@ -13,10 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { AudioSourcePreview } from "./audio-source-preview";
 import { GuitarImportReview } from "./guitar-import-review";
-import { AudioDraftStudio } from "./audio-draft-studio";
 import { AudioStemImport } from "./audio-stem-import";
 import { FullBandStemImport } from "./full-band-stem-import";
-import { FullBandDraftReview } from "./full-band-draft-review";
 import type { FullBandStemFiles } from "@/lib/midi-stage/multi-stem-import";
 import type { SharedChart } from "@/lib/midi-stage/chart-format";
 import { isReviewableDrumDraft } from "@/lib/midi-stage/drum-chart-review";
@@ -30,6 +28,11 @@ import { formatTime } from "@/lib/midi-stage/engine";
 import { LABELS } from "@/lib/midi-stage/songs";
 import { INSTRUMENTS, type Instrument } from "@/lib/midi-stage/types";
 import { cn } from "@/lib/utils";
+
+// Opening the game or browsing songs doesn't need the transcription editors.
+// Keep the dialog, file controls and preview mounted while an editor loads.
+const AudioDraftStudio = lazy(async () => ({ default: (await import("./audio-draft-studio")).AudioDraftStudio }));
+const FullBandDraftReview = lazy(async () => ({ default: (await import("./full-band-draft-review")).FullBandDraftReview }));
 
 type SongLibraryPanelProps = {
   candidate: {
@@ -400,17 +403,19 @@ export function SongLibraryPanel({
             {!fullBandDraft && !estimatedDraft && candidate.kind === "audio" && candidate.audioFile ? (
               <AudioSourcePreview file={candidate.audioFile} disabled={busy} />
             ) : null}
-            {fullBandDraft && candidate.chart && onReviewApply && onReviewPending ? (
-              <FullBandDraftReview key={reviewKey} chart={candidate.chart} guitarCandidates={candidate.guitarCandidates} guitarReviewDecisions={candidate.guitarReviewDecisions} audioFile={candidate.audioFile} buffer={candidate.buffer}
-                disabled={busy} onApply={onReviewApply} onPendingChange={onReviewPending} />
-            ) : null}
+            <Suspense fallback={<p role="status" className="text-sm text-muted">Loading the chart editor…</p>}>
+              {fullBandDraft && candidate.chart && onReviewApply && onReviewPending ? (
+                <FullBandDraftReview key={reviewKey} chart={candidate.chart} guitarCandidates={candidate.guitarCandidates} guitarReviewDecisions={candidate.guitarReviewDecisions} audioFile={candidate.audioFile} buffer={candidate.buffer}
+                  disabled={busy} onApply={onReviewApply} onPendingChange={onReviewPending} />
+              ) : null}
+              {!fullBandDraft && (audioDraft || guitarDraft) && candidate.chart && onReviewApply && onReviewPending ? (
+                <AudioDraftStudio key={reviewKey} chart={candidate.chart} guitarCandidates={candidate.guitarCandidates} guitarReviewDecisions={candidate.guitarReviewDecisions} disabled={busy} instrument={guitarDraft ? "guitar" : bassDraft ? "bass" : keysDraft ? "keys" : "drums"}
+                  audioFile={candidate.audioFile} buffer={candidate.buffer} onApply={onReviewApply} onPendingChange={onReviewPending} />
+              ) : null}
+            </Suspense>
             {!fullBandDraft && !guitarDraft && candidate.chart?.guitarMode === "strings" && onReviewApply && onReviewPending ? (
               <GuitarImportReview key={reviewKey} chart={candidate.chart} disabled={busy} audioAttached={candidate.kind === "audio"}
                 onApply={onReviewApply} onPendingChange={onReviewPending} />
-            ) : null}
-            {!fullBandDraft && (audioDraft || guitarDraft) && candidate.chart && onReviewApply && onReviewPending ? (
-              <AudioDraftStudio key={reviewKey} chart={candidate.chart} guitarCandidates={candidate.guitarCandidates} guitarReviewDecisions={candidate.guitarReviewDecisions} disabled={busy} instrument={guitarDraft ? "guitar" : bassDraft ? "bass" : keysDraft ? "keys" : "drums"}
-                audioFile={candidate.audioFile} buffer={candidate.buffer} onApply={onReviewApply} onPendingChange={onReviewPending} />
             ) : null}
             {candidate.warnings.length > 0 ? (
               <ul
