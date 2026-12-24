@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { drumFixture, drumWav } from './fixtures/drum-draft.mjs';
 import { keyboardFixture } from './fixtures/keyboard-draft.mjs';
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const output = resolve(process.env.SESSION_SCREENSHOT_DIR || '/workspace/screenshots/stem-mixer');
 assert.ok(output.startsWith('/workspace/screenshots/'));
 await mkdir(output, { recursive: true });
@@ -141,6 +141,10 @@ try {
     const gain = (length, expected) => until(() => Math.abs(track(length).gain.gain.value - expected) < 0.001, `gain ${length}s should become ${expected}`);
     const wave = () => { const data = new Float32Array(capture.analyser.fftSize); capture.analyser.getFloatTimeDomainData(data); return data; };
     check(region.querySelector('input[value="original"]').matches(':disabled'), 'source changes require pause');
+    // The master analyser also hears the count-in. Wait for a full window of
+    // post-start samples before testing the mix or pausing the recording.
+    const firstWindow = track(8).at + capture.analyser.fftSize / capture.context.sampleRate;
+    await until(() => capture.context.currentTime >= firstWindow && wave().some(value => Math.abs(value) > 0.001), 'stems should be audible after the count-in');
     click('Solo Keys stem'); await gain(8, 0); await gain(12, 0.25);
     click('Solo Drums stem'); await gain(8, 1);
     click('Mute Keys stem'); await gain(12, 0);
@@ -164,7 +168,8 @@ try {
   const beforeResume = (await starts()).length;
   await start();
   captured = (await starts()).slice(beforeResume);
-  assert.ok(captured.length > 0 && captured.every(track => track.offset > 0), 'resume must not restart at sample zero');
+  assert.deepEqual(captured.map(track => track.length), [8, 12], 'resume must schedule both stems');
+  assert.ok(captured.every(track => track.offset > 0), 'resume must not restart at sample zero');
   assert.equal(new Set(captured.map(track => track.at)).size, 1);
   assert.equal(new Set(captured.map(track => track.offset)).size, 1);
   for (const track of captured) assert.ok(Math.abs(track.gain - (track.length === 8 ? 0.49 : 0)) < 0.001);

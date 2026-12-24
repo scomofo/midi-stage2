@@ -91,9 +91,10 @@ when a route is missing or disabled.
 
 With a usable route, **Start set** scores exact pitches. Ordinary MIDI does not
 verify physical string choice. A regular guitar cable/audio interface does not
-provide MIDI; microphone pitch detection and latency calibration remain outside
-this feature. Arcade guitar and other song controls keep their existing input
-rules.
+provide MIDI. Microphone pitch detection is unavailable. To adjust timing, open
+**Soundcheck → Calibrate timing**, select the guitar MIDI input and play one
+note per click. The same correction applies to all strings. Arcade guitar uses
+the computer keyboard profile for keyboard strums.
 
 ## Verification
 

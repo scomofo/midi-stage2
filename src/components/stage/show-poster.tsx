@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { VENUES } from "@/lib/midi-stage/career";
 import type { Song } from "@/lib/midi-stage/types";
 import "./show-poster.css";
@@ -30,7 +31,9 @@ export const ShowPoster = memo(function ShowPoster({ song, venueId, className }:
   const bars = useMemo(() => song ? densityBars(song) : [], [song]);
   return (
     <span className={`show-poster ${className ?? ""}`} aria-hidden="true">
-      <img alt="" src={`/art/venues/${venue.id}.jpg`} width="600" height="264" />
+      {song?.id === LIVE_ID ? (
+        <span className="show-portraits"><i /><i /><i /><i /></span>
+      ) : <img alt="" src={`/art/venues/${venue.id}.jpg`} width="600" height="264" />}
       {bars.length > 1 && (
         <span className="show-poster-bars">
           {bars.map((height, i) => <i key={i} style={{ height: `${height}%` }} />)}

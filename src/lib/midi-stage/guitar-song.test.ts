@@ -87,7 +87,11 @@ describe("Backline Drive optional arcade chart", () => {
   it("appends to the catalog while preserving the established first five songs", () => {
     for (const difficulty of difficulties) {
       const songs = catalog(difficulty);
-      assert.deepEqual(songs.map((song) => song.id), ["open-stage", "first-rehearsal", "neon-circuit", "after-hours", "voltage-run", "backline-drive", "backline-drive-arcade", "overdrive-horizon"]);
+      assert.deepEqual(songs.map((song) => song.id), [
+        "open-stage", "first-rehearsal", "neon-circuit", "after-hours", "voltage-run",
+        "backline-drive", "backline-drive-arcade", "overdrive-horizon",
+        "house-lights-live", "paper-planes", "copper-wire", "satellite-heart",
+      ]);
       const bd = songs.find((song) => song.id === "backline-drive");
       const bda = songs.find((song) => song.id === "backline-drive-arcade");
       assert.equal(bd!.guitarMode, "strings");

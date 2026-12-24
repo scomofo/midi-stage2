@@ -1,0 +1,52 @@
+.riff-guide {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 14px;
+  font: 600 13px var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.riff-guide strong {
+  width: 9ch;
+}
+.riff-lead {
+  background: url("/art/band/house-lights.webp") no-repeat left top / 201%;
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+}
+.riff-lead[data-part="Guitar"] {
+  background-position: left bottom;
+}
+.riff-lead[data-part="Bass"] {
+  background-position: right bottom;
+}
+.riff-lead[data-part="Band"] {
+  background-size: cover;
+}
+.riff-strip {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  flex: 1;
+}
+.riff-strip span {
+  padding-block: 6px;
+  text-align: center;
+  background: var(--color-elevated);
+  color: var(--color-muted);
+  border-radius: 3px;
+}
+.riff-strip [data-note="E"] {
+  background: #5342be;
+  color: #fff;
+}
+.riff-strip [data-note="G"] {
+  background: #ffca44;
+  color: #131825;
+}
+.riff-strip [data-current="true"] {
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}

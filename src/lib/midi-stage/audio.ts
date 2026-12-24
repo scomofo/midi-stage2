@@ -37,6 +37,8 @@ export class AudioEngine {
   song: Song | null = null;
   backingSource: AudioBufferSourceNode | null = null;
   private crowdLevel = 0;
+  private audience?: AudioBuffer;
+  private audienceRequested = false;
   private activeCrowd: { voice: Voice; until: number; strength: number } | null = null;
   private stemGains = new Map<Instrument, GainNode>();
   private stemTracks: Instrument[] = [];
@@ -102,6 +104,7 @@ export class AudioEngine {
     }
     if (this.ctx.state === "suspended") await this.ctx.resume();
     if (this.ctx.state !== "running") throw new Error("Audio could not start. Click Start again.");
+    void this.loadAudience();
   }
 
   setVolume(v: number) {
@@ -113,6 +116,23 @@ export class AudioEngine {
     this.crowdLevel = Number.isFinite(level) ? Math.min(1, Math.max(0, level)) : 0;
     if (this.ctx && this.buses.crowd) {
       this.buses.crowd.gain.setTargetAtTime(this.crowdLevel, this.ctx.currentTime, 0.02);
+      void this.loadAudience();
+    }
+  }
+
+  // Optional stage sound. Never wait for a network request or decoding
+  // before starting a count-in. A late load cannot start a delayed cheer.
+  private async loadAudience() {
+    const ctx = this.ctx;
+    if (!this.crowdLevel || !ctx?.decodeAudioData || this.audienceRequested) return;
+    this.audienceRequested = true;
+    try {
+      const response = await fetch("/audio/tour-audience.mp3");
+      if (!response.ok) return;
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (ctx === this.ctx && buffer.duration >= 4) this.audience = buffer;
+    } catch {
+      // Offline or unsupported codec. The local filtered noise cue stays available.
     }
   }
 
@@ -290,9 +310,10 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
     osc.connect(gain);
     gain.connect(this.master);
-    this.track(osc, gain);
+    const voice = this.track(osc, gain);
     osc.start(start);
     osc.stop(start + 0.05);
+    return voice;
   }
 
   hitSfx(grade: Grade) {
@@ -333,7 +354,7 @@ export class AudioEngine {
       || !Number.isFinite(duration) || !Number.isFinite(intensity) || intensity <= 0) return;
     const ctx = this.ctx;
     const start = ctx.currentTime;
-    const span = Math.min(2.25, Math.max(0.45, duration));
+    let span = Math.min(2.25, Math.max(0.45, duration));
     const strength = Math.min(1, intensity);
     if (this.activeCrowd && start < this.activeCrowd.until) {
       if (this.activeCrowd.strength >= strength) return;
@@ -343,27 +364,39 @@ export class AudioEngine {
     }
 
     const src = ctx.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = true;
-    src.playbackRate.value = 0.88 + strength * 0.14;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.setValueAtTime(620, start);
-    filter.frequency.exponentialRampToValueAtTime(1260, start + span * 0.26);
-    filter.frequency.exponentialRampToValueAtTime(560, start + span);
-    filter.Q.value = 0.85;
-
     const gain = ctx.createGain();
-    const amp = 0.15 * strength;
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(amp, start + span * 0.16);
-    gain.gain.exponentialRampToValueAtTime(amp * 0.53, start + span * 0.32);
-    gain.gain.exponentialRampToValueAtTime(amp * 0.78, start + span * 0.43);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + span);
-
-    src.connect(filter);
-    filter.connect(gain);
+    let offset = 0;
+    let filter: BiquadFilterNode | undefined;
+    if (this.audience) {
+      // A good phrase gets the scattered clapping near the tail. A streak
+      // gets the swell, and Overdrive gets the full attack and a longer tail.
+      offset = strength < 0.3 ? 2.08 : strength < 0.7 ? 0.47 : 0;
+      span = Math.min(this.audience.duration - offset, span * (strength >= 0.7 ? 2.3 : 1.65));
+      src.buffer = this.audience;
+      const amp = 0.64 * strength;
+      gain.gain.linearRampToValueAtTime(amp, start + 0.07);
+      gain.gain.setValueAtTime(amp, start + span * 0.58);
+      gain.gain.linearRampToValueAtTime(0, start + span);
+      src.connect(gain);
+    } else {
+      src.buffer = this.noise;
+      src.loop = true;
+      src.playbackRate.value = 0.88 + strength * 0.14;
+      filter = ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.setValueAtTime(620, start);
+      filter.frequency.exponentialRampToValueAtTime(1260, start + span * 0.26);
+      filter.frequency.exponentialRampToValueAtTime(560, start + span);
+      filter.Q.value = 0.85;
+      const amp = 0.15 * strength;
+      gain.gain.exponentialRampToValueAtTime(amp, start + span * 0.16);
+      gain.gain.exponentialRampToValueAtTime(amp * 0.53, start + span * 0.32);
+      gain.gain.exponentialRampToValueAtTime(amp * 0.78, start + span * 0.43);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + span);
+      src.connect(filter);
+      filter.connect(gain);
+    }
     gain.connect(bus);
 
     const voice = this.track(src, gain, filter);
@@ -374,8 +407,23 @@ export class AudioEngine {
       if (this.activeCrowd?.voice === voice) this.activeCrowd = null;
       ended?.call(src, event);
     };
-    src.start(start);
+    src.start(start, offset);
     src.stop(until);
+  }
+
+  // Echo the first rehearsal's E–G hook. The stadium ending lifts the
+  // third to G♯, as in the closing chord of Last Light. Use the audience
+  // bus so Calm, crowd level and the normal stop envelopes all apply.
+  encoreSting(platinum: boolean) {
+    const bus = this.buses.crowd;
+    if (!this.ctx || this.ctx.state !== "running" || !bus || !this.crowdLevel || !this.volume) return;
+    const start = this.ctx.currentTime + 0.12;
+    const pitches = platinum ? [64, 67, 71, 76, 80, 83, 88] : [64, 67, 71, 76];
+    pitches.forEach((pitch, i) => {
+      const resolution = i === pitches.length - 1;
+      this.tone("keys", pitch, resolution ? 97 : 84, start + i * 0.12, resolution ? 0.73 : 0.23, 0.6, bus);
+    });
+    if (platinum) this.tone("bass", 40, 92, start + 0.48, 1, 0.55, bus);
   }
 
   overdriveSting() {

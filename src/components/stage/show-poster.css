@@ -29,3 +29,15 @@
   flex: 1;
   background: var(--color-accent);
 }
+.show-portraits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.show-portraits i {
+  flex: 1;
+  background: url("/art/band/house-lights.webp") no-repeat 15% 0 / auto 201%;
+}
+.show-portraits i:nth-child(2) { background-position: 83% 0; }
+.show-portraits i:nth-child(3) { background-position: 15% 100%; }
+.show-portraits i:last-child { background-position: 82% 100%; }

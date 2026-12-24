@@ -13,7 +13,7 @@ export type GuitarControllerProps = {
   paused?: boolean;
   onFretDown: (lane: number, token: string) => void;
   onFretUp: (token: string) => void;
-  onStrum: (direction: "up" | "down") => void;
+  onStrum: (direction: "up" | "down", keyboard?: boolean) => void;
 };
 
 function buttonKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -158,7 +158,7 @@ export function GuitarController({
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                if (event.detail === 0 && !disabled && !paused) onStrum(direction);
+                if (event.detail === 0 && !disabled && !paused) onStrum(direction, true);
               }}
             >
               <Arrow size={20} aria-hidden="true" />

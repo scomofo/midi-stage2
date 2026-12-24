@@ -132,6 +132,25 @@ pad, piano and MIDI input can then audition the enabled instruments without
 advancing time or changing scores. The panel displays the played part and input
 source, the last MIDI note/device/channel and a warning when master volume is zero.
 
+**Calibrate timing** schedules four count-in clicks and eight measured beats
+at 100 BPM on the output clock. Pick the computer keyboard and use Space, or
+pick a connected MIDI input and play single notes. Only the selected input
+counts. Escape cancels the test. Changing inputs or leaving the window stops it.
+
+The suggested correction is the median signed difference from the click.
+At least six beats must be within 45 ms of the median and the median absolute
+deviation must be at most 30 ms. A result outside ±150 ms requires a retest.
+Only **Apply timing** or **Reset timing** changes the selected profile. Other
+devices retain their own settings. Each profile follows the browser's input
+ID, so a newly identified device starts at zero. If browser storage fails,
+changes last for this visit. The exercise estimates your playing and listening
+setup together. Repeat it after changing headphones, speakers or MIDI hardware.
+
+Studio adjusts the scoring time for attacks and releases at the current tempo.
+On-screen pointer input, playback, guide audio, autoplay and the House Lights
+opener keep their original timing. Test the full flow with
+`npm run test:calibration` against the development server.
+
 MIDI device/channel assignments are separate from the chart's musical source.
 Each incoming note selects one enabled part: explicit device/channel, explicit
 device/all channels, then automatic. Ties use lineup order. Automatic selects
@@ -246,7 +265,8 @@ keyboard keys and generic touch pads cannot score this arrangement. MIDI note-of
 releases the owning sustain. Each chord tone is judged independently so a physical
 strum can arrive as several successive note-ons. Pitch-only MIDI cannot prove which
 string or fingering was used. Per-string channel validation, audio-interface pitch
-detection, bends, slides, hammer-ons and latency calibration are not implemented.
+detection, bends, slides and hammer-ons are not implemented. The selected
+device's timing correction applies to all its strings.
 Play along provides an unscored take with the synthesized guide. Scored play
 shows received MIDI pitches and partial chord progress in the guitar cockpit;
 rejected pitches never infer a physical string for their feedback.

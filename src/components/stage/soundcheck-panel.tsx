@@ -1,4 +1,5 @@
 import { Drum, Guitar, Piano, AudioLines, Check, Music2, Plug, Volume2, VolumeX, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { MidiRoute, MidiRoutes } from "@/lib/midi-stage/midi-routing";
 import type { Instrument, Player } from "@/lib/midi-stage/types";
@@ -8,6 +9,7 @@ import "./soundcheck-panel.css";
 const instruments = { keys: Piano, drums: Drum, guitar: Guitar, bass: AudioLines };
 
 type SoundcheckPanelProps = {
+  children?: ReactNode;
   lastInstrument?: Instrument;
   players: Player[];
   inputs: { id: string; name: string; manufacturer: string }[];
@@ -30,6 +32,7 @@ const selectClass =
   "h-11 w-full min-w-0 rounded-lg border border-border bg-elevated px-3 text-sm text-fg";
 
 export function SoundcheckPanel({
+  children,
   players,
   inputs,
   routes,
@@ -117,6 +120,8 @@ export function SoundcheckPanel({
         </output>
         <span className="soundcheck-label">Unscored</span>
       </div>
+
+      {children}
 
       <div className="mt-5 border-t border-border pt-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { fullBandFixture } from './fixtures/full-band-draft.mjs';
 import { drumWav } from './fixtures/drum-draft.mjs';
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const uiOnly = process.argv.includes('--ui-only');
 const output = resolve(process.env.SESSION_SCREENSHOT_DIR || '/workspace/screenshots/full-band-import');
 assert.ok(output.startsWith('/workspace/screenshots/'));

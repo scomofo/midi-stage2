@@ -268,7 +268,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [session, practice, targeted-practice, navigation, rehearsal-bookmark, guitar, setup, imports, audio]
+        journey: [first-show, career, tour, concert, session, practice, targeted-practice, navigation, rehearsal-bookmark, guitar, setup, calibration, imports, audio]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -6,6 +6,7 @@ import { isPracticeSpeed } from "./practice-tempo";
 export type RehearsalBookmark = {
   version: 1;
   songId: string;
+  variation?: string;
   section: { id: string; start: number; end: number };
   setup: {
     difficulty: Difficulty;
@@ -48,6 +49,7 @@ function validateBookmark(value: unknown): RehearsalBookmark | null {
   return {
     version: 1,
     songId: value.songId,
+    ...(typeof value.variation === "string" ? { variation: value.variation } : {}),
     section: { id: section.id, start: section.start, end: section.end },
     setup: {
       difficulty: setup.difficulty,
@@ -114,7 +116,7 @@ export function resolveRehearsalBookmark(
   const valid = validateBookmark(bookmark);
   if (!valid) return null;
   const song = songs.find((candidate) => candidate.id === valid.songId);
-  if (!song) return null;
+  if (!song || song.variation !== valid.variation) return null;
   if (isGuitarOnlySong(song) && (valid.setup.enabledPlayers.length !== 1 || valid.setup.enabledPlayers[0] !== "guitar")) return null;
   if (!song.original && valid.setup.enabledPlayers.some((instrument) =>
     !song.parts.some((part) => part.type === instrument && part.notes.length > 0))) return null;

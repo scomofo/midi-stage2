@@ -1,5 +1,7 @@
 import { createTourArt } from "./tour-art";
+import { concertShot, type Applause, type Feature, type Strikes } from "./concert-direction";
 import { paintTourBand } from "./tour-band";
+import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
@@ -65,6 +67,9 @@ export type DrawState = {
   bloom: number;
   combo: number;
   crowdReaction?: CrowdReaction | null;
+  strikes?: Strikes;
+  applause?: Applause;
+  feature?: Feature;
   particles: Particle[];
   flashes: Flash[];
   callouts: Callout[];
@@ -166,6 +171,7 @@ export class StageRenderer {
   private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, lift: 0.26, bass: 0, level: 0, primary: "#8fd4c4", secondary: "#c4a882", sectionProgress: null };
   private sceneryKey = "";
   private clubArt: HTMLCanvasElement | null = null;
+  private stillStage: { key: string; image: HTMLCanvasElement } | null = null;
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
 
@@ -225,6 +231,7 @@ export class StageRenderer {
         ? createClubArt(this.w, this.h, this.dpr)
         : createTourArt(key, this.w, this.h, this.dpr);
       this.sceneryKey = key;
+      this.stillStage = null;
     }
     return this.clubArt;
   }
@@ -256,11 +263,44 @@ export class StageRenderer {
     if (quiet) state = { ...state, reduced: true, bloom: 0, trauma: 0, energy: 0.32 };
     const tour = state.tour !== false;
     const backdrop = this.scenery(state);
+    this.cue = concertCue(state.song, state.t, quiet, state.music);
+
+    // With motion parked, the room, band and lights are static. Reuse one
+    // raster so drawing the same lights cannot hold up the next MIDI event.
+    // Scenery changes (including resize) clear it in scenery(). The highway,
+    // targets and judgments below always render against the live song clock.
+    const stillKey = quiet && tour ? JSON.stringify([
+      state.feel, state.players.filter(p => p.enabled).map(p => p.id),
+      !!this.bandAtlas.image, !!state.overdriveActive,
+    ]) : null;
+    if (stillKey && this.stillStage?.key === stillKey) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.stillStage.image, 0, 0);
+      ctx.restore();
+    } else {
+      this.paintStage(state, backdrop, quiet, tour);
+      if (stillKey) {
+        const image = this.stillStage?.image ?? document.createElement("canvas");
+        image.width = this.canvas.width;
+        image.height = this.canvas.height;
+        image.getContext("2d")!.drawImage(this.canvas, 0, 0);
+        this.stillStage = { key: stillKey, image };
+      } else this.stillStage = null;
+    }
+
+    // Keep the projection and all feedback in the same coordinates as hitTest.
+    if (tour) paintTourLabel(ctx, w, h, state);
+    const geom = this.paintHighways(state);
+    this.paintCallouts(state, geom);
+  }
+
+  private paintStage(state: DrawState, backdrop: HTMLCanvasElement, quiet: boolean, tour: boolean) {
+    const { ctx, w, h } = this;
     const shake = quiet ? 0 : state.trauma * state.trauma * state.feel.shake;
     const ox = shake ? (noise(state.now * 41) - 0.5) * 8 * shake : 0;
     const oy = shake ? (noise(state.now * 53 + 2) - 0.5) * 6 * shake : 0;
     const punch = quiet ? 0 : state.bloom * 0.012 * state.feel.punch;
-    this.cue = concertCue(state.song, state.t, quiet, state.music);
     const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
     const boost = state.overdriveActive && state.feel.lights > 0
       ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
@@ -273,12 +313,22 @@ export class StageRenderer {
     ctx.translate(w * 0.5 + ox, h * 0.5 + oy);
     ctx.scale(1 + punch, 1 + punch);
     ctx.translate(-w * 0.5, -h * 0.5);
+    // Move the room and band together around the downstage edge. Audience
+    // silhouettes in the foreground stay close to the player for parallax.
+    ctx.save();
+    if (tour && !quiet && state.feel.camera !== false && (state.status === "playing" || state.status === "paused")) {
+      const shot = concertShot(state.song, state.t, state.speed, state.feel.preset === "arena");
+      if (shot.feature) state = { ...state, feature: shot.feature };
+      ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
+      ctx.scale(shot.zoom, shot.zoom);
+    }
     if (tour) {
       ctx.drawImage(backdrop, 0, 0, w, h);
       const dim = 0.35 * (1 - state.feel.lights) + (state.t < 0 && !quiet ? 0.4 : 0);
       ctx.fillStyle = hexA("#060b17", dim);
       ctx.fillRect(0, 0, w, h);
       paintTourRig(ctx, w, h, state, this.cue, boost);
+      if (!quiet) paintTourCelebration(ctx, w, h, state, this.cue.sectionProgress);
     } else {
       this.paintHouse(state);
       this.paintTruss(state);
@@ -291,14 +341,10 @@ export class StageRenderer {
     }
     if (!tour) paintBackline(ctx, w, h, state);
     this.paintBand(state);
+    ctx.restore();
     this.paintCrowd(state);
     if (!tour) this.paintVignette(state);
     ctx.restore();
-
-    // Keep the projection and all feedback in the same coordinates as hitTest.
-    if (tour) paintTourLabel(ctx, w, h, state);
-    const geom = this.paintHighways(state);
-    this.paintCallouts(state, geom);
   }
 
   private paintHouse(state: DrawState) {
@@ -1532,7 +1578,7 @@ export class StageRenderer {
         }
       };
       const drawSustain = (n: ChartNote) => {
-        if (p.type === "drums" || n.duration / state.speed < 0.35 || n.time + n.duration <= t) return;
+        if (!judge.isHold(n) || n.time + n.duration <= t) return;
         const pr = visibleNoteProgress(n);
         if (pr == null) return;
         const isHeld = n.hold === "held";

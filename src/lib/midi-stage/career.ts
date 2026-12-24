@@ -1,3 +1,5 @@
+import { stars } from "./engine";
+
 export type Venue = {
   id: string;
   name: string;
@@ -85,7 +87,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   {
     id: "first_gig",
     title: "First Gig",
-    description: "Complete your first track in any mode.",
+    description: "Earn at least 3 stars on a full song.",
     icon: "🎸",
   },
   {
@@ -97,7 +99,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   {
     id: "flawless_virtuoso",
     title: "Virtuoso",
-    description: "Achieve 95% or higher accuracy on a track.",
+    description: "Reach 95% attack accuracy and finish at least 95% of holds.",
     icon: "⭐",
   },
   {
@@ -115,37 +117,161 @@ export const ACHIEVEMENTS: Achievement[] = [
   {
     id: "guitar_hero",
     title: "String Master",
-    description: "Complete a Backline Drive guitar arrangement.",
+    description: "Earn 3 stars on either Backline Drive guitar arrangement.",
     icon: "🎼",
   },
   {
     id: "world_arena_rockstar",
     title: "Stadium Rockstar",
-    description: "Perform at the World Arena Stadium.",
+    description: "Earn 3 stars at World Arena Stadium.",
     icon: "🏟️",
   },
 ];
 
 export type CareerData = {
+  version: 2;
   songStars: Record<string, number>; // songId -> best stars
   unlockedAchievements: string[]; // achievementIds
+  clearedVenueIds: string[]; // sequential, one qualifying gig per room
+  encoreSongIds: string[];
+  finaleCleared: boolean;
   totalScore: number;
   selectedVenueId: string;
 };
 
+// Keep the original storage key so upgrades retain song bests and venue access.
 const CAREER_STORAGE_KEY = "midi-stage-career-v1";
 
-export function loadCareerData(fallback: CareerData = { songStars: {}, unlockedAchievements: [], totalScore: 0, selectedVenueId: "garage" }): CareerData {
+export function newCareer(): CareerData {
+  return {
+    version: 2, songStars: {}, unlockedAchievements: [], clearedVenueIds: [],
+    encoreSongIds: [], finaleCleared: false, totalScore: 0, selectedVenueId: VENUES[0]!.id,
+  };
+}
+
+export const FINALE_ID = "encore-headliner";
+
+// The ideal tour passes each new song on to the next room. Every challenge
+// works independently, including when a player revisits an earlier stage.
+export const ENCORES = [
+  { venueId: "garage", songId: "encore-ignition", title: "First Sparks", goal: "Reach an 8-note streak.", suggestedSongId: "first-rehearsal" },
+  { venueId: "neon-club", songId: "encore-afterglow", title: "Neon Relay", goal: "Land 12 Perfect hits.", suggestedSongId: "encore-ignition" },
+  { venueId: "music-hall", songId: "encore-velvet", title: "Velvet Hour", goal: "Reach 90% attack accuracy.", suggestedSongId: "encore-afterglow" },
+  { venueId: "amphitheater", songId: "encore-sundown", title: "Daybreak", goal: "Activate Overdrive with Shift + Enter at 30% charge.", suggestedSongId: "encore-velvet" },
+  { venueId: "world-arena", songId: FINALE_ID, title: "Last Light", goal: "Hit every note and finish every hold.", suggestedSongId: "encore-sundown" },
+];
+
+export function suggestedSet(data: CareerData, venueId: string) {
+  const preferred = ENCORES.find((track) => track.venueId === venueId)?.suggestedSongId;
+  const previous = ENCORES.find((track) => track.songId === preferred && data.encoreSongIds.includes(track.songId));
+  return previous ?? { songId: "first-rehearsal", title: "First Rehearsal" };
+}
+
+type PerformanceStats = {
+  maxCombo: number;
+  perfect: number;
+  accuracy: number;
+  overdriveActivated: boolean;
+  miss: number;
+};
+
+export function encoreBlocker(venueId: string, noteCounts: number[], hasOverdrive: boolean) {
+  const longest = Math.max(0, ...noteCounts);
+  if (!longest) return "This lineup has no notes to play.";
+  if (venueId === "garage" && longest < 8) return "The streak needs at least 8 notes on one part.";
+  if (venueId === "neon-club" && noteCounts.reduce((a, b) => a + b, 0) < 12) return "This set has fewer than 12 notes.";
+  if (venueId === "amphitheater") {
+    if (!hasOverdrive) return "House Lights Live uses the riff guide in place of Overdrive.";
+    // Each Perfect adds 3.5% to that player's meter. It takes 30% to activate.
+    if (longest < 9) return "Overdrive needs at least 9 notes on one part.";
+  }
+}
+
+export function encoreProgress(venueId: string, stats: PerformanceStats & { unfinished: number }) {
+  switch (venueId) {
+    case "garage":
+      return { met: stats.maxCombo >= 8, label: "Streak goal", value: `${Math.min(stats.maxCombo, 8)}/8`, detail: `Best streak · ${stats.maxCombo} notes` };
+    case "neon-club":
+      return { met: stats.perfect >= 12, label: "Perfect goal", value: `${Math.min(stats.perfect, 12)}/12`, detail: `${stats.perfect} Perfect hits` };
+    case "music-hall":
+      return { met: stats.accuracy >= 90, label: "Attack goal", value: "90%", detail: `${Math.floor(stats.accuracy * 10) / 10}% attack accuracy` };
+    case "amphitheater":
+      return { met: stats.overdriveActivated, label: "Boost goal", value: stats.overdriveActivated ? "1/1" : "0/1",
+        detail: stats.overdriveActivated ? "Overdrive activated" : "Overdrive unused" };
+    case "world-arena":
+      return {
+        met: stats.miss === 0 && stats.unfinished === 0,
+        label: "Notes lost", value: String(stats.miss + stats.unfinished),
+        detail: `${stats.miss} missed · ${stats.unfinished} unfinished holds`,
+      };
+  }
+}
+
+export function getTotalStars(data: CareerData): number {
+  return Object.values(data.songStars).reduce((sum, count) => sum + count, 0);
+}
+
+export function getTourProgress(data: CareerData) {
+  const totalStars = getTotalStars(data);
+  const unlocked = [VENUES[0]!];
+  for (const venue of VENUES.slice(1)) {
+    if (totalStars < venue.starsRequired || !data.clearedVenueIds.includes(unlocked.at(-1)!.id)) break;
+    unlocked.push(venue);
+  }
+  const current = unlocked.at(-1)!;
+  const next = VENUES[unlocked.length];
+  const cleared = data.clearedVenueIds.includes(current.id);
+  const needed = next ? Math.max(0, next.starsRequired - totalStars) : 0;
+  return { totalStars, unlocked, current, next, needed, cleared, complete: !next && cleared };
+}
+
+export function parseCareer(raw: string | null, fallback = newCareer()): CareerData {
+  if (!raw) return fallback;
   try {
-    const raw = localStorage.getItem(CAREER_STORAGE_KEY);
-    if (!raw) return fallback;
     const parsed = JSON.parse(raw);
-    return {
-      songStars: parsed.songStars || {},
-      unlockedAchievements: Array.isArray(parsed.unlockedAchievements) ? parsed.unlockedAchievements : [],
-      totalScore: Number(parsed.totalScore) || 0,
-      selectedVenueId: parsed.selectedVenueId || "garage",
-    };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
+      (parsed.version !== undefined && parsed.version !== 1 && parsed.version !== 2)) return fallback;
+    const data = newCareer();
+    if (parsed.songStars && typeof parsed.songStars === "object" && !Array.isArray(parsed.songStars)) {
+      data.songStars = Object.fromEntries(Object.entries(parsed.songStars).filter((entry): entry is [string, number] => {
+        const [id, value] = entry;
+        return id.length > 0 && typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 5;
+      }));
+    }
+    if (Array.isArray(parsed.unlockedAchievements)) {
+      data.unlockedAchievements = ACHIEVEMENTS.filter(({ id }) => parsed.unlockedAchievements.includes(id)).map(({ id }) => id);
+    }
+    if (Number.isSafeInteger(parsed.totalScore) && parsed.totalScore >= 0) data.totalScore = parsed.totalScore;
+
+    // Legacy careers unlocked rooms solely by stars. Credit exactly the stops
+    // needed to keep them open, never infer another clear from a new save's stars.
+    const total = getTotalStars(data);
+    for (const [index, venue] of VENUES.entries()) {
+      const next = VENUES[index + 1];
+      const cleared = parsed.version === 2
+        ? Array.isArray(parsed.clearedVenueIds) && parsed.clearedVenueIds.includes(venue.id)
+        : next ? total >= next.starsRequired : data.unlockedAchievements.includes("world_arena_rockstar");
+      if (total < venue.starsRequired || !cleared) break;
+      data.clearedVenueIds.push(venue.id);
+    }
+    if (parsed.version === 2 && Array.isArray(parsed.encoreSongIds)) {
+      data.encoreSongIds = ENCORES.filter(({ venueId, songId }) =>
+        data.clearedVenueIds.includes(venueId) && parsed.encoreSongIds.includes(songId)).map(({ songId }) => songId);
+      data.finaleCleared = parsed.finaleCleared === true && data.encoreSongIds.includes(FINALE_ID)
+        && data.songStars[FINALE_ID] >= 3;
+    }
+    if (getTourProgress(data).unlocked.some(({ id }) => id === parsed.selectedVenueId)) {
+      data.selectedVenueId = parsed.selectedVenueId;
+    }
+    return data;
+  } catch {
+    return fallback;
+  }
+}
+
+export function loadCareerData(fallback = newCareer()): CareerData {
+  try {
+    return parseCareer(localStorage.getItem(CAREER_STORAGE_KEY), fallback);
   } catch {
     return fallback;
   }
@@ -160,36 +286,72 @@ export function saveCareerData(data: CareerData): boolean {
   }
 }
 
-export function getTotalStars(data: CareerData): number {
-  return Object.values(data.songStars).reduce((sum, stars) => sum + (Number(stars) || 0), 0);
-}
-
-export function getUnlockedVenues(totalStars: number): Venue[] {
-  return VENUES.filter((venue) => totalStars >= venue.starsRequired);
-}
+export type TourResult = {
+  venueId: string;
+  stars: number;
+  gained: number;
+  cleared: boolean;
+  unlocked?: Venue;
+  credited: boolean;
+  encore?: { met: boolean; detail: string; earned: boolean };
+  platinum?: boolean;
+};
 
 export function checkNewAchievements(
   currentData: CareerData,
-  session: { mode: "practice" | "autoplay" } | {
+  session: { mode: "practice" | "autoplay" } | PerformanceStats & {
     mode: "performance";
     songId: string;
-    accuracy: number;
-    stars: number;
+    venueId: string;
+    hits: number;
+    holds: number;
+    holdTargets: number;
     score: number;
-    maxCombo: number;
-    overdriveActivated: boolean;
     isGuitar: boolean;
   },
-): { updatedData: CareerData; newlyUnlocked: Achievement[] } {
-  if (session.mode === "practice" || (session.mode === "autoplay" && currentData.unlockedAchievements.includes("first_gig"))) {
+): { updatedData: CareerData; newlyUnlocked: Achievement[]; tour?: TourResult } {
+  if (session.mode !== "performance") {
     return { updatedData: currentData, newlyUnlocked: [] };
   }
+  const tour: TourResult = { venueId: session.venueId, stars: 0, gained: 0, cleared: false, credited: false };
+  const before = getTourProgress(currentData);
+  const challenge = ENCORES.find(({ venueId }) => venueId === session.venueId);
+  if (challenge && before.unlocked.some(({ id }) => id === session.venueId)
+    && !currentData.encoreSongIds.includes(challenge.songId)) {
+    const progress = encoreProgress(session.venueId, { ...session, unfinished: session.holdTargets - session.holds });
+    if (progress) tour.encore = { met: progress.met, detail: progress.detail, earned: false };
+  }
+  if (session.hits <= 0 || session.score <= 0 || (session.holdTargets > 0 && session.holds === 0)) {
+    return { updatedData: currentData, newlyUnlocked: [], tour };
+  }
+  // Score still rewards individual hits. Tour stars require both the attacks
+  // and the sustains, including missed holds that never had a key-down.
+  const sustain = session.holdTargets ? 100 * session.holds / session.holdTargets : 100;
+  const mastery = Math.min(session.accuracy, sustain);
+  tour.credited = true;
+  tour.stars = stars(mastery);
+  tour.gained = Math.max(0, tour.stars - (currentData.songStars[session.songId] ?? 0));
+  tour.cleared = tour.stars >= 3 && !before.cleared && session.venueId === before.current.id;
   const nextData: CareerData = {
+    ...currentData,
     songStars: { ...currentData.songStars },
     unlockedAchievements: [...currentData.unlockedAchievements],
-    totalScore: currentData.totalScore,
-    selectedVenueId: currentData.selectedVenueId || "garage",
+    clearedVenueIds: tour.cleared ? [...currentData.clearedVenueIds, session.venueId] : currentData.clearedVenueIds,
+    totalScore: currentData.totalScore + session.score,
   };
+  if (tour.gained) nextData.songStars[session.songId] = tour.stars;
+  if (tour.stars >= 3 && challenge) {
+    if (tour.encore?.met) {
+      tour.encore.earned = true;
+      nextData.encoreSongIds = [...currentData.encoreSongIds, challenge.songId];
+    }
+    if (challenge.songId === FINALE_ID && session.songId === FINALE_ID
+      && currentData.encoreSongIds.includes(FINALE_ID) && !currentData.finaleCleared) {
+      tour.platinum = nextData.finaleCleared = true;
+    }
+  }
+  const after = getTourProgress(nextData);
+  if (after.current !== before.current) tour.unlocked = after.current;
 
   const newlyUnlocked: Achievement[] = [];
 
@@ -201,19 +363,13 @@ export function checkNewAchievements(
     }
   };
 
-  grant("first_gig");
-  if (session.mode === "performance") {
-    nextData.totalScore += session.score;
-    if (session.stars > (nextData.songStars[session.songId] || 0)) {
-      nextData.songStars[session.songId] = session.stars;
-    }
-    if (session.overdriveActivated) grant("overdrive_master");
-    if (session.accuracy >= 95) grant("flawless_virtuoso");
-    if (session.maxCombo >= 100) grant("century_streak");
-    if (session.isGuitar) grant("guitar_hero");
-    if (getTotalStars(nextData) >= VENUES[VENUES.length - 1]!.starsRequired) grant("tour_legend");
-    if (nextData.selectedVenueId === "world-arena") grant("world_arena_rockstar");
-  }
+  if (tour.stars >= 3) grant("first_gig");
+  if (session.overdriveActivated) grant("overdrive_master");
+  if (mastery >= 95) grant("flawless_virtuoso");
+  if (session.maxCombo >= 100) grant("century_streak");
+  if (session.isGuitar && tour.stars >= 3 && ["backline-drive", "backline-drive-arcade"].includes(session.songId)) grant("guitar_hero");
+  if (!after.next) grant("tour_legend");
+  if (after.complete) grant("world_arena_rockstar");
 
-  return { updatedData: nextData, newlyUnlocked };
+  return { updatedData: nextData, newlyUnlocked, tour };
 }

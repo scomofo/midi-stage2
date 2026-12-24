@@ -6,7 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const screenshotDir = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
 if (screenshotDir) {
   assert.ok(screenshotDir === '/workspace/screenshots' || screenshotDir.startsWith('/workspace/screenshots/'),
@@ -102,7 +102,8 @@ try {
       'ready session must not have a live audio scheduler');
   };
   const assertResultsFocus = async () => {
-    const heading = page.locator('[data-session-overlay="results"] h2');
+    const results = page.locator('[data-session-overlay="results"]');
+    const heading = results.locator('h2');
     await page.waitForFunction(() => document.activeElement?.matches('[data-session-overlay="results"] h2'));
     assert.match(await heading.getAttribute('aria-describedby'), /session-result-summary/);
     await heading.evaluate((element) => {
@@ -119,18 +120,27 @@ try {
     await frames();
     assert.equal(await page.getByRole('button', { name: 'Play again', exact: true }).evaluate((button) => button === document.activeElement), true,
       'HUD updates must not steal focus from a results action');
-    const recommendedPractice = page.locator('[data-session-overlay="results"]')
-      .getByRole('button', { name: 'Practice this passage', exact: true });
+    await page.keyboard.press('Tab');
+    const next = results.getByRole('button', { name: 'Next song', exact: true });
+    assert.equal(await next.evaluate((button) => button === document.activeElement), true,
+      'Next song must follow Play again');
+    const invitation = results.getByRole('region', { name: 'World Tour progress' })
+      .getByRole('button', { name: /^Go to / });
+    if (await invitation.count()) {
+      await page.keyboard.press('Tab');
+      assert.equal(await invitation.evaluate((button) => button === document.activeElement), true,
+        'The venue invitation must follow Next song when available');
+    }
+    const recommendedPractice = results.getByRole('button', { name: 'Practice this passage', exact: true });
     if (await recommendedPractice.count()) {
-      await page.keyboard.press('Tab'); // Next song.
       await page.keyboard.press('Tab');
       assert.equal(await recommendedPractice.evaluate((button) => button === document.activeElement), true,
         'The recommended passage must remain keyboard-accessible after the main results actions');
       await frames();
       assert.equal(await recommendedPractice.evaluate((button) => button === document.activeElement), true,
         'HUD updates must not steal focus from the recommended passage action');
-      await page.getByRole('button', { name: 'Play again', exact: true }).focus();
     }
+    await results.getByRole('button', { name: 'Play again', exact: true }).focus();
   };
   await assertReady();
   // Observe long enough for the decorative highway loop to move independently

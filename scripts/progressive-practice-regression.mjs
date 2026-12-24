@@ -3,7 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
-const url = process.argv[2] || 'http://127.0.0.1:8082';
+const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const output = resolve(process.env.SESSION_SCREENSHOT_DIR || '/workspace/screenshots/progressive-practice');
 assert.ok(output.startsWith('/workspace/screenshots/'));
 await mkdir(output, { recursive: true });
