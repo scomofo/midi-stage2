@@ -1,6 +1,7 @@
 import { createTourArt } from "./tour-art";
 import type { Signature } from "./band-cues";
 import { concertShot, type Applause, type Feature, type Strikes } from "./concert-direction";
+import { concertLighting, paintIris } from "./concert-lighting";
 import { bandMark, replayFrame } from "./cinematic-stage";
 import { paintTourBand } from "./tour-band";
 import { paintTourCelebration } from "./tour-celebration";
@@ -330,10 +331,11 @@ export class StageRenderer {
     // the floor down to the apron, then draw each musician at uniform scale.
     if (tour) ctx.scale(frame.width / w, frame.height / h);
     else ctx.translate((frame.width - w) / 2, 0);
-    this.paintRoom(state, this.scenery(state), quiet, tour, frame);
+    const lighting = this.paintRoom(state, this.scenery(state), quiet, tour, frame);
     ctx.restore();
     this.paintBand(state, frame);
     ctx.restore();
+    paintIris(ctx, w, frame.height, lighting);
     if (!frame.close) {
       ctx.save();
       ctx.translate(0, h * 0.29);
@@ -366,9 +368,10 @@ export class StageRenderer {
       ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
       ctx.scale(shot.zoom, shot.zoom);
     }
-    this.paintRoom(state, backdrop, quiet, tour);
+    const lighting = this.paintRoom(state, backdrop, quiet, tour);
     this.paintBand(state);
     ctx.restore();
+    paintIris(ctx, w, h, lighting);
     this.paintCrowd(state);
     if (!tour) this.paintVignette(state);
     ctx.restore();
@@ -379,12 +382,13 @@ export class StageRenderer {
     const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
     const boost = state.overdriveActive && state.feel.lights > 0
       ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
+    const lighting = concertLighting(state, this.cue);
     if (tour) {
       ctx.drawImage(backdrop, 0, 0, w, h);
-      const dim = 0.35 * (1 - state.feel.lights) + (state.t < 0 && !quiet ? 0.4 : 0);
+      const dim = 0.35 * (1 - state.feel.lights) + (lighting ? 0.12 : state.t < 0 && !quiet ? 0.4 : 0);
       ctx.fillStyle = hexA("#060b17", dim);
       ctx.fillRect(0, 0, w, h);
-      paintTourRig(ctx, w, h, state, this.cue, boost);
+      paintTourRig(ctx, w, h, state, this.cue, boost, lighting);
       if (!quiet) paintTourCelebration(ctx, w, h, state, this.cue.sectionProgress);
     } else {
       this.paintHouse(state, !film);
@@ -401,6 +405,7 @@ export class StageRenderer {
       ctx.restore();
     }
     if (!tour) paintBackline(ctx, w, h, state);
+    return lighting;
   }
 
   private paintHouse(state: DrawState, showPlaque: boolean) {

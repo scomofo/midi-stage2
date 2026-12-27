@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { AudioEngine } from "@/lib/midi-stage/audio";
-import { INTERVAL_SECONDS, rallyEnergy, type Performance } from "@/lib/midi-stage/live-performance";
+import { INTERVAL_SECONDS, rallyEnergy, type ConcertBreak, type Performance } from "@/lib/midi-stage/live-performance";
+import type { LiveBill, LiveTrack } from "@/lib/midi-stage/live-set";
 import { LiveSetCard } from "./live-set-card";
 import "./live-break.css";
 
@@ -11,22 +12,36 @@ type Props = {
   speed: number;
   difficulty: string;
   lineup: string;
-  onNext: (taps: number) => void;
+  choices: LiveTrack[];
+  standard?: LiveBill;
+  onEdit: (bill: LiveBill) => void;
+  onWatch?: () => void;
+  filmWarning?: string;
+  onNext: (interval?: ConcertBreak) => void;
   onLeave: () => void;
   saveFailed: boolean;
 };
 
 // The handoff has its own clock. It owns input only while the last chart is
 // stopped and hands it back before the next four-beat count-in.
-export function LiveBreak({ show, audio, input, speed, difficulty, lineup, onNext, onLeave, saveFailed }: Props) {
+export function LiveBreak({ show, audio, input, speed, difficulty, lineup, onNext, onLeave, saveFailed,
+  choices, standard, onEdit, onWatch, filmWarning }: Props) {
   const { phase, bill, results, error } = show;
   const bridge = phase === "break" && !error;
   const modal = useRef<HTMLDialogElement>(null);
   const clock = useRef({ left: INTERVAL_SECONDS * 1000, deadline: 0, paused: false, done: false });
   const [paused, setPaused] = useState(false);
   const [remaining, setRemaining] = useState(INTERVAL_SECONDS);
-  const rally = useRef({ count: 0, last: -Infinity });
+  const rally = useRef<ConcertBreak["taps"]>([]);
   const [taps, setTaps] = useState(0);
+
+  // Record on the intermission clock so a paused break doesn't leave a
+  // long silence in the film. A slow frame at zero can't extend the break.
+  const elapsed = (now: number) => {
+    const c = clock.current;
+    const remaining = c.paused ? c.left : c.deadline - now;
+    return Math.max(0, INTERVAL_SECONDS - Math.max(0, remaining) / 1000);
+  };
 
   const pause = useCallback(() => {
     const c = clock.current;
@@ -47,17 +62,19 @@ export function LiveBreak({ show, audio, input, speed, difficulty, lineup, onNex
   const next = useCallback(() => {
     if (clock.current.done) return;
     clock.current.done = true;
-    onNext(rally.current.count);
-  }, [onNext]);
+    onNext(bridge ? {
+      duration: elapsed(performance.now()), energy: results[results.length - 1].energy, taps: rally.current,
+    } : undefined);
+  }, [onNext, bridge, results]);
   const stomp = useCallback((velocity: number) => {
-    const now = performance.now();
+    const time = elapsed(performance.now());
     const call = rally.current;
     // One chord is one tap. Ignore automatic key repeats and held pedals.
-    if (!bridge || clock.current.paused || clock.current.done || now - call.last < 85 || call.count >= 4) return;
-    call.last = now;
-    setTaps(++call.count);
+    if (!bridge || clock.current.paused || clock.current.done || time - (call.at(-1)?.time ?? -1) < .085 || call.length >= 4) return;
+    call.push({ time, velocity });
+    setTaps(call.length);
     audio.crowdStomp(bill.venueId, velocity);
-    if (call.count === 4) audio.crowdCheer(1.35, .95);
+    if (call.length === 4) audio.crowdCheer(1.35, .95);
   }, [bridge, audio, bill]);
 
   useLayoutEffect(() => {
@@ -95,15 +112,17 @@ export function LiveBreak({ show, audio, input, speed, difficulty, lineup, onNex
       if (bridge) toggle();
       else onLeave();
     }} onKeyDown={e => {
-      if (e.code === "KeyA" && !e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (bridge && e.code === "KeyA" && !e.altKey && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         if (!e.repeat) stomp(112);
       }
     }}>
       <LiveSetCard bill={bill} results={display} remaining={remaining} paused={paused} speed={speed}
+        choices={choices} standard={standard} onEdit={onEdit} onWatch={onWatch}
         difficulty={difficulty} lineup={lineup} countIn={4} onPause={toggle} onLeave={onLeave}
         onSkip={next} onAgain={next} onRally={() => stomp(112)} rallies={taps} error={error} />
       {saveFailed && <p role="status">Career progress is available for this visit only.</p>}
+      {filmWarning && <p role="status">{filmWarning}</p>}
     </dialog>
   );
 }

@@ -151,32 +151,35 @@ export function loadFeel(): Feel {
     const raw = localStorage.getItem(KEY);
     if (!raw) return withPreset("house");
     const parsed = JSON.parse(raw) as Partial<Feel>;
-    const house = FEEL_PRESETS.house;
-    const next: Feel = {
-      ...withPreset("house"),
-      ...parsed,
-      tour: parsed.tour !== false,
-      camera: parsed.camera !== false,
-      gradeSounds: parsed.gradeSounds === true,
-      shake: clamp01(Number(parsed.shake ?? house.shake)),
-      juice: clamp01(Number(parsed.juice ?? house.juice)),
-      bloom: clamp01(Number(parsed.bloom ?? house.bloom)),
-      punch: clamp01(Number(parsed.punch ?? house.punch)),
-      lights: clamp01(Number(parsed.lights ?? house.lights)),
-      crowd: clamp01(Number(parsed.crowd ?? house.crowd)),
-      trails: clamp01(Number(parsed.trails ?? house.trails)),
-      gobo: parseGobo(parsed.gobo, house.gobo),
-      goboMotion: parseGoboMotion(parsed.goboMotion, house.goboMotion),
-      heads: parseHeadCue(parsed.heads, house.heads),
-      hitsShake: Boolean(parsed.hitsShake),
-      floaters: parsed.floaters !== false,
-      callouts: parsed.callouts !== false,
-    };
-    next.preset = matchFeelPreset(next);
-    return next;
+    return parseFeel(parsed);
   } catch {
     return withPreset("house");
   }
+}
+
+export function parseFeel(parsed: Partial<Feel>): Feel {
+  const house = FEEL_PRESETS.house;
+  const next: Feel = {
+    ...withPreset("house"),
+    tour: parsed.tour !== false,
+    camera: parsed.camera !== false,
+    gradeSounds: parsed.gradeSounds === true,
+    shake: clamp01(Number(parsed.shake ?? house.shake)),
+    juice: clamp01(Number(parsed.juice ?? house.juice)),
+    bloom: clamp01(Number(parsed.bloom ?? house.bloom)),
+    punch: clamp01(Number(parsed.punch ?? house.punch)),
+    lights: clamp01(Number(parsed.lights ?? house.lights)),
+    crowd: clamp01(Number(parsed.crowd ?? house.crowd)),
+    trails: clamp01(Number(parsed.trails ?? house.trails)),
+    gobo: parseGobo(parsed.gobo, house.gobo),
+    goboMotion: parseGoboMotion(parsed.goboMotion, house.goboMotion),
+    heads: parseHeadCue(parsed.heads, house.heads),
+    hitsShake: Boolean(parsed.hitsShake),
+    floaters: parsed.floaters !== false,
+    callouts: parsed.callouts !== false,
+  };
+  next.preset = matchFeelPreset(next);
+  return next;
 }
 
 export function saveFeel(feel: Feel) {

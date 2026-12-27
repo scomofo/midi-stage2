@@ -4,7 +4,7 @@ import { ENCORES, FINALE_ID, newCareer, VENUES, type CareerData } from "./career
 import { makeEncoreSongs } from "./encore-songs.ts";
 import { defaultPlayers, makeChart } from "./engine.ts";
 import { LIVE_ID } from "./house-encore.ts";
-import { liveBill, stageBanter, type LiveResult } from "./live-set.ts";
+import { liveBill, placeTrack, saveBill, savedBill, setlistChoices, stageBanter, type LiveResult } from "./live-set.ts";
 import { catalog } from "./songs.ts";
 import { INSTRUMENTS } from "./types.ts";
 
@@ -86,6 +86,86 @@ describe("live concert bills", () => {
     assert.equal(liveBill(data, partial, riff), null);
     const imported = all.map(s => s.id === "paper-planes" ? { ...s, original: false } : s);
     assert.equal(liveBill(newCareer(), imported, null), null);
+  });
+});
+
+describe("custom setlists", () => {
+  const storage = () => {
+    const data = new Map<string, string>();
+    return {
+      getItem(key: string) { return data.get(key) ?? null; },
+      setItem(key: string, value: string) { data.set(key, value); },
+      removeItem(key: string) { data.delete(key); },
+    };
+  };
+
+  it("offers only playable full-band songs and earned bonuses at an open venue", () => {
+    const data = newCareer();
+    const choices = setlistChoices(data, all);
+    assert.equal(choices.length, 9);
+    assert.ok(!choices.some(t => t.id.startsWith("backline-") || t.id.startsWith("encore-") || t.id === LIVE_ID));
+    assert.deepEqual(setlistChoices({ ...data, selectedVenueId: "world-arena" }, all), []);
+    const song = all[0]!;
+    assert.deepEqual(setlistChoices(data, [
+      { ...song, original: false },
+      { ...song, matching: "rhythm" },
+      { ...song, audioAssetId: "backing" },
+      { ...song, parts: song.parts.slice(1) },
+      { ...song, parts: song.parts.map(p => ({ ...p, notes: [] })) },
+    ]), []);
+    const earned = setlistChoices({ ...career("garage"), encoreSongIds: ["encore-ignition"] }, all);
+    assert.deepEqual(earned.filter(t => t.id.startsWith("encore-")).map(t => t.id), ["encore-ignition"]);
+  });
+
+  it("swaps repeated picks, replaces other slots, and never moves the stadium encore", () => {
+    const data = career("world-arena");
+    const bill = liveBill(data, all, riff)!;
+    const [a, b, c, encore] = bill.tracks;
+    const swapped = placeTrack(bill, 0, c);
+    assert.deepEqual(swapped.tracks, [c, b, a, encore]);
+    const replacement = setlistChoices(data, all).find(t => t.id === "open-stage")!;
+    const changed = placeTrack(swapped, 1, replacement);
+    assert.deepEqual(changed.tracks, [c, replacement, a, encore]);
+    assert.deepEqual(bill.tracks, [a, b, c, encore]);
+    assert.equal(placeTrack(changed, 3, a), changed);
+    assert.equal(placeTrack(changed, 0, encore), changed);
+    assert.equal(placeTrack(changed, -1, b), changed);
+    assert.equal(placeTrack(changed, 4, b), changed);
+  });
+
+  it("restores only the running order, using the new charts, riff and partner for each visit", () => {
+    const store = storage();
+    const data = career("world-arena");
+    const bill = liveBill(data, all, riff)!;
+    const change = placeTrack(bill, 2, bill.tracks[0]);
+    assert.ok(saveBill(change, bill, store));
+    const garage = liveBill(newCareer(), all, null)!;
+    assert.equal(savedBill(garage, setlistChoices(newCareer(), all), store), garage);
+    data.band = { partner: "drums", songs: { drums: ["first-rehearsal"] } };
+    const updated = all.map(t => ({ ...t, duration: t.duration + 5 }));
+    const next = liveBill(data, updated, "12210000")!;
+    const choices = setlistChoices(data, updated);
+    assert.deepEqual(savedBill(next, choices, store), placeTrack(next, 2, next.tracks[0]));
+    assert.ok(saveBill(next, next, store));
+    data.encoreSongIds = [FINALE_ID];
+    const unlocked = liveBill(data, all, riff)!;
+    assert.equal(savedBill(unlocked, setlistChoices(data, all), store), unlocked);
+    assert.equal(unlocked.tracks[2].id, FINALE_ID);
+  });
+
+  it("falls back as a unit on lost unlocks, missing charts, duplicates, bad saves or denied storage", () => {
+    const bill = liveBill(newCareer(), all, null)!;
+    const choices = setlistChoices(newCareer(), all);
+    for (const raw of [null, "{", "{}", "[]", '["open-stage","open-stage","voltage-run"]',
+      '["open-stage","voltage-run","encore-ignition"]', '["open-stage","voltage-run","house-lights-live"]',
+      '["open-stage","voltage-run","absent"]', '["open-stage","voltage-run","paper-planes","copper-wire"]']) {
+      assert.equal(savedBill(bill, choices, { getItem: () => raw }), bill);
+    }
+    function denied(): never { throw new Error("Storage unavailable"); }
+    const closed = { getItem: denied, setItem: denied, removeItem: denied };
+    assert.equal(savedBill(bill, choices, closed), bill);
+    assert.equal(saveBill(bill, bill, closed), false);
+    assert.equal(saveBill(placeTrack(bill, 0, bill.tracks[2]), bill, closed), false);
   });
 });
 

@@ -29,7 +29,15 @@ async function observe() {
     }
     return begin.call(this, opts);
   };
-  AudioEngine.prototype.songAt = () => p.time;
+  const songAt = AudioEngine.prototype.songAt;
+  AudioEngine.prototype.songAt = function (...args) {
+    return this.song?.id === 'concert-film' ? songAt.apply(this, args) : p.time;
+  };
+  const drawReplay = StageRenderer.prototype.drawReplay;
+  StageRenderer.prototype.drawReplay = function (frame) {
+    p.film = frame;
+    return drawReplay.call(this, frame);
+  };
   const stomp = AudioEngine.prototype.crowdStomp;
   AudioEngine.prototype.crowdStomp = function (...args) {
     p.stomps.push(args[0]);
@@ -75,6 +83,20 @@ try {
   const snap = async name => { if (output) await page.screenshot({ animations: 'disabled', path: join(output, 'live-' + name + '.png') }); };
   const button = name => page.getByRole('button', { name, exact: true });
   const card = page.locator('.live-set-card');
+  const film = page.locator('.replay-viewer[data-film=true]');
+  const scrub = film.getByRole('slider', { name: 'Replay position' });
+  const pauseFilm = async label => {
+    await button(label).click();
+    await page.waitForFunction(() => window.concert.film?.status === 'playing' && window.concert.film.t > 0);
+    await button('Pause replay').click();
+    await button('Resume replay').waitFor();
+  };
+  const jump = async (title, n) => {
+    await button('Jump to ' + title).click();
+    await film.locator('.replay-slate h2').filter({ hasText: title }).waitFor();
+    assert.equal(await film.getAttribute('data-chapter'), String(n));
+    assert.equal(await film.getAttribute('data-break'), 'false');
+  };
   const read = key => page.evaluate(k => localStorage.getItem(k), key);
   const career = async () => JSON.parse(await read('midi-stage-career-v1'));
   const open = async () => {
@@ -113,6 +135,11 @@ try {
   await open();
   const setup = await read('midi-stage/session-preferences');
   await snap('bill');
+  await button('Edit setlist').click();
+  await page.getByLabel('Opener', {exact: true}).selectOption('copper-wire');
+  assert.equal(await page.getByLabel('Closer', {exact: true}).inputValue(), 'first-rehearsal');
+  await page.keyboard.press('Escape');
+  await button('Start concert').waitFor();
   await page.keyboard.press('Escape');
   await button('Live concert').click();
   assert.equal(await career(), null);
@@ -166,6 +193,29 @@ try {
   const total = (await career()).totalScore;
   assert.equal(await card.locator('figcaption strong').innerText(), total.toLocaleString('en-US'));
   await snap('bow');
+  await pauseFilm('Watch concert');
+  const ledger = await career();
+  await button('Mute replay').click();
+  await jump('Paper Planes', 2);
+  const paper = Number(await scrub.inputValue());
+  await scrub.fill(String(paper - .75));
+  await film.locator('.replay-intertitle').waitFor();
+  assert.equal(await film.getAttribute('data-break'), 'true');
+  assert.equal(await film.locator('.replay-cue i[data-lit=true]').count(), 4);
+  assert.match(await film.innerText(), /88%/);
+  await snap('interval');
+  await button('Resume replay').click();
+  await page.waitForFunction(() => window.concert.film.song.id === 'paper-planes' && window.concert.film.t > 0);
+  await button('Pause replay').click();
+  await button('Unmute replay').click();
+  await jump('First Rehearsal', 1);
+  // The first of sixteen perfect attacks lands at t=0, adding 2% immediately.
+  assert.equal(await page.evaluate(() => Math.round(100 * window.concert.film.concertEnergy)), 42);
+  await scrub.press('End');
+  await film.locator('[aria-label="Final bow"]').waitFor();
+  await button('Close replay').click();
+  await button('Watch concert').waitFor();
+  assert.deepEqual(await career(), ledger);
   await button('Play again').click();
   await playing('first-rehearsal');
   await page.locator('.live-crowd[aria-valuenow="40"]').waitFor();
@@ -191,8 +241,18 @@ try {
   await open();
   assert.match(await card.innerText(), /House Lights Live/);
   await snap('stadium');
+  await button('Edit setlist').click();
+  assert.equal(await card.locator('select').count(), 3);
+  assert.match(await card.locator('.live-set-locked').innerText(), /House Lights Live/);
+  await button('Move Voltage Run up').click();
+  await page.getByLabel('Middle', {exact: true}).selectOption('encore-ignition');
+  await snap('editor');
+  await button('Apply setlist').click();
+  await button('Back to tour').click();
+  await button('Live concert').click();
+  assert.deepEqual(await card.locator('li strong').allTextContents().then(t => t.slice(0, 3)), ['Voltage Run', 'First Sparks', 'Last Light']);
   await button('Start concert').click();
-  for (const id of ['encore-sundown', 'voltage-run', 'encore-headliner']) {
+  for (const id of ['voltage-run', 'encore-ignition', 'encore-headliner']) {
     await playing(id);
     await finish();
     if (id === 'encore-headliner') {
@@ -213,6 +273,29 @@ try {
   assert.equal(await read('midi-stage-best/house-lights-live/10000001/chill/1/keys'), null);
   assert.equal(await read('midi-stage/house-riff-v1'), '10000001');
   await snap('final');
+  await button('Back to tour').click();
+  await button('Watch last concert').waitFor();
+  await snap('tour');
+  const final = await career();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.pad').first().waitFor();
+  await page.evaluate(observe);
+  await button('World Tour Career').click();
+  await pauseFilm('Watch last concert');
+  assert.equal(await film.locator('.replay-chapters button').count(), 4);
+  await jump('House Lights Live', 4);
+  assert.equal(await page.evaluate(() => window.concert.film.song.variation), '20100002');
+  await jump('First Sparks', 2);
+  await snap('film');
+  await page.keyboard.press('Escape');
+  await button('Watch last concert').waitFor();
+  assert.deepEqual(await career(), final);
+  await button('Live concert').click();
+  await button('Edit setlist').click();
+  assert.equal(await page.getByLabel('Middle', {exact: true}).inputValue(), 'encore-ignition');
+  await button('Venue default').click();
+  await button('Apply setlist').click();
+  assert.equal(await card.locator('li strong').first().textContent(), 'Daybreak');
   await button('Back to tour').click();
   await page.keyboard.press('Escape');
   await page.locator('[data-session-overlay="ready"]').waitFor();

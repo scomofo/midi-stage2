@@ -1,8 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Film, Pause, Play, RotateCcw, Star, Volume2, VolumeX, X } from "lucide-react";
+import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { VENUES } from "@/lib/midi-stage/career";
+import { concertCut, cutAt, singleCut, type CutChapter } from "@/lib/midi-stage/concert-cut";
+import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { formatTime } from "@/lib/midi-stage/engine";
 import type { Feel } from "@/lib/midi-stage/feel";
+import { LIVE_ID } from "@/lib/midi-stage/house-encore";
+import { stageBanter } from "@/lib/midi-stage/live-set";
 import type { Take } from "@/lib/midi-stage/performance-take";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { StageRenderer } from "@/lib/midi-stage/renderer";
@@ -24,18 +29,35 @@ type Transport = {
   scrub: (active: boolean) => void;
 };
 
-function activity(take: Take) {
+type Cut = ReturnType<typeof singleCut>;
+type FilmProps = Pick<ReplayProps, "volume" | "onClose"> & { film: ConcertFilmData };
+type ViewerProps = Omit<ReplayProps, "song" | "take"> & { cut: Cut; film?: ConcertFilmData };
+
+function activity({ chapters, soundtrack }: Cut) {
   const bins = new Array<number>(144).fill(0);
-  for (const event of take.events) {
-    if (!event.points) continue;
-    const i = Math.min(bins.length - 1, Math.max(0, Math.floor(event.time * bins.length / take.duration)));
-    bins[i] += event.points;
+  for (const { take, start, rate } of chapters) {
+    for (const event of take.events) {
+      if (!event.points) continue;
+      const time = start + Math.min(take.duration, Math.max(0, event.time)) / rate;
+      const i = Math.min(bins.length - 1, Math.floor(time * bins.length / soundtrack.song.duration));
+      bins[i] += event.points;
+    }
   }
   const peak = Math.max(1, ...bins);
   return bins.map(n => 3 + 21 * Math.sqrt(n / peak));
 }
 
-export default function ConcertReplay({ song, players, volume, feel, take, onClose, loadBacking }: ReplayProps) {
+export default function ConcertReplay({ song, take, ...props }: ReplayProps) {
+  const cut = useMemo(() => singleCut(song, take), [song, take]);
+  return <Viewer cut={cut} {...props} />;
+}
+
+export function ConcertFilm({ film, volume, onClose }: FilmProps) {
+  const cut = useMemo(() => concertCut(film), [film]);
+  return <Viewer cut={cut} film={film} volume={volume} players={film.players} feel={film.feel} onClose={onClose} />;
+}
+
+function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: ViewerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const transport = useRef<Transport | null>(null);
@@ -45,9 +67,13 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
   const [error, setError] = useState("");
   const [idle, setIdle] = useState(false);
   const lastActive = useRef(performance.now());
-  const venue = VENUES.find(v => v.id === take.venue) ?? VENUES[0];
-  const highlight = useMemo(() => highlightTime(take), [take]);
-  const bars = useMemo(() => activity(take), [take]);
+  const { chapters, soundtrack } = cut;
+  const { speed, song: { duration } } = soundtrack;
+  const { chapter, time: local, bridge } = cutAt(cut, time);
+  const { song, take, index } = chapter;
+  const venue = VENUES.find(v => v.id === chapters[0].take.venue) ?? VENUES[0];
+  const highlight = chapter.start + useMemo(() => highlightTime(take), [take]) / chapter.rate;
+  const bars = useMemo(() => activity(cut), [cut]);
   const playing = phase === "playing";
   const reveal = () => { lastActive.current = performance.now(); setIdle(false); };
 
@@ -57,11 +83,10 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
     modal.focus({ preventScroll: true });
     const renderer = new StageRenderer(canvas.current!);
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const timeline = new ReplayTimeline(take);
+    const timelines = chapters.map(c => new ReplayTimeline(c.take));
     const crowd = feel.preset === "calm" ? 0 : feel.crowd;
-    const audio = new ReplayAudio({ song, players, speed: take.speed, volume, crowd, loadBacking,
-      stemMix: take.mix, notes: take.notes, cheers: take.cheers });
-    const base = { song, players, judges: new Map(), speed: take.speed, demo: false, feel, activeVenue: venue,
+    const audio = new ReplayAudio({ ...soundtrack, players, volume, crowd, loadBacking });
+    const base = { players, judges: new Map(), demo: false, feel, activeVenue: venue,
       tour: feel.tour !== false, particles: [], flashes: [], callouts: [], pressed: new Map(), trauma: 0 };
     let valid = true, position = 0, ticket = 0, raf = 0, lastPaint = -Infinity;
     let state: Phase = "loading";
@@ -73,19 +98,22 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
     }
     function draw() {
       if (!valid) return;
-      const frame = timeline.sample(position);
+      const cue = cutAt(cut, position);
+      const frame = timelines[cue.chapter.index].sample(cue.time);
+      if (cue.bridge) frame.concertEnergy = cue.bridge.energy;
       const running = state === "playing";
-      renderer.drawReplay({ ...base, ...frame, status: running ? "playing" : "paused", reduced: motion.matches,
+      renderer.drawReplay({ ...base, ...frame, song: cue.chapter.song, speed: cue.chapter.take.speed,
+        status: running ? "playing" : "paused", reduced: motion.matches,
         applause: crowd && !motion.matches ? frame.applause : undefined,
         music: running && !motion.matches && feel.preset !== "calm" ? audio.readStageEnergy() : undefined });
     }
     function tick(stamp: number) {
       if (!valid || state !== "playing") return;
       position = audio.position();
-      if (position >= song.duration) change("ended");
+      if (position >= duration) change("ended");
       else raf = requestAnimationFrame(tick);
       draw();
-      if (stamp - lastPaint >= 80 || position >= song.duration) {
+      if (stamp - lastPaint >= 80 || position >= duration) {
         lastPaint = stamp;
         setTime(position);
         if (stamp - lastActive.current > 3200 && !motion.matches && !dragging && !modal.querySelector("button:hover")) setIdle(true);
@@ -120,12 +148,14 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
       draw();
     }
     function seek(at: number, resume = state === "playing" || state === "loading") {
-      const next = Math.min(song.duration, Math.max(0, at));
-      if (resume && next < song.duration) { void play(next); return; }
+      // Browsers may round the range maximum when serializing fractional
+      // seconds. End must land on the bow, even while playback is paused.
+      const next = at >= duration - 1e-6 ? duration : Math.max(0, at);
+      if (resume && next < duration) { void play(next); return; }
       pause();
       position = next;
       setTime(next);
-      change(next === song.duration ? "ended" : "paused");
+      change(next === duration ? "ended" : "paused");
       draw();
     }
     transport.current = {
@@ -138,7 +168,7 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
         if (active) {
           continueAfterDrag = state === "playing" || state === "loading";
           pause();
-        } else if (continueAfterDrag && position < song.duration) void play(position);
+        } else if (continueAfterDrag && position < duration) void play(position);
       },
     };
     const resize = () => { renderer.resize(); draw(); };
@@ -163,14 +193,16 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
       audio.dispose();
       modal.close();
     };
-  }, [song, players, volume, feel, take, venue, loadBacking]);
+  }, [cut, chapters, soundtrack, duration, players, volume, feel, venue, loadBacking]);
 
-  const chapter = chapterAt(song, time);
-  const elapsed = formatTime(time / take.speed);
-  const total = formatTime(song.duration / take.speed);
+  const section = chapterAt(song, local);
+  const elapsed = formatTime(time / speed);
+  const total = formatTime(duration / speed);
   const toggleLabel = playing || phase === "loading" ? "Pause replay" : phase === "ended" ? "Play replay again" : "Resume replay";
   return (
     <dialog ref={dialog} className="replay-viewer" aria-label="Concert replay" data-idle={idle && playing}
+      data-film={!!film} data-chapter={index + 1} data-break={!!bridge}
+      data-opening={!!film && time - chapter.start < 3}
       onCancel={event => { event.preventDefault(); onClose(); }}
       onPointerEnter={reveal} onPointerMove={reveal} onFocus={reveal}
       onKeyDown={e => {
@@ -182,30 +214,39 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
           if (!e.repeat) transport.current?.toggle();
         } else if (!(e.target instanceof HTMLInputElement) && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
           e.preventDefault();
-          transport.current?.seek(time + (e.code === "ArrowLeft" ? -5 : 5) * take.speed);
+          transport.current?.seek(time + (e.code === "ArrowLeft" ? -5 : 5) * speed);
         }
       }}>
       <canvas ref={canvas} className="replay-canvas" aria-label={`Performance of ${song.name} at ${venue.name}`}
         onClick={() => { reveal(); transport.current?.toggle(); }} />
+      {film && (bridge || phase === "ended") && <Intertitle film={film} chapter={chapter} bridge={bridge} />}
       <header className="replay-slate">
         <div>
-          <span><Film size={15} aria-hidden="true" />Concert replay <b>/</b> {venue.name}</span>
+          <span><Film size={15} aria-hidden="true" />{film ? "Full concert" : "Concert replay"} <b>/</b> {venue.name}</span>
           <h2>{song.name}</h2>
         </div>
         <button type="button" aria-label="Close replay" title="Close replay (Esc)" onClick={onClose}><X /></button>
       </header>
       <footer className="replay-deck">
-        <div className="replay-caption">
-          <strong>{phase === "ended" ? "Set complete" : chapter || "Full set"}</strong>
+        {film ? <nav className="replay-chapters" aria-label="Concert setlist">
+          {chapters.map(c => <button key={c.index} type="button" aria-current={c.index === index ? "step" : undefined}
+            aria-label={`Jump to ${c.song.name}`} title={`${c.song.name} · ${formatTime(c.start)}`}
+            onClick={() => transport.current?.seek(c.start, phase !== "paused")}>
+            <b>{c.song.id === LIVE_ID ? "ENCORE" : String(c.index + 1).padStart(2, "0")}</b>
+            <span>{c.song.name}</span>
+          </button>)}
+        </nav> : <div className="replay-caption">
+          <strong>{phase === "ended" ? "Set complete" : section || "Full set"}</strong>
           <span>{players.filter(p => p.enabled).map(p => p.label).join(" + ")} · {Math.round(take.speed * 100)}% tempo</span>
-        </div>
+        </div>}
         {error && <p role="alert">{error}</p>}
         <div className="replay-track">
           <div aria-hidden="true" className="replay-activity">
-            {bars.map((n, i) => <i key={i} data-played={i / bars.length <= time / song.duration} style={{ height: n }} />)}
+            {bars.map((n, i) => <i key={i} data-played={i / bars.length <= time / duration} style={{ height: n }} />)}
+            {chapters.slice(1).map(c => <span key={c.index} className="replay-cut" style={{ left: `${100 * c.start / duration}%` }} />)}
           </div>
-          <i aria-hidden="true" className="replay-mark" style={{ left: `${highlight / song.duration * 100}%` }} />
-          <input type="range" min={0} max={song.duration} step="any" value={time} aria-label="Replay position"
+          <i aria-hidden="true" className="replay-mark" style={{ left: `${highlight / duration * 100}%` }} />
+          <input type="range" min={0} max={duration} step="any" value={time} aria-label="Replay position"
             aria-valuetext={`${elapsed} of ${total}`}
             onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); transport.current?.scrub(true); }}
             onLostPointerCapture={() => transport.current?.scrub(false)}
@@ -219,13 +260,45 @@ export default function ConcertReplay({ song, players, volume, feel, take, onClo
           <button type="button" aria-label={muted ? "Unmute replay" : "Mute replay"} title={muted ? "Unmute" : "Mute"}
             onClick={() => transport.current?.mute(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
           <span className="replay-clock">{elapsed} <b>/</b> {total}</span>
-          <span className="replay-state" role="status">{phase === "loading" ? "Loading…" : phase === "paused" ? "Paused" : ""}</span>
+          <span className="replay-state" role="status">{phase === "loading" ? "Loading…" : phase === "paused" ? "Paused"
+            : film && playing ? bridge ? "Between songs" : section : ""}</span>
           <button type="button" className="replay-highlight" aria-label="Jump to highlight"
             onClick={() => transport.current?.seek(highlight, phase === "ended" || playing)}>
-            <Star size={16} fill="currentColor" />Jump to highlight <span>{formatTime(highlight / take.speed)}</span>
+            <Star size={16} fill="currentColor" />Jump to highlight <span>{formatTime(highlight / speed)}</span>
           </button>
         </div>
       </footer>
     </dialog>
+  );
+}
+
+function Intertitle({ film, chapter, bridge }: {
+  film: ConcertFilmData;
+  chapter: CutChapter;
+  bridge: ReturnType<typeof cutAt>["bridge"];
+}) {
+  // Don't flash a slate when the player jumped straight to the next downbeat.
+  if (bridge && bridge.duration < 1.5) return null;
+  const completed = film.results.slice(0, chapter.index + 1);
+  const next = film.chapters[chapter.index + 1];
+  const energy = bridge?.energy ?? completed.at(-1)!.energy;
+  if (bridge) completed[chapter.index] = { ...completed[chapter.index], energy };
+  const lines = !bridge || bridge.duration >= 3 ? stageBanter(film.bill, completed) : [];
+  const total = completed.reduce((score, result) => score + result.score, 0);
+  return (
+    <section className="replay-intertitle" aria-label={bridge ? "Between songs" : "Final bow"}>
+      <div>
+        <div className="replay-cue">
+          <span>{!next ? "Final bow" : next.song.id === LIVE_ID ? "Stadium encore" : "Up next"}</span>
+          <div>
+            {bridge && chapter.interval?.taps.map((_, i) =>
+              <i key={i} data-lit={bridge.taps > i} aria-hidden="true" />)}
+            <span>Crowd {Math.round(energy * 100)}%</span>
+          </div>
+        </div>
+        <h3>{next ? next.song.name : `${total.toLocaleString()} points`}</h3>
+        {lines.map(({ id, line }) => <p key={id}><strong>{MEMBERS[id].name}</strong>{line}</p>)}
+      </div>
+    </section>
   );
 }

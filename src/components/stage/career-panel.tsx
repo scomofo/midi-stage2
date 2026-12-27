@@ -1,5 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from "react";
-import { ArrowRight, Award, Check, Disc3, Drum, Flame, Guitar, Lock, Music2, Star, Trophy, X, Zap } from "lucide-react";
+import { ArrowRight, Award, Check, Disc3, Drum, Film, Flame, Guitar, Lock, Music2, Play, Star, Trophy, X, Zap } from "lucide-react";
+import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
+import { formatTime } from "@/lib/midi-stage/engine";
 import { Button } from "@/components/ui/button";
 import { ACHIEVEMENTS, ENCORES, VENUES, getTourProgress, suggestedSet, type CareerData } from "@/lib/midi-stage/career";
 import { ShowPoster } from "./show-poster";
@@ -15,6 +17,8 @@ type CareerPanelProps = {
   data: CareerData;
   booking: TourSet | null;
   concert: LiveBill | null;
+  lastFilm: ConcertFilmData | null;
+  onWatch: () => void;
   onConcert: (bill: LiveBill) => void;
   onBackstage: (chapter: number) => void;
   onBand: (id: Instrument) => void;
@@ -73,7 +77,21 @@ function EncoreTicket({ data, onLoadSong }: Pick<CareerPanelProps, "data" | "onL
   );
 }
 
-export function CareerPanel({ data, booking, concert, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
+function LatestConcert({ film, onWatch }: { film: ConcertFilmData; onWatch: () => void }) {
+  const length = film.chapters.reduce((sum, c) => sum + c.song.duration / c.take.speed, 0) +
+    film.breaks.reduce((sum, b) => sum + b.duration, 0);
+  return (
+    <button className="tour-film" type="button" onClick={onWatch} aria-label="Watch last concert">
+      <Film size={21} aria-hidden />
+      <span><span className="tour-label">Last concert · {formatTime(length)}</span>
+        <strong>{film.bill.venueName}</strong></span>
+      <span>{film.chapters.length} songs · {film.results.reduce((sum, r) => sum + r.score, 0).toLocaleString()} pts</span>
+      <span>Watch replay <Play size={15} fill="currentColor" aria-hidden /></span>
+    </button>
+  );
+}
+
+export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const chapters = data.clearedVenueIds.length + Number(data.finaleCleared);
   const destination = booking && VENUES.find(v => v.id === booking.venueId);
@@ -147,6 +165,7 @@ export function CareerPanel({ data, booking, concert, onConcert, onBackstage, on
           </Button>
         </section>}
         {concert && <LiveSetBill bill={concert} onOpen={() => onConcert(concert)} />}
+        {lastFilm && <LatestConcert film={lastFilm} onWatch={onWatch} />}
         <TourBand band={data.band} onBand={onBand} />
         <div className="tour-route">
           <section aria-labelledby="tour-progress">

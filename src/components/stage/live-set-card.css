@@ -115,6 +115,47 @@
   text-transform: uppercase;
   letter-spacing: .08em;
 }
+.live-set-edit .live-set-label {
+  justify-content: space-between;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--ink);
+}
+.live-set-slot {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 76px 38px 38px;
+  align-items: end;
+  gap: 8px;
+  padding-block: 10px;
+  border-bottom: 1px dashed var(--cut);
+}
+.live-set-slot label > span {
+  display: block;
+  margin-bottom: 4px;
+  font: 600 12px/1.3 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--pencil);
+}
+.live-set-slot select, .live-set-slot button {
+  height: 38px;
+  border: 1px solid var(--cut);
+  border-radius: var(--radius-xs);
+  background-color: var(--stock);
+  color: var(--ink);
+}
+.live-set-slot select {
+  color-scheme: light;
+  width: 100%;
+  padding-inline: 8px;
+  font: 600 17px var(--font-sans);
+  cursor: pointer;
+}
+.live-set-slot > span { margin-right: 6px; font: 600 14px/19px var(--font-mono); text-align: right; }
+.live-set-slot button { display: grid; place-items: center; }
+.live-set-slot button:disabled { opacity: .35; }
+.live-set-slot button:not(:disabled):hover, .live-set-slot select:hover { background-color: var(--color-accent); border-color: var(--ink); }
+.live-set-slot :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.live-set-locked { display: flex; align-items: center; gap: 8px; margin-top: 14px; font: 600 15px var(--font-sans); }
 .live-set-riff { font-size: 14px; font-weight: 600; justify-content: space-between; }
 .live-set-list .live-set-riff { margin: 8px 0 0 30px; }
 .live-set-riff > span:last-child { gap: 3px; }

@@ -1,17 +1,21 @@
-import type { CSSProperties } from "react";
-import { ArrowRight, AudioLines, Pause, Play, RotateCcw, SkipForward, Star, Ticket } from "lucide-react";
+import { useRef, useState, type CSSProperties } from "react";
+import { ArrowDown, ArrowRight, ArrowUp, AudioLines, Film, ListMusic, LockKeyhole, Pause, Play, RotateCcw, SkipForward, Star, Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { formatTime } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { HOUSE_RIFF } from "@/lib/midi-stage/house-lights";
-import { stageBanter, type LiveBill, type LiveResult } from "@/lib/midi-stage/live-set";
+import { placeTrack, saveBill, stageBanter, type LiveBill, type LiveResult, type LiveTrack } from "@/lib/midi-stage/live-set";
 import { Portrait } from "./band-portraits";
 import { ShowPoster } from "./show-poster";
 import "./live-set-card.css";
 
 type Props = {
   bill: LiveBill;
+  standard?: LiveBill;
+  choices?: readonly LiveTrack[];
+  onEdit?: (bill: LiveBill) => void;
+  onWatch?: () => void;
   results: readonly LiveResult[];
   remaining: number;
   paused: boolean;
@@ -89,6 +93,53 @@ function Setlist({ bill, results, speed }: Pick<Props, "bill" | "results" | "spe
   );
 }
 
+const slots = ["Opener", "Middle", "Closer"];
+
+function SetlistEditor({ bill, choices, speed, change }: {
+  bill: LiveBill; choices: readonly LiveTrack[]; speed: number; change: (bill: LiveBill) => void;
+}) {
+  const selects = useRef<(HTMLSelectElement | null)[]>([]);
+  function move(i: number, to: number) {
+    change(placeTrack(bill, to, bill.tracks[i]));
+    requestAnimationFrame(() => selects.current[to]?.focus());
+  }
+  return (
+    <div className="live-set-edit">
+      <div className="live-set-label">Edit setlist <span>{choices.length} songs available</span></div>
+      {slots.map((slot, i) => {
+        const song = bill.tracks[i];
+        return (
+          <div className="live-set-slot" key={slot}>
+            <label>
+              <span>{position(i + 1)} / {slot}</span>
+              <select aria-label={slot} aria-describedby="setlist-hint" autoFocus={i === 0} value={song.id}
+                ref={el => { selects.current[i] = el; }}
+                onChange={event => {
+                  const pick = choices.find(t => t.id === event.currentTarget.value);
+                  if (pick) change(placeTrack(bill, i, pick));
+                }}>
+                {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+              </select>
+            </label>
+            <span>{Math.round(song.bpm * speed)} BPM<br />{formatTime(song.duration / speed)}</span>
+            <button type="button" aria-label={`Move ${song.name} up`} disabled={!i} onClick={() => move(i, i - 1)}>
+              <ArrowUp size={18} aria-hidden />
+            </button>
+            <button type="button" aria-label={`Move ${song.name} down`} disabled={i === slots.length - 1} onClick={() => move(i, i + 1)}>
+              <ArrowDown size={18} aria-hidden />
+            </button>
+          </div>
+        );
+      })}
+      {bill.tracks[3] && <div className="live-set-locked">
+        <LockKeyhole size={15} aria-hidden /> Encore · {bill.tracks[3].name}
+      </div>}
+      <p id="setlist-hint">Pick a song already on the list to swap places. Each venue keeps its own setlist.</p>
+      <span className="sr-only" aria-live="polite">{bill.tracks.map(t => t.name).join(", ")}</span>
+    </div>
+  );
+}
+
 function SongRecap({ bill, results, rallies = 0, onRally, paused, error }:
   Pick<Props, "bill" | "results" | "rallies" | "onRally" | "paused" | "error">) {
   const last = results[results.length - 1];
@@ -125,20 +176,39 @@ function SongRecap({ bill, results, rallies = 0, onRally, paused, error }:
   );
 }
 
-export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, difficulty, lineup, error,
+export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, difficulty, lineup, error, standard, choices, onEdit, onWatch,
   onSkip, onPause, onLeave, onAgain, rallies, onRally }: Props) {
+  const [draft, setDraft] = useState<LiveBill | null>(null);
+  const [unsaved, setUnsaved] = useState(false);
+  const edit = useRef<HTMLButtonElement>(null);
+  const start = useRef<HTMLButtonElement>(null);
+  const editable = !results.length && !error && standard && choices && onEdit;
+  function finishEdit(apply: boolean) {
+    if (apply && draft && standard && onEdit) {
+      setUnsaved(!saveBill(draft, standard));
+      onEdit(draft);
+    }
+    setDraft(null);
+    requestAnimationFrame(() => (apply ? start : edit).current?.focus());
+  }
   const next = bill.tracks[results.length];
   const complete = !next;
   const between = !complete && results.length > 0;
   const encore = next?.id === LIVE_ID;
-  const duration = bill.tracks.reduce((sum, track) => sum + track.duration, 0) / speed;
+  const duration = (draft ?? bill).tracks.reduce((sum, track) => sum + track.duration, 0) / speed;
   const total = results.reduce((sum, result) => sum + result.score, 0);
   const best = Math.max(...results.map(result => result.combo), 0);
   const banter = results.length ? stageBanter(bill, results) : [];
   const count = countIn ? countIn + "-beat count-in" : "No count-in";
   const phase = complete ? "complete" : between ? "break" : "ready";
   return (
-    <article className="live-set-card" data-phase={phase} data-track={Math.min(results.length + 1, bill.tracks.length)}>
+    <article className="live-set-card" data-phase={phase} data-track={Math.min(results.length + 1, bill.tracks.length)}
+      onKeyDown={event => {
+        if (draft && event.key === "Escape") {
+          event.preventDefault();
+          finishEdit(false);
+        }
+      }}>
       <header>
         <span className="live-set-label"><Ticket size={20} aria-hidden /> Live concert</span>
         <h2>{bill.venueName}</h2>
@@ -149,18 +219,21 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
           <ShowPoster venueId={bill.venueId} />
           <figcaption aria-live="polite">
             <span className="live-set-label">
-              {complete ? "Concert complete · Total score" : between ? encore ? "Stadium encore" : "Up next" : "World Tour"}
+              {complete ? "Concert complete · Total score" : between ? encore ? "Stadium encore" : "Up next" : draft ? "Music duration" : "World Tour"}
             </span>
-            <strong>{complete ? total.toLocaleString() : between ? next.name : bill.tracks.length + " songs"}</strong>
+            <strong>{complete ? total.toLocaleString() : between ? next.name : draft ? formatTime(duration) : bill.tracks.length + " songs"}</strong>
             {complete ? <span>Best streak {best} · Final crowd {percent(results[results.length - 1].energy)}</span>
               : between ? encore ? <EncoreRiff riff={bill.riff} /> : <span>{Math.round(next.bpm * speed)} BPM · {count}</span>
-              : <span>{formatTime(duration)} of music{lineup && " · " + lineup}</span>}
+              : <span>{draft ? bill.tracks.length + " songs" : formatTime(duration) + " of music"}{lineup && " · " + lineup}</span>}
           </figcaption>
         </figure>
         <div className="live-set-paper">
-          {between ? <SongRecap {...{ bill, results, rallies, onRally, paused, error }} />
+          {draft && choices ? <SetlistEditor bill={draft} choices={choices} speed={speed} change={setDraft} />
+            : between ? <SongRecap {...{ bill, results, rallies, onRally, paused, error }} />
             : <Setlist bill={bill} results={results} speed={speed} />}
-          {!results.length && <p>Crowd energy carries over. Each song starts automatically after a short break.</p>}
+          {!results.length && !draft && (unsaved
+            ? <p role="status">Couldn’t save the setlist on this device. You can still play this order tonight.</p>
+            : <p>Crowd energy carries over. Each song starts automatically after a short break.</p>)}
         </div>
       </div>
       {banter.length > 0 && <div className="live-set-talk" aria-live="polite">
@@ -172,7 +245,11 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
         ))}
       </div>}
       {error && <p className="live-set-error" role="alert">{error}</p>}
-      <footer>
+      {draft && standard ? <footer>
+        <Button type="button" variant="ghost" onClick={() => finishEdit(false)}>Cancel</Button>
+        <Button type="button" variant="secondary" onClick={() => setDraft(standard)}><RotateCcw size={16} aria-hidden />Venue default</Button>
+        <Button type="button" data-live-primary onClick={() => finishEdit(true)}>Apply setlist</Button>
+      </footer> : <footer>
         <Button type="button" variant="ghost" onClick={onLeave}>{between ? "End concert" : "Back to tour"}</Button>
         {between && !error ? <>
           <span role="timer">{paused ? "Paused" : "Next in " + Math.max(0, Math.ceil(remaining)) + "s"}</span>
@@ -181,11 +258,17 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
             {paused ? "Resume" : "Pause"}
           </Button>
         </> : !complete && !error ? <span className="live-set-settings">{difficulty} · {percent(speed)} tempo · {count}</span> : null}
-        <Button type="button" data-live-primary onClick={complete ? onAgain : onSkip}>
+        {editable && <Button type="button" ref={edit} variant="secondary" onClick={() => setDraft(bill)}>
+          <ListMusic size={18} aria-hidden /> Edit setlist
+        </Button>}
+        {complete && onWatch && <Button type="button" variant="secondary" onClick={onWatch}>
+          <Film size={17} aria-hidden /> Watch concert
+        </Button>}
+        <Button type="button" ref={start} data-live-primary onClick={complete ? onAgain : onSkip}>
           {error ? "Retry" : complete ? "Play again" : between ? "Next song" : "Start concert"}
           {complete || error ? <RotateCcw size={16} aria-hidden /> : between ? <SkipForward size={16} aria-hidden /> : <Play size={16} fill="currentColor" aria-hidden />}
         </Button>
-      </footer>
+      </footer>}
     </article>
   );
 }

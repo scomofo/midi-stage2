@@ -1,4 +1,4 @@
-import type { Grade, Instrument, JudgeResult, Song } from "./types";
+import type { Grade, Instrument, JudgeResult, Player, Song } from "./types";
 import type { ReplayCheer, ReplayNote } from "./replay-audio";
 import type { StemMix } from "./stem-mix";
 
@@ -31,6 +31,10 @@ export type Take = {
 };
 
 const MAX_EVENTS = 50000;
+
+export function bestKey(song: Song, difficulty: string, speed: number, players: Player[]) {
+  return `midi-stage-best/${song.id}${song.variation ? "/" + song.variation : ""}/${difficulty}/${speed}/${players.filter((p) => p.enabled).map((p) => p.id).join(",")}`;
+}
 
 // Monitor voices and judgments are separate. Extra notes are audible, missed
 // notes are silent, and two MIDI octaves can share a single graded lane.
@@ -82,7 +86,9 @@ export class TakeRecorder {
   }
 
   finish(key: string, song: Song, venue: string, speed: number, score: number, mix: StemMix, partner?: Instrument, crowd?: Take["crowd"]): Take | null {
-    if (!score || this.overflow || !this.notes.length) return null;
+    // A silent part is still a chapter of a concert. Its backing and the
+    // audience's response belong to this show, even with no notes to replay.
+    if (this.overflow || (!crowd && (!score || !this.notes.length))) return null;
     this.silence(song.duration);
     this.endBoost(song.duration);
     this.events.sort((a, b) => a.time - b.time);

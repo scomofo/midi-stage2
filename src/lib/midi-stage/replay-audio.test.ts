@@ -65,6 +65,23 @@ describe("replay soundtrack", () => {
     assert.equal(cheers.mock.callCount(), 1);
   });
 
+  it("schedules recorded floor stomps on the audio clock and drops old taps when seeking", async t => {
+    const { replay, engine, clock } = session(t, {
+      stomps: [{ time: 2, room: "garage", velocity: 72 }, { time: 2.5, room: "garage", velocity: 120 }],
+    });
+    const taps = t.mock.method(engine, "crowdStomp", () => {});
+    await replay.play(2.25);
+    assert.equal(taps.mock.callCount(), 0);
+    clock.currentTime = engine.origin + 2.42;
+    engine.schedule();
+    assert.deepEqual(taps.mock.calls[0].arguments, ["garage", 120, engine.origin + 2.5]);
+    await replay.play(2);
+    clock.currentTime = engine.origin + 2;
+    engine.schedule();
+    assert.deepEqual(taps.mock.calls[1].arguments, ["garage", 72, engine.origin + 2]);
+    assert.equal(taps.mock.callCount(), 2);
+  });
+
   it("freezes the transport and resumes sustained voices without repeated drums or cheers", async t => {
     const { replay, engine, clock } = session(t, {
       cheers: [{ time: 1, duration: 1, intensity: 0.5 }],

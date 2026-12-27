@@ -1,5 +1,6 @@
 import { VENUES } from "./career";
 import type { ConcertCue, OverdriveCue } from "./concert-cues";
+import { paintConcertWing, type Lighting } from "./concert-lighting";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
@@ -57,7 +58,8 @@ function beam(ctx: Context, x: number, y: number, foot: number, spread: number, 
 
 // All positions share the poster's design coordinates. Put the musical cues on
 // real fixtures in the painting so switching rooms changes more than the tint.
-export function paintTourRig(ctx: Context, w: number, h: number, state: DrawState, cue: ConcertCue, boost: OverdriveCue | null) {
+export function paintTourRig(ctx: Context, w: number, h: number, state: DrawState, cue: ConcertCue,
+  boost: OverdriveCue | null, lighting: Lighting | null = null) {
   const id = state.activeVenue?.id ?? "garage";
   const colors = tourColors(id);
   const { lights, heads } = state.feel;
@@ -65,7 +67,9 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
   const still = state.reduced || state.feel.preset === "calm";
   const beat = cue.beatPosition;
   const lead = !still && state.t < 0;
-  const power = lights * (lead ? 0.16 : 0.35 + cue.pulse * 0.2 + cue.lift * 0.31 + cue.level * 0.14);
+  // Pull the white wash down when the venue's own fixtures take the lead.
+  const power = lights * (lighting ? 0.16 + lighting.iris * (0.1 + cue.lift * 0.13 + cue.pulse * 0.08)
+    : lead ? 0.16 : 0.35 + cue.pulse * 0.2 + cue.lift * 0.31 + cue.level * 0.14);
   const ending = still ? 0 : Math.min(1, Math.max(0, 1 - (state.song.duration - state.t) * state.song.bpm / 120));
   ctx.save();
   ctx.scale(w / 1440, h / 790);
@@ -75,6 +79,7 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     const tint = colors[side];
     const warm = side ? "#be99ff" : "#ffc064";
+    if (lighting) paintConcertWing(ctx, lighting, side, tint);
     for (let n = 0; n < 5; n++) {
       const x = 133 + n * 121;
       const phase = n * 0.87 + beat * Math.PI / 8;
@@ -99,7 +104,7 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
       ctx.globalAlpha = 1;
       glow(ctx, x, 462, 64, 31, tint, lights * shine * (boost ? 0.25 : 0.88));
     }
-    if (id === "neon-club" || id === "world-arena") {
+    if (!lighting && (id === "neon-club" || id === "world-arena")) {
       ctx.strokeStyle = tint;
       ctx.globalAlpha = power * 0.62;
       for (let j = 0; j < 6; j++) {

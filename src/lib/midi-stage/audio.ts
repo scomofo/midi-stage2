@@ -10,6 +10,7 @@ type Voice = { source: AudioScheduledSourceNode; gain: GainNode; stopped: boolea
 type Event = {
   time: number;
   cheer?: { duration: number; intensity: number };
+  stomp?: { room: string; velocity: number };
   click?: boolean;
   accent?: boolean;
   type?: Instrument;
@@ -353,7 +354,7 @@ export class AudioEngine {
 
   // The same floorboards heard backstage, now under the audience. Keep
   // them on the live engine so pause, mute and the count-in cut the tail.
-  crowdStomp(room: string, velocity: number) {
+  crowdStomp(room: string, velocity: number, at?: number) {
     const ctx = this.ctx;
     const bus = this.buses.crowd;
     if (!ctx || ctx.state !== "running" || !bus || !this.crowdLevel || !this.volume || !Number.isFinite(velocity)) return;
@@ -367,7 +368,7 @@ export class AudioEngine {
     src.connect(gain);
     gain.connect(bus);
     this.track(src, gain);
-    src.start(ctx.currentTime);
+    src.start(Math.max(ctx.currentTime, at ?? ctx.currentTime));
   }
 
   crowdCheer(duration: number, intensity: number, at?: number) {
@@ -623,6 +624,7 @@ export class AudioEngine {
       const at = this.origin + e.time / this.speed;
       if (at < this.ctx.currentTime - 0.07) continue;
       if (e.cheer) this.crowdCheer(e.cheer.duration, e.cheer.intensity, at);
+      else if (e.stomp) this.crowdStomp(e.stomp.room, e.stomp.velocity, at);
       else if (e.click) this.click(at, e.accent);
       else if (e.type != null && e.pitch != null) {
         this.tone(e.type, e.pitch, e.velocity, at, e.duration, e.level, e.destination);

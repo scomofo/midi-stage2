@@ -147,3 +147,81 @@ body:has(.replay-viewer[open]) { overflow: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .replay-slate, .replay-deck { transition: none; }
 }
+
+/* The setlist doubles as the chapter picker. The ticks below it are time-proportional. */
+.replay-viewer[data-idle="true"][data-opening="true"] .replay-slate { opacity: 1; }
+.replay-viewer[data-idle="true"][data-opening="true"] .replay-slate button { opacity: 0; }
+.replay-chapters {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.replay-chapters button {
+  justify-content: flex-start;
+  gap: 8px;
+  padding-inline: clamp(8px, 1vw, 16px);
+  color: var(--color-muted);
+  border-radius: var(--radius-xs);
+  font-size: 15px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--color-bg) 64%, transparent);
+}
+.replay-chapters b { margin-inline: 0; font: 600 12px var(--font-mono); }
+.replay-chapters button[aria-current] {
+  color: var(--color-accent);
+  background: var(--color-surface);
+  box-shadow: inset 0 -2px var(--color-accent);
+}
+.replay-chapters button[aria-current] b { color: inherit; }
+.replay-chapters span, .replay-viewer[data-film="true"] .replay-state {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.replay-cut {
+  position: absolute;
+  height: 32px;
+  width: 2px;
+  background: var(--color-fg);
+  box-shadow: 0 0 0 2px var(--color-bg);
+}
+.replay-intertitle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding-bottom: 8vh;
+  background: color-mix(in srgb, var(--color-bg) 69%, transparent);
+  pointer-events: none;
+  text-shadow: 0 3px 8px var(--color-bg);
+}
+.replay-intertitle > div { width: min(76vw, 760px); }
+.replay-cue, .replay-cue div {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-accent);
+  font: 600 14px var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .08em;
+}
+.replay-cue { justify-content: space-between; }
+.replay-cue i { width: 10px; height: 16px; border: 1px solid currentColor; }
+.replay-cue i[data-lit="true"] { background-color: currentColor; }
+.replay-cue div span { margin-left: 8px; }
+.replay-intertitle h3 {
+  margin: 8px 0 16px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-border-strong);
+  font: 700 clamp(32px, 4.2vw, 64px)/1.1 var(--font-display);
+  letter-spacing: -.04em;
+}
+.replay-intertitle p {
+  display: grid;
+  grid-template-columns: 4em auto;
+  margin: 5px 0;
+  font: 500 clamp(16px, 1.4vw, 19px)/1.45 var(--font-sans);
+}
+.replay-intertitle strong { color: var(--color-tungsten); }

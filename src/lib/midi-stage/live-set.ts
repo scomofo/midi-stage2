@@ -29,25 +29,84 @@ const bills: Record<string, string[][]> = {
   "world-arena": [["encore-sundown", "satellite-heart"], ["voltage-run"], [FINALE_ID, "overdrive-horizon"], [LIVE_ID]],
 };
 
+function playable(career: CareerData, song: Song) {
+  return song.original && !song.guitarMode && !song.audioAssetId && song.matching !== "rhythm" &&
+    (!song.id.startsWith("encore-") || career.encoreSongIds.includes(song.id)) &&
+    INSTRUMENTS.every(type => song.parts.some(part => part.type === type && part.notes.length));
+}
+
+function track({ id, name, bpm, duration }: Song): LiveTrack {
+  return { id, name, bpm, duration };
+}
+
+export function setlistChoices(career: CareerData, songs: readonly Song[]): LiveTrack[] {
+  if (!getTourProgress(career).unlocked.some(v => v.id === career.selectedVenueId)) return [];
+  return songs.filter(song => song.id !== LIVE_ID && playable(career, song)).map(track)
+    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+}
+
 export function liveBill(career: CareerData, songs: readonly Song[], riff: string | null): LiveBill | null {
   const venue = getTourProgress(career).unlocked.find(v => v.id === career.selectedVenueId);
   if (!venue || !bills[venue.id]) return null;
   const tracks: LiveTrack[] = [];
-  const available = (id: string) => {
-    if (id.startsWith("encore-") && !career.encoreSongIds.includes(id)) return;
-    return songs.find(song => song.id === id && song.original && !song.guitarMode && !song.audioAssetId &&
-      INSTRUMENTS.every(type => song.parts.some(part => part.type === type && part.notes.length)));
-  };
+  const available = (id: string) => songs.find(song => song.id === id && playable(career, song));
   for (const choices of bills[venue.id]) {
     const song = choices.map(available).find(Boolean);
     if (!song) return null;
-    const { id, name, bpm, duration } = song;
-    tracks.push({ id, name, bpm, duration });
+    tracks.push(track(song));
   }
   return {
     venueId: venue.id, venueName: venue.name, tracks, partner: career.band?.partner,
     riff: venue.id === "world-arena" && decodeRiff(riff) ? riff : null,
   };
+}
+
+// Picking a song already on the ticket trades places with it. The final
+// stadium slot is always reserved for the first riff, even on a custom bill.
+export function placeTrack(bill: LiveBill, slot: number, song: LiveTrack): LiveBill {
+  const current = bill.tracks[slot];
+  if (!current || current.id === song.id || current.id === LIVE_ID || song.id === LIVE_ID) return bill;
+  const tracks = bill.tracks.slice();
+  const from = tracks.findIndex(t => t.id === song.id);
+  if (from !== -1) tracks[from] = current;
+  tracks[slot] = song;
+  return { ...bill, tracks };
+}
+
+const setlistKey = (venueId: string) => "midi-stage/setlist-v1/" + venueId;
+
+// Save only the main song IDs. Venue access, unlocks, charts, stage partner
+// and the personalized encore always come from the current career.
+export function savedBill(bill: LiveBill, choices: readonly LiveTrack[], storage?: Pick<Storage, "getItem">): LiveBill {
+  try {
+    const raw = (storage ?? window.localStorage).getItem(setlistKey(bill.venueId));
+    if (!raw) return bill;
+    const ids: unknown = JSON.parse(raw);
+    if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3) return bill;
+    const tracks: LiveTrack[] = [];
+    for (const id of ids) {
+      const song = choices.find(t => t.id === id);
+      if (!song || id === LIVE_ID) return bill;
+      tracks.push(song);
+    }
+    return { ...bill, tracks: [...tracks, ...bill.tracks.slice(3)] };
+  } catch {
+    return bill;
+  }
+}
+
+export function saveBill(bill: LiveBill, standard: LiveBill, storage?: Pick<Storage, "setItem" | "removeItem">): boolean {
+  try {
+    const target = storage ?? window.localStorage;
+    const key = setlistKey(bill.venueId);
+    const ids = bill.tracks.slice(0, 3).map(t => t.id);
+    // An unmodified lineup should keep adapting when an encore unlocks.
+    if (ids.every((id, i) => id === standard.tracks[i].id)) target.removeItem(key);
+    else target.setItem(key, JSON.stringify(ids));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 type Line = { id: Instrument; line: string };

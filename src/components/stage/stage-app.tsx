@@ -79,14 +79,16 @@ import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi
 import { Link } from "@tanstack/react-router";
 import { HOUSE_RIFF, type Riff } from "@/lib/midi-stage/house-lights";
 import { LIVE_ID, loadGig, firstHouseRiff, decodeRiff } from "@/lib/midi-stage/house-encore";
-import { liveBill, type LiveBill } from "@/lib/midi-stage/live-set";
-import { openDoors, cueTrack, closeTrack, SetCrowd, type Performance as LivePerformance } from "@/lib/midi-stage/live-performance";
+import { liveBill, savedBill, setlistChoices, type LiveBill } from "@/lib/midi-stage/live-set";
+import { openDoors, cueTrack, closeTrack, SetCrowd, type ConcertBreak, type Performance as LivePerformance } from "@/lib/midi-stage/live-performance";
+import { finishFilm, loadFilm, saveFilm, type ConcertFilmData } from "@/lib/midi-stage/concert-film";
+import { PORTRAITS } from "@/lib/midi-stage/bandmates";
 import { LiveBreak } from "./live-break";
 import { catalog } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { BandCues } from "@/lib/midi-stage/band-cues";
-import { TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
+import { bestKey, TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
 import type { ReplayProps } from "./concert-replay";
@@ -110,6 +112,7 @@ import type {
 import { cn } from "@/lib/utils";
 
 const ConcertReplay = lazy(() => import("./concert-replay"));
+const ConcertFilm = lazy(() => import("./concert-replay").then(m => ({ default: m.ConcertFilm })));
 const Backstage = lazy(() => import("./backstage"));
 const BandRoom = lazy(() => import("./band-room"));
 const CareerPanel = lazy(async () => ({ default: (await import("./career-panel")).CareerPanel }));
@@ -186,11 +189,6 @@ function saveBest(key: string, n: number) {
     return false;
   }
 }
-
-function bestKey(song: Song, difficulty: string, speed: number, players: Player[]) {
-  return `midi-stage-best/${song.id}${song.variation ? "/" + song.variation : ""}/${difficulty}/${speed}/${players.filter((p) => p.enabled).map((p) => p.id).join(",")}`;
-}
-
 
 export function StageApp() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -314,6 +312,20 @@ export function StageApp() {
   const [results, setResults] = useState<SessionResults | null>(null);
   const [bestTake, setBestTake] = useState<Take | null>(null);
   const [movie, setMovie] = useState<ReplayProps | null>(null);
+  const [lastFilm, setLastFilm] = useState<ConcertFilmData | null>(null);
+  const [screening, setScreening] = useState<ConcertFilmData | null>(null);
+  const [filmWarning, setFilmWarning] = useState("");
+  const filmVersion = useRef(0);
+  const returnFromFilm = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!careerOpen || lastFilm) return;
+    let active = true;
+    const version = filmVersion.current;
+    void loadFilm().then(film => {
+      if (active && film && version === filmVersion.current) setLastFilm(film);
+    });
+    return () => { active = false; };
+  }, [careerOpen, lastFilm]);
   const watching = useRef(false);
   const [show, setShow] = useState<LivePerformance | null>(null);
   const showRef = useRef<LivePerformance | null>(null);
@@ -357,8 +369,10 @@ export function StageApp() {
   const importedSelection = importedCharts.find((entry) => entry.id === songId);
   // Editing a different saved song must not rebuild a paused take.
   const selectedImport = useMemo(() => importedSelection ? songFromSavedChart(importedSelection) : null, [importedSelection]);
-  const concert = useMemo(() => careerOpen ? liveBill(careerData, builtInSongs, firstHouseRiff()?.join("") ?? null) : null,
-    [careerOpen, careerData, builtInSongs]);
+  const editingBill = careerOpen || show?.phase === "poster";
+  const concert = useMemo(() => editingBill ? liveBill(careerData, builtInSongs, firstHouseRiff()?.join("") ?? null) : null,
+    [editingBill, careerData, builtInSongs]);
+  const choices = useMemo(() => concert ? setlistChoices(careerData, builtInSongs) : [], [concert, careerData, builtInSongs]);
   const liveTrack = show?.current;
   const song = liveTrack ?? builtInSongs.find((entry) => entry.id === songId) ?? selectedImport ?? builtInSongs[0]!;
   const passages = useMemo(() => practiceSections(song), [song]);
@@ -804,19 +818,46 @@ export function StageApp() {
 
   function openConcert(bill: LiveBill) {
     if (watching.current) return;
+    editConcert(savedBill(bill, choices));
+  }
+
+  function editConcert(bill: LiveBill) {
     const preview = openDoors(bill, builtInSongs, difficulty);
     if (!preview) return;
     setCareerOpen(false);
     publishShow(preview);
   }
 
-  const nextLiveTrack = useCallback((taps: number) => {
+  function watchConcert() {
+    if (!lastFilm || screening) return;
+    returnFromFilm.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    watching.current = true;
+    bag.current?.audio.stop();
+    midiOwners.current.clear();
+    // Respect a quieter room and any motion controls chosen since the show.
+    const recorded = lastFilm.feel;
+    setScreening({ ...lastFilm, feel: {
+      ...(feel.preset === "calm" ? feel : recorded),
+      tour: recorded.tour !== false && feel.tour !== false,
+      camera: recorded.camera !== false && feel.camera !== false,
+      lights: Math.min(feel.lights, recorded.lights),
+      crowd: Math.min(feel.crowd, recorded.crowd),
+    } });
+  }
+
+  function leaveFilm() {
+    watching.current = !!showRef.current;
+    setScreening(null);
+    requestAnimationFrame(() => returnFromFilm.current?.focus({ preventScroll: true }));
+  }
+
+  const nextLiveTrack = useCallback((interval?: ConcertBreak) => {
     const live = showRef.current;
     if (!live || live.phase === "playing") return;
     // Keep this inside the initial click. Subsequent songs reuse the context.
     void bag.current?.audio.init().catch(() => {});
     setSoundcheckOpen(false);
-    publishShow(cueTrack(live, taps));
+    publishShow(cueTrack(live, interval));
   }, [publishShow]);
 
   function endConcert() {
@@ -1216,7 +1257,7 @@ export function StageApp() {
       void startSession(false, true);
       return;
     }
-    if (take && score >= previousBest && bestSaved) {
+    if (take && score > 0 && score >= previousBest && bestSaved) {
       const request = ++takeRequest.current;
       setBestTake(take);
       void saveTake(take).then(saved => {
@@ -1234,7 +1275,21 @@ export function StageApp() {
       const energy = b.audience.energy;
       b.audio.crowdCheer(2.25, .25 + .75 * energy);
       setOverlay(false);
-      publishShow(closeTrack(live, b.song, { score, stars: tour?.stars ?? 0, accuracy: accuracy / 100, combo, energy }));
+      const next = closeTrack(live, b.song, { score, stars: tour?.stars ?? 0, accuracy: accuracy / 100, combo, energy }, take);
+      if (next.phase === "bow") {
+        const film = finishFilm(next, b);
+        if (film) {
+          const version = ++filmVersion.current;
+          setLastFilm(film);
+          setFilmWarning("");
+          void saveFilm(film).then(saved => {
+            if (!saved && version === filmVersion.current) setFilmWarning("This concert replay is available until you leave this page.");
+          });
+        } else {
+          setFilmWarning("The recording was incomplete. Your previous concert replay is unchanged.");
+        }
+      }
+      publishShow(next);
       return;
     }
     setResults(completed);
@@ -2375,10 +2430,17 @@ export function StageApp() {
   return (
     <div data-live={liveTrack ? Math.min(show.results.length + 1, show.bill.tracks.length) : undefined}
       className={cn("stage-shell flex min-h-dvh flex-col", (focusStage || liveTrack) && "stage-focused", (status === "playing" || liveTrack) && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
+      {show && <img hidden alt="" src={PORTRAITS} />}
       {show && show.phase !== "playing" && bag.current &&
         <LiveBreak show={show} audio={bag.current.audio} input={knocks} speed={speed} difficulty={difficulty}
+          standard={concert ?? undefined} choices={choices} onEdit={editConcert}
+          onWatch={show.phase === "bow" && lastFilm?.results === show.results ? watchConcert : undefined}
+          filmWarning={show.phase === "bow" ? filmWarning : undefined}
           lineup={enabled.map(p => p.label).join(" + ")} onNext={nextLiveTrack} onLeave={endConcert}
           saveFailed={careerSaveFailed.current} />}
+      {screening && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening concert…</div>}>
+        <ConcertFilm film={screening} volume={volume / 100} onClose={leaveFilm} />
+      </Suspense>}
       {movie && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening replay…</div>}>
         <ConcertReplay {...movie} />
       </Suspense>}
@@ -3151,6 +3213,8 @@ export function StageApp() {
               <CareerPanel
                 data={careerData}
                 concert={concert}
+                lastFilm={lastFilm}
+                onWatch={watchConcert}
                 onConcert={openConcert}
                 booking={booking}
                 onBackstage={openBackstage}

@@ -58,6 +58,14 @@ before starting. The concert uses those settings and your stage partner.
 Each venue has three songs, with a fourth at World Arena Stadium. Bonus
 songs you earn during a concert can join the next show.
 
+Choose **Edit setlist** to pick an opener, middle song and closer from
+the built-in full-band songs and unlocked encores. Use the arrows to move
+a song, or select a song already on the ticket to swap positions.
+**Apply setlist** saves that order for this venue on this device.
+**Venue default** followed by **Apply setlist** restores the running order
+that adapts as you unlock songs. The stadium keeps its fourth slot for
+House Lights Live.
+
 Each song starts with four beats. Play through the set without returning
 to the song picker. The crowd reacts to your hits, misses and broken holds.
 During each seven-second break, tap **A**, click **Rally the crowd** or play
@@ -75,6 +83,23 @@ in Studio leaves your stadium version intact.
 Your total and per-song results appear at the final bow. Each finished
 song saves its own career progress, even if you end the concert early.
 An unfinished song and the running order do not resume after reloading.
+
+### Replay the entire concert
+
+Choose **Watch concert** at the final bow or **Watch replay** under
+**Last concert** in World Tour. One timeline covers the whole night.
+Select a song to jump to it or scrub across the breaks to see the band
+and hear your crowd taps again. The replay skips the count-ins and time
+spent paused. **Esc** returns to the screen you opened it from.
+
+Lighting opens with the beat and closes over the last three beats.
+The five stages have different fixtures, from the garage pendants to
+the stadium halo. Calm, reduced motion and your camera settings still apply.
+
+This browser keeps the latest complete concert separately from single-song
+personal bests. Every song uses that night's performance, including missed
+notes. Ending a new show early leaves the previous concert intact.
+If storage is unavailable, watch the replay before leaving the page.
 
 ### Go backstage
 
@@ -195,7 +220,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
-| `npm run test:live-set` | Concert transitions, crowd rallies, pause, scoring, first-riff stadium encore and return to Studio |
+| `npm run test:live-set` | Custom bills, transitions, rallies, scoring, first-riff encore, full concert seeking and replay after reload |
 | `npm run test:career` | Empty save, five venue passes, stage partners, signed cards, encores, backstage taps, platinum and reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |

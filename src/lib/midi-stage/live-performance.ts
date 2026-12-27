@@ -1,11 +1,20 @@
 import type { LiveBill, LiveResult } from "./live-set";
 import { decodeRiff, LIVE_ID, makeHouseLive } from "./house-encore";
 import type { Difficulty, Grade, Song } from "./types";
+import type { Take } from "./performance-take";
+
+export type ConcertBreak = {
+  duration: number;
+  energy: number;
+  taps: { time: number; velocity: number }[];
+};
 
 export type Performance = {
   bill: LiveBill;
   charts: Song[];
   results: LiveResult[];
+  takes: (Take | null)[];
+  breaks: ConcertBreak[];
   phase: "poster" | "playing" | "break" | "bow";
   current?: Song;
   error?: string;
@@ -24,23 +33,28 @@ export function openDoors(bill: LiveBill, songs: readonly Song[], difficulty: Di
     if (!chart) return null;
     charts.push(chart);
   }
-  return charts.length ? { bill, charts, phase: "poster", results: [] } : null;
+  return charts.length ? { bill, charts, phase: "poster", results: [], takes: [], breaks: [] } : null;
 }
 
-export function cueTrack(show: Performance, rallies = 0): Performance {
+export function cueTrack(show: Performance, handoff: ConcertBreak | number = 0): Performance {
   if (show.phase === "playing") return show;
+  const interval = typeof handoff === "number" ? undefined : handoff;
+  const rallies = typeof handoff === "number" ? handoff : handoff.taps.length;
   const results = show.phase === "bow" ? [] : show.results.slice();
+  const takes = show.phase === "bow" ? [] : show.takes;
+  const breaks = show.phase === "bow" ? [] : show.breaks;
   const last = results.at(-1);
   if (last && !show.error) results[results.length - 1] = { ...last, energy: rallyEnergy(last.energy, rallies) };
   // A new identity is deliberate even on a retry or when the opener is
   // already selected in Studio. Every new take needs a fresh set of judges.
-  return { ...show, phase: "playing", results, current: { ...show.charts[results.length]! }, error: undefined };
+  return { ...show, phase: "playing", results, takes, current: { ...show.charts[results.length]! }, error: undefined,
+    breaks: interval && last && !show.error ? [...breaks, interval] : breaks };
 }
 
-export function closeTrack(show: Performance, chart: Song, result: LiveResult): Performance {
+export function closeTrack(show: Performance, chart: Song, result: LiveResult, take: Take | null = null): Performance {
   if (show.phase !== "playing" || show.current !== chart) return show;
   const results = [...show.results, result];
-  return { ...show, results, phase: results.length === show.charts.length ? "bow" : "break" };
+  return { ...show, results, takes: [...show.takes, take], phase: results.length === show.charts.length ? "bow" : "break" };
 }
 
 export function rallyEnergy(energy: number, taps: number) {
