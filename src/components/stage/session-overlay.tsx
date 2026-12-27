@@ -12,6 +12,7 @@ import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
 import { PlatinumDownload } from "./platinum-download";
 import { BackstageArt } from "./backstage-art";
+import { BandReply } from "./band-portraits";
 import type { TourSet } from "@/lib/midi-stage/tour-route";
 
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
@@ -127,6 +128,7 @@ type SessionOverlayProps = {
   career: CareerData;
   booking: TourSet | null;
   onBackstage: (chapter: number) => void;
+  onBand: (id: Instrument) => void;
   activeVenueId: string;
   encoreUnavailable?: string;
   careerSaveFailed: boolean;
@@ -360,6 +362,7 @@ export function SessionOverlay({
   career,
   booking,
   onBackstage,
+  onBand,
   activeVenueId,
   encoreUnavailable,
   careerSaveFailed,
@@ -636,6 +639,7 @@ export function SessionOverlay({
                   <p className="session-footnote">This take exceeded the replay limit. Your score still counts.</p>}
                 {results.tour && <EncoreReport tour={results.tour} career={career} song={song} busy={busy}
                   encoreUnavailable={encoreUnavailable} onLoadSong={onLoadSong} />}
+                {results.tour && <BandReply results={results} band={career.band} onBand={onBand} busy={busy} />}
                 {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
                 <div className="session-practice-tip">
                   <span>{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>

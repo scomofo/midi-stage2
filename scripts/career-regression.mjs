@@ -55,6 +55,8 @@ try {
   const invitation = progress.getByRole('button', { name: 'Go to Neon Circuit Club' });
   const goBackstage = results.getByRole('button', { name: 'Go backstage', exact: true });
   const backstage = page.getByRole('dialog', { name: 'Backstage', exact: true });
+  const band = page.getByRole('dialog', { name: 'Meet the band', exact: true });
+  const meet = name => band.locator('nav').getByRole('button', { name: new RegExp(name) });
   const chapter = number => backstage.getByRole('button', { name: new RegExp(`^Chapter ${number}\\b`) });
   const expectChapter = id => backstage.and(page.locator(`[data-chapter="${id}"]`)).waitFor();
   const leaveBackstage = async (opener, career) => {
@@ -115,6 +117,7 @@ try {
   assert.match(await progress.innerText(), /No tour credit/);
   assert.equal(await invitation.count(), 0);
   assert.equal(await goBackstage.count(), 0, 'broken holds should not open a chapter');
+  assert.match(await results.locator('.band-reply').innerText(), /Sol/);
   assert.match(await results.locator('.session-next-song').textContent(), /Paper Planes/);
 
   await playRehearsal(true);
@@ -142,12 +145,32 @@ try {
   if (output) await page.screenshot({ path: join(output, 'career-backstage.png') });
   await leaveBackstage(goBackstage, earned);
   assert.equal(await results.locator('.session-score').innerText(), firstScore);
+  assert.deepEqual(earned.band.songs, { keys: ['first-rehearsal'], drums: ['first-rehearsal'], bass: ['first-rehearsal'] });
+  assert.equal(earned.band.partner, undefined);
+  const reply = results.locator('.band-reply');
+  await reply.click();
+  await band.getByRole('heading', { name: 'Mira' }).waitFor();
+  assert.match(await band.locator('.band-note').innerText(), /First Rehearsal/);
+  await page.keyboard.press('ArrowLeft');
+  await band.getByRole('heading', { name: 'Jules' }).waitFor();
+  assert.equal(await band.locator('.band-pair').isDisabled(), true);
+  await meet('Dex').click();
+  await band.getByRole('button', { name: 'Pair with Dex' }).click();
+  await band.getByRole('button', { name: 'Unpair Dex' }).waitFor();
+  await meet('Mira').click();
+  await band.getByRole('button', { name: /Watch move with Dex/ }).click();
+  await band.locator('canvas').waitFor();
+  await page.keyboard.press('Escape');
+  await band.waitFor({ state: 'hidden' });
+  await reply.and(page.locator(':focus')).waitFor();
+  const paired = { ...earned, band: { ...earned.band, partner: 'drums' } };
+  assert.deepEqual(await readCareer(), paired);
   await invitation.click();
   await page.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
   await page.locator('[data-session-overlay="ready"] .session-ticket-label', { hasText: 'Neon Circuit Club' }).waitFor();
   await page.waitForFunction(() => window.careerProbe.stage.activeVenue.id === 'neon-club');
   const saved = await readCareer();
-  assert.deepEqual(saved, { ...earned, selectedVenueId: 'neon-club' });
+  assert.deepEqual(saved, { ...paired, selectedVenueId: 'neon-club' });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
   await observeStage();
@@ -190,7 +213,10 @@ try {
     assert.ok(events.length >= 48 && events.every((event) => event.key), title);
     // Keep using the window's keyboard handlers. Dispatch short phrases
     // between frames so slow CI runners don't need 1,300 protocol trips.
-    for (let i = 0; i < events.length; i += 10) {
+    for (let i = 0; i < events.length;) {
+      // Freeze on the fourth attack so we see the actual pose and partner
+      // even when the next note is more than a second away.
+      const end = venueId === 'neon-club' && i === 0 ? 7 : i === 7 ? 10 : i + 10;
       await page.evaluate((phrase) => {
         for (const { time, down, key } of phrase) {
           window.careerProbe.time = time;
@@ -198,7 +224,11 @@ try {
             code: 'Key' + key.toUpperCase(), key, bubbles: true, cancelable: true,
           }));
         }
-      }, events.slice(i, i + 10));
+      }, events.slice(i, end));
+      if (i === 0 && venueId === 'neon-club') {
+        await page.waitForFunction(() => window.careerProbe.stage.signature?.id === 'keys');
+        assert.equal(await page.evaluate(() => window.careerProbe.stage.signature.partner), 'drums');
+      }
       if (i === 20 && reward) {
         if (venueId === 'amphitheater') await page.keyboard.press('Shift+Enter');
         await page.locator('[data-encore-goal].accent').waitFor();
@@ -214,6 +244,7 @@ try {
           assert.equal(await page.evaluate(() => window.careerProbe.stage.activeVenue.id), venueId);
         }
       }
+      i = end;
     }
     if (output && !reward) await page.screenshot({ path: join(output, 'career-stadium.png') });
     await clock(await page.evaluate(() => window.careerProbe.stage.song.duration + 1));
@@ -251,6 +282,9 @@ try {
     }
   }
   const complete = await readCareer();
+  assert.equal(complete.band.partner, 'drums');
+  assert.equal(complete.band.songs.keys.length, 5);
+  assert.deepEqual(complete.band.songs.guitar, ['encore-velvet']);
   assert.equal(complete.clearedVenueIds.length, 5);
   assert.equal(Object.keys(complete.songStars).length, 6);
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -260,6 +294,18 @@ try {
   await page.getByRole('button', { name: 'World Tour Career' }).click();
   await panel.locator('.tour-record[data-platinum="true"]').waitFor();
   await panel.getByRole('button', { name: 'Download tour poster' }).waitFor();
+  assert.deepEqual(await readCareer(), complete);
+  const mira = panel.getByRole('button', { name: /^Meet Mira/ });
+  await mira.click();
+  await band.getByRole('heading', { name: 'Mira' }).waitFor();
+  await band.getByRole('button', { name: /Memory 1/ }).click();
+  assert.match(await band.locator('.band-note').innerText(), /First Rehearsal/);
+  await band.getByRole('button', { name: /Memory 5/ }).click();
+  assert.match(await band.locator('.band-note').innerText(), /Daybreak/);
+  await checkDownload(band.getByRole('button', { name: 'Save signed card' }), [1200, 1500], 'career-mira.png');
+  if (output) await page.screenshot({ path: join(output, 'career-band.png') });
+  await page.keyboard.press('Escape');
+  await mira.and(page.locator(':focus')).waitFor();
   assert.deepEqual(await readCareer(), complete);
   const scrapbook = panel.getByRole('button', { name: 'Backstage', exact: true });
   await scrapbook.click();
@@ -325,6 +371,7 @@ try {
   await ready.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
   assert.equal(await section.inputValue(), passage);
   assert.deepEqual((await readCareer()).songStars, complete.songStars);
+  assert.deepEqual((await readCareer()).band, complete.band);
   for (const message of platformErrors) console.warn('Platform extension unavailable:', message);
   assert.deepEqual(errors, []);
   console.log('Career passed: retry, five tour passes, backstage navigation, Overdrive, platinum, downloads, reload and revisit.');

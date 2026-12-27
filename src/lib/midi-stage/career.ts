@@ -1,4 +1,6 @@
 import { stars } from "./engine";
+import { parseBonds, updateBonds, type BandBonds } from "./band-bonds";
+import type { Instrument } from "./types";
 
 export type Venue = {
   id: string;
@@ -144,6 +146,7 @@ export type CareerData = {
   unlockedAchievements: string[]; // achievementIds
   clearedVenueIds: string[]; // sequential, one qualifying gig per room
   tourPasses?: Record<string, TourPass>; // first clear by venue, absent on older saves
+  band?: BandBonds;
   encoreSongIds: string[];
   finaleCleared: boolean;
   totalScore: number;
@@ -282,6 +285,10 @@ export function parseCareer(raw: string | null, fallback = newCareer()): CareerD
       if (total < venue.starsRequired || !cleared) break;
       data.clearedVenueIds.push(venue.id);
     }
+    if (parsed.version === 2) {
+      const band = parseBonds(parsed.band, data.songStars);
+      if (band) data.band = band;
+    }
     // A pass describes an existing clear. It cannot unlock a venue, and a
     // legacy best does not tell us which show first cleared that room.
     if (parsed.version === 2 && parsed.tourPasses) {
@@ -324,6 +331,7 @@ export function saveCareerData(data: CareerData): boolean {
 
 export type TourResult = {
   venueId: string;
+  band?: { earned: Instrument[]; met: Instrument[] };
   stars: number;
   gained: number;
   cleared: boolean;
@@ -375,6 +383,11 @@ export function checkNewAchievements(
     totalScore: currentData.totalScore + session.score,
   };
   if (tour.gained) nextData.songStars[session.songId] = tour.stars;
+  if (tour.stars >= 1) {
+    const { bonds, earned, met } = updateBonds(currentData.band, session.songId, session);
+    if (bonds) nextData.band = bonds;
+    tour.band = { earned, met };
+  }
   if (tour.cleared) {
     const { songId, score, maxCombo, accuracy, holds, holdTargets } = session;
     nextData.tourPasses = {

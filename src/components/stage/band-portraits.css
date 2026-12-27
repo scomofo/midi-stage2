@@ -1,0 +1,43 @@
+.band-portrait {
+  display: block;
+  aspect-ratio: 1;
+  width: 100%;
+  background-size: 204% 204%;
+  background-color: var(--member);
+}
+.tour-musicians { margin-bottom: 22px; }
+.tour-musicians > .tour-label { color: var(--color-muted); margin-bottom: 8px; }
+.tour-lineup { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; }
+.tour-lineup button, .band-reply {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--color-surface);
+  text-align: left;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  padding-right: 12px;
+}
+.tour-lineup button:is(:hover,:focus-visible), .band-reply:is(:hover,:focus-visible) {
+  border-color: var(--member);
+  background: var(--color-elevated);
+}
+.tour-lineup .band-portrait { width: clamp(52px,7cqw,72px); flex-shrink: 0; }
+.tour-lineup button > svg, .band-reply > svg { margin-left: auto; color: var(--member); flex: none; }
+.tour-lineup strong { display: flex; align-items: center; gap: 6px; color: var(--member); font: 700 17px var(--font-display); }
+.tour-lineup button > span > span { font-size: 13px; color: var(--color-muted); }
+@container (width < 810px) {
+  .tour-lineup button { padding-right: 6px; gap: 7px; }
+  .tour-lineup button > svg { display: none; }
+}
+.band-reply {
+  width: 100%;
+  margin-block: 14px;
+  padding: 12px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.band-reply .band-portrait { width: 58px; flex: none; border-radius: 50%; }
+.band-reply strong { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--member); margin-bottom: 3px; flex-wrap: wrap; }
+.band-reply strong span { color: var(--color-muted); font: 600 11px/1.5 var(--font-mono); text-transform: uppercase; letter-spacing: .04em; }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bandMotion } from "./band-motion.ts";
+import { bandMotion, signaturePose } from "./band-motion.ts";
 import { defaultPlayers, Judge, makeChart } from "./engine.ts";
 import { withPreset } from "./feel.ts";
 import type { Instrument, Song } from "./types.ts";
@@ -103,5 +103,54 @@ describe("tour musician articulation", () => {
       assert.equal(bandMotion({ ...state, ...quiet }, "keys", 0), null);
       assert.equal(bandMotion({ ...state, ...quiet, status: "playing" }, "keys", 0), null);
     }
+  });
+});
+
+describe("bandmate signatures", () => {
+  const pose = (id: Instrument, t: number) => signaturePose(id, { id, time: 0 }, t, 1, 100)!;
+
+  it("articulates four different moves and settles before the next cue", () => {
+    const early = pose("keys", 0.4), late = pose("keys", 0.67);
+    assert.ok(early.left > early.right && late.left < late.right && late.nod < -0.25);
+    assert.equal(pose("drums", 0.7).cross, 1);
+    assert.equal(pose("drums", 1.27).cross, 0);
+    const windmill = pose("guitar", 0.62);
+    assert.ok(windmill.lean < -0.2 && windmill.sweep > 0.46 && windmill.sweep < 0.54);
+    assert.equal(pose("guitar", 1.2).sweep, 1);
+    const first = pose("bass", 0.49), between = pose("bass", 0.76), second = pose("bass", 1);
+    assert.ok(first.nod > between.nod && second.nod > between.nod && first.dip > between.dip && second.dip > between.dip);
+    for (const id of ["keys", "drums", "guitar", "bass"] as const) {
+      assert.equal(pose(id, -0.1), null);
+      assert.equal(pose(id, 1.6), null);
+      for (const t of [0.001, 1.599]) {
+        const { lean, nod, light, dip } = pose(id, t);
+        assert.ok(Math.abs(lean) + Math.abs(nod) + light + dip < 0.001);
+      }
+    }
+  });
+
+  it("answers half a beat later, including when playback speed changes", () => {
+    const cue = { id: "drums", time: 1, partner: "keys" } as const;
+    for (const speed of [0.5, 1, 1.25]) {
+      assert.equal(signaturePose("keys", cue, 1.24, speed, 120), null);
+      assert.ok(signaturePose("keys", cue, 1.26, speed, 120));
+      assert.equal(signaturePose("bass", cue, 1.26, speed, 120), null);
+      assert.ok(signaturePose("drums", cue, 1.24, speed, 120));
+    }
+    const answer = signaturePose("keys", cue, 1.6, 1, 120)!;
+    assert.ok(answer.right > answer.left && answer.light < 1);
+    assert.deepEqual(signaturePose("drums", { ...cue, partner: "drums" }, 1.5, 1, 120),
+      signaturePose("drums", cue, 1.5, 1, 120));
+  });
+
+  it("keeps the original playing data and freezes the gesture on pause", () => {
+    const state = { ...frame("keys", 53), signature: { time: 0.5, id: "keys" as const } };
+    const keys = bandMotion(state, "keys", 2)!;
+    assert.ok(keys.move && keys.left === 1 && keys.impact === 1);
+    assert.deepEqual(bandMotion({ ...state, status: "paused", now: 400 }, "keys", 2), keys);
+    assert.deepEqual(bandMotion({ ...state, signature: { ...state.signature, time: 0.75 }, speed: 0.5 }, "keys", 2), keys);
+    assert.equal(bandMotion({ ...state, demo: true }, "keys", 2)?.move, null);
+    assert.equal(bandMotion({ ...state, reduced: true }, "keys", 2), null);
+    assert.equal(bandMotion({ ...state, feel: withPreset("calm") }, "keys", 2), null);
   });
 });

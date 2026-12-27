@@ -82,6 +82,7 @@ import { LIVE_ID, loadGig } from "@/lib/midi-stage/house-encore";
 import { catalog } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
+import { BandCues } from "@/lib/midi-stage/band-cues";
 import { TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
@@ -107,6 +108,7 @@ import { cn } from "@/lib/utils";
 
 const ConcertReplay = lazy(() => import("./concert-replay"));
 const Backstage = lazy(() => import("./backstage"));
+const BandRoom = lazy(() => import("./band-room"));
 const CareerPanel = lazy(async () => ({ default: (await import("./career-panel")).CareerPanel }));
 
 function restoredCatalog(difficulty: Difficulty, riff: Riff, career: CareerData, imports: SavedChart[]) {
@@ -138,6 +140,7 @@ type Bag = {
   callouts: Callout[];
   crowdReaction: CrowdReaction | null;
   performance: ConcertPerformance;
+  bandCues?: BandCues;
   recorder?: TakeRecorder;
   energy: number;
   trauma: number;
@@ -270,6 +273,7 @@ export function StageApp() {
   }, []);
   const [careerOpen, setCareerOpen] = useState(false);
   const [chapter, setChapter] = useState<number | null>(null);
+  const [bandMember, setBandMember] = useState<Instrument | null>(null);
   const knocks = useRef<((velocity: number) => void) | null>(null);
   const [unlockedToast, setUnlockedToast] = useState<Achievement | null>(null);
 
@@ -420,6 +424,7 @@ export function StageApp() {
   function rebuild(b: Bag) {
     b.crowdReaction = null;
     b.performance = new ConcertPerformance();
+    b.bandCues = undefined;
     b.recorder = undefined;
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
@@ -467,6 +472,7 @@ export function StageApp() {
     if (b.status === "playing") {
       const time = landed && note?.hitAt !== undefined ? note.hitAt : b.audio.songAt();
       b.recorder?.judge(p.id, time, result, combo);
+      b.bandCues?.judge(time, grade, combo);
       const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
       if (cheer && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd > 0) {
         b.audio.crowdCheer(0.88, 0.22 * cheer);
@@ -771,6 +777,18 @@ export function StageApp() {
     return () => { current = false; };
   }, [song.audioAssetId, importedCharts]);
 
+  function openBand(id: Instrument) {
+    if (watching.current) return;
+    watching.current = true;
+    setBandMember(id);
+  }
+
+  function choosePartner(id?: Instrument) {
+    const latest = readLatestCareer();
+    if (!latest.band || (id && !latest.band.songs[id]?.length)) return;
+    commitCareer({ ...latest, band: { songs: latest.band.songs, partner: id } });
+  }
+
   function openBackstage(index: number) {
     if (watching.current || index < 0 || index >= careerData.clearedVenueIds.length + Number(careerData.finaleCleared)) return;
     watching.current = true;
@@ -861,7 +879,10 @@ export function StageApp() {
       b.wrong.clear();
       midiOwners.current.clear();
       rebuild(b);
-      if (!demo && !b.practice) b.recorder = new TakeRecorder();
+      if (!demo && !b.practice) {
+        b.recorder = new TakeRecorder();
+        b.bandCues = new BandCues(careerDataRef.current.band?.partner);
+      }
       setResults(null);
     }
     b.status = "starting";
@@ -948,7 +969,9 @@ export function StageApp() {
     if (triggered) {
       b.audio.overdriveSting();
       b.audio.crowdCheer(1.5, 0.78);
-      b.recorder?.boost(b.audio.songAt());
+      const time = b.audio.songAt();
+      b.recorder?.boost(time);
+      b.bandCues?.boost(time);
       recordCrowdReaction(b, "overdrive");
       b.bloom = 1.0;
       setToast("Overdrive active · your current multiplier is doubled.");
@@ -1075,7 +1098,7 @@ export function StageApp() {
     }
 
     const take = b.recorder?.finish(key, b.song, venueAtStart.current, b.speed, score,
-      songMixesRef.current[b.song.id] ?? defaultStemMix());
+      songMixesRef.current[b.song.id] ?? defaultStemMix(), b.bandCues?.partner);
     b.recorder = undefined;
     const completed: SessionResults = {
       take,
@@ -1440,6 +1463,7 @@ export function StageApp() {
         callouts: b.callouts,
         crowdReaction: b.crowdReaction,
         strikes: b.performance.strikes,
+        signature: b.bandCues?.sample(t, b.speed),
         applause: b.performance.sample(t, b.speed, !b.demo && !b.reduced && t >= 0 &&
           (b.status === "playing" || b.status === "paused") && b.feel.preset !== "calm" && b.feel.tour !== false && b.feel.crowd > 0),
         pressed: b.pressed,
@@ -2284,6 +2308,11 @@ export function StageApp() {
       {movie && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening replay…</div>}>
         <ConcertReplay {...movie} />
       </Suspense>}
+      {bandMember && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Meeting the band…</div>}>
+        <BandRoom initial={bandMember} band={careerData.band} songs={songs} onPartner={choosePartner}
+          saveFailed={careerSaveFailed.current} calm={feel.preset === "calm"} tour={feel.tour !== false}
+          onClose={() => { watching.current = false; setBandMember(null); }} />
+      </Suspense>}
       {chapter !== null && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Going backstage…</div>}>
         <Backstage initial={chapter} career={careerData} songs={songs} booking={booking} onClose={closeBackstage}
           input={knocks} volume={volume / 100} connected={midi.connected}
@@ -2729,6 +2758,7 @@ export function StageApp() {
                 career={careerData}
                 booking={booking}
                 onBackstage={openBackstage}
+                onBand={openBand}
                 activeVenueId={activeVenueId}
                 encoreUnavailable={unavailable}
                 careerSaveFailed={careerSaveFailed.current}
@@ -3027,6 +3057,7 @@ export function StageApp() {
                 data={careerData}
                 booking={booking}
                 onBackstage={openBackstage}
+                onBand={openBand}
                 onLoadSong={loadTourSet}
                 onClose={() => setCareerOpen(false)}
                 onSelectVenue={(venueId) => commitCareer({ ...readLatestCareer(), selectedVenueId: venueId })}

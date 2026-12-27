@@ -89,6 +89,44 @@ describe("recorded performance", () => {
       { events: [] }]) assert.ok(!ok({ ...take, ...change }));
   });
 
+  it("replays the original stage partner and every queued move after pauses and seeks", () => {
+    const r = new TakeRecorder();
+    r.attack("note", "bass", 1, 41, 80, 1);
+    for (let i = 1; i <= 12; i++) {
+      r.judge("bass", i / 4, { grade: "perfect", delta: 0, score: 100 }, i);
+    }
+    r.boost(2.5);
+    const take = r.finish("setup", song, "garage", 0.75, 1200, defaultStemMix(), "guitar")!;
+    assert.equal(take.partner, "guitar");
+    assert.equal(validTake(take, "setup", song, 0.75, 1200), true);
+    const timeline = new ReplayTimeline(take);
+    const signatures = [
+      { id: "keys", time: 1, partner: "guitar" },
+      { id: "drums", time: 2.2, partner: "guitar" },
+      { id: "guitar", time: 3.4 },
+      { id: "bass", time: 4.6, partner: "guitar" },
+    ];
+    for (const move of signatures) {
+      assert.deepEqual(timeline.sample(move.time).signature, move);
+      assert.deepEqual(timeline.sample(move.time).signature, move);
+      assert.deepEqual(new ReplayTimeline(take).sample(move.time).signature, move);
+    }
+    assert.equal(timeline.sample(5.8).signature, undefined);
+    assert.equal(timeline.sample(0).signature, undefined);
+    assert.deepEqual(timeline.sample(5).signature, signatures[3]);
+    assert.deepEqual(timeline.sample(1.5).signature, signatures[0]);
+  });
+
+  it("reconstructs gestures for old unpaired movies and rejects unknown saved partners", () => {
+    const take = chorus();
+    assert.equal(Object.hasOwn(take, "partner"), false);
+    assert.deepEqual(new ReplayTimeline(take).sample(35).signature, { id: "drums", time: 34.58 });
+    for (const partner of ["unknown", 1, null, {}, ["keys"]]) {
+      const corrupt = JSON.parse(JSON.stringify({ ...take, partner }));
+      assert.equal(validTake(corrupt, "setup", song, 1, 800), false);
+    }
+  });
+
   it("leaves the take playable when browser storage is unavailable", async () => {
     const take = chorus();
     assert.equal(await saveTake(take), false);

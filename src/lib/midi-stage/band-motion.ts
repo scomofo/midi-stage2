@@ -1,10 +1,11 @@
+import { SIGNATURE_DURATION } from "./band-cues";
 import { lowerBound } from "./engine";
 import type { DrawState } from "./renderer";
 import { suggestedStrum } from "./strum-guide";
 import type { Instrument } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
-  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds">;
+  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds" | "signature">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
 // playback seconds, so a slower practice tempo spaces the strokes farther apart.
@@ -16,6 +17,54 @@ function ease(t: number) {
 const phase = { keys: 0.4, drums: 1.5, guitar: 2.8, bass: 4.4 };
 const sway = { keys: 0.022, drums: 0.025, guitar: 0.047, bass: 0.04 };
 const approach = 0.085;
+
+// A pose is sampled from the recorded attack, never from the previous frame.
+// Leave time to settle even when a slow count would put the reply offstage.
+export function signaturePose(id: Instrument, cue: Frame["signature"], t: number, speed: number, bpm: number) {
+  if (!cue || !(speed > 0) || (cue.id !== id && cue.partner !== id)) return null;
+  const reply = cue.id !== id;
+  const delay = reply ? Math.min(0.6, 30 / ((bpm > 0 ? bpm : 100) * speed)) : 0;
+  const p = ((t - cue.time) / speed - delay) / (SIGNATURE_DURATION - delay);
+  if (!(p > 0 && p < 1)) return null;
+  const arc = (start: number, peak: number, end: number) =>
+    ease((p - start) / (peak - start)) * ease((end - p) / (end - peak));
+  const strength = reply ? 0.78 : 1;
+  const light = ease(p / 0.18) * ease((1 - p) / 0.45) * strength;
+  const windup = arc(0, 0.1, 0.25);
+  const lift = arc(0.1, 0.39, 0.91);
+  const release = arc(0.54, 0.77, 1);
+  let lean = 0, nod = 0, dip = 0, left = 0, right = 0, cross = 0, sweep = 0;
+  switch (id) {
+    case "keys": {
+      // The answering player reverses the order of the two hands.
+      const first = arc(0.08, 0.27, 0.52), second = arc(0.2, 0.4, 0.66);
+      left = (reply ? second : first) * strength;
+      right = (reply ? first : second) * strength;
+      lean = 0.035 * windup - 0.065 * lift;
+      nod = 0.12 * windup - 0.32 * lift + 0.11 * release;
+      break;
+    }
+    case "drums":
+      cross = ease((p - 0.09) / 0.23) * ease((0.76 - p) / 0.22);
+      lean = -0.035 * lift;
+      nod = -0.15 * lift + 0.15 * release;
+      break;
+    case "guitar":
+      // One complete turn, finishing the downstroke before the neck settles.
+      sweep = ease((p - 0.09) / 0.59);
+      lean = 0.055 * windup - 0.23 * lift + 0.043 * release;
+      nod = 0.16 * lift + 0.09 * release;
+      break;
+    case "bass": {
+      const nods = arc(0.12, 0.31, 0.47) + arc(0.48, 0.64, 0.82);
+      dip = (26 * lift + 21 * nods) * strength;
+      lean = 0.13 * lift - 0.046 * release;
+      nod = 0.26 * nods - 0.072 * lift;
+      break;
+    }
+  }
+  return { light, lean: lean * strength, nod: nod * strength, dip, left, right, cross, sweep };
+}
 
 /** The song clock freezes every joint on pause. The only wall-time gesture
  * is the key check before a song starts, when there is no running clock. */
@@ -120,9 +169,10 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
   const phrase = live ? Math.sin(beat * Math.PI / 2 + phase[id]) : 0;
   const pulse = live ? Math.cos(beat * Math.PI * 2 - 0.65) : 0;
   const drive = 1 + feature * 0.4;
-  const lean = sway[id] * drive * (phrase * 0.64 + follow * 0.53 - held * 0.21);
-  const nod = drive * (pulse * 0.036 + follow * 0.087 - phrase * 0.024 - held * 0.035);
-  return { lean, nod, left, right, snare, kick, reboundL, reboundR, pick, impact, held, follow, feature };
+  const move = live && !state.demo ? signaturePose(id, state.signature, state.t, state.speed, state.song.bpm) : null;
+  const lean = sway[id] * drive * (phrase * 0.64 + follow * 0.53 - held * 0.21) + (move?.lean ?? 0);
+  const nod = drive * (pulse * 0.036 + follow * 0.087 - phrase * 0.024 - held * 0.035) + (move?.nod ?? 0);
+  return { lean, nod, left, right, snare, kick, reboundL, reboundR, pick, impact, held, follow, feature, move };
 }
 
 export type BandMotion = NonNullable<ReturnType<typeof bandMotion>>;

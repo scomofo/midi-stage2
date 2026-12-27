@@ -20,6 +20,7 @@ export type Take = {
   duration: number;
   score: number;
   venue: string;
+  partner?: Instrument;
   speed: number;
   mix: StemMix;
   events: Cue[];
@@ -79,7 +80,7 @@ export class TakeRecorder {
     if (boost && !Number.isFinite(boost.end)) boost.end = time;
   }
 
-  finish(key: string, song: Song, venue: string, speed: number, score: number, mix: StemMix): Take | null {
+  finish(key: string, song: Song, venue: string, speed: number, score: number, mix: StemMix, partner?: Instrument): Take | null {
     if (!score || this.overflow || !this.notes.length) return null;
     this.silence(song.duration);
     this.endBoost(song.duration);
@@ -88,7 +89,7 @@ export class TakeRecorder {
     this.cheers.sort((a, b) => a.time - b.time);
     // The score includes a brief grace period at the end. Keep the movie on
     // the song clock even when a late miss arrives during that grace period.
-    return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix,
+    return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix, ...(partner && { partner }),
       events: this.events, notes: this.notes, cheers: this.cheers, boosts: this.boosts };
   }
 }

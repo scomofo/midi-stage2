@@ -1,4 +1,5 @@
-import { bandMotion, type BandMotion } from "./band-motion";
+import { bandMotion, signaturePose, type BandMotion } from "./band-motion";
+import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
 import { preceding } from "./concert-cues";
 import { LIVE_ID } from "./house-encore";
@@ -35,8 +36,8 @@ const FIGURES = [
     torso: "M214 144H557V311L528 315L514 368L466 381L433 429L307 444L283 352L214 323Z",
     base: "M0 296H213L283 345L302 426L423 416L468 383L514 374L540 308H768V768H0Z",
     arms: [
-      "M225 307 L225 255 L247 255 L252 261 Q259 258 268 262 L273 286 L263 310 L266 337 L237 327 L239 316Z",
-      "M469 348 L489 321 Q507 309 504 283 Q503 246 531 252 Q556 255 549 311 L530 321 Q504 389 469 348Z",
+      "M225 307 L225 255 L247 255 L252 261 Q259 258 268 262 L273 286 L263 310 Q269 333 251 335 Q235 334 239 316Z",
+      "M468 343 L489 321 Q507 309 504 283 Q503 246 531 252 Q556 255 549 311 L530 321 Q521 360 500 367 Q480 371 468 343Z",
     ],
     // The original sticks are replaced with rotating shafts at the two grips.
     sticks: "M247 261 L284 151 L299 155 L266 262Z M499 165 L511 161 L537 257 L512 263Z",
@@ -50,7 +51,7 @@ const FIGURES = [
     head: "M240 91H416V243L369 232L347 220L333 212L307 237L277 231L250 204Z",
     torso: "M128 70H660V375L384 402L319 452L280 480H237V495H128Z",
     base: "M0 495H238V466H283L319 437L373 389L768 380V768H0Z",
-    arms: ["M200 312 Q209 290 233 300 L260 338 Q310 355 306 376 L283 396 Q264 391 247 364Z"],
+    arms: ["M200 312 Q209 290 233 300 L260 338 Q310 355 306 376 L283 396 Q264 391 247 364 Q217 339 200 312Z"],
   },
   {
     id: "bass",
@@ -85,13 +86,35 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
       noSticks = new Path2D(figure.sticks);
       noSticks.rect(0, 0, 768, 768);
     }
-    return { texture, base, torso, head, body, arms, noSticks };
+    // Separate the guitarist's upper arm for the overhead sweep. The
+    // shoulder and elbow have different axes and different ranges.
+    let sleeve: Path2D | undefined, noSleeve: Path2D | undefined;
+    let wood: CanvasGradient | undefined;
+    if (figure.id === "guitar") {
+      sleeve = new Path2D("M160 194 H239 Q267 212 252 246 L240 306 Q222 331 208 325 H160Z");
+      noSleeve = new Path2D(sleeve);
+      noSleeve.rect(0, 0, 768, 768);
+      wood = ctx.createLinearGradient(0, -52, 0, 17);
+      wood.addColorStop(0, "#784107");
+      wood.addColorStop(0.45, "#a96513");
+      wood.addColorStop(1, "#d6a854");
+    }
+    return { texture, base, torso, head, body, arms, noSticks, sleeve, noSleeve, wood };
   });
 }
 
 type Rig = ReturnType<typeof makeRig>[number];
 const rigs = new WeakMap<HTMLImageElement, Rig[]>();
 const pools = new Map<string, CanvasGradient>();
+
+function getRig(ctx: Context, atlas: HTMLImageElement) {
+  let rig = rigs.get(atlas);
+  if (!rig) {
+    rig = makeRig(ctx, atlas);
+    rigs.set(atlas, rig);
+  }
+  return rig;
+}
 
 function pool(
   ctx: Context,
@@ -152,26 +175,41 @@ function stick(ctx: Context, x: number, y: number, angle: number, reach = 107) {
 }
 
 function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
-  const { left, right, snare, follow, pick, feature } = motion;
+  const { left, right, snare, follow, pick, feature, move } = motion;
   switch (id) {
     case "drums": {
       // The grip follows the elbow in an arc. Swing the stick around that
       // moving grip, then lift it above rest as the shoulders follow through.
       const reboundL = motion.reboundL * (0.15 + 0.09 * feature);
       const reboundR = motion.reboundR * (0.15 + 0.09 * feature);
+      const cross = move?.cross ?? 0;
+      const free = 1 - cross;
       const drop = Math.max(right, snare);
+      if (cross) {
+        // Both elbows emerge from behind the cymbals during the salute.
+        // Round off the exposed seams underneath the rotating forearms.
+        ctx.save();
+        ctx.globalAlpha *= cross;
+        ctx.fillStyle = "#ad6036";
+        ctx.beginPath();
+        ctx.arc(257, 319, 15, 0, 2 * Math.PI);
+        ctx.moveTo(510, 345);
+        ctx.arc(491, 345, 19, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.save();
       // Leave the elbow on the riser side of the cymbal. Most of the
       // travel is in the shaft, so the sleeve stays joined to the arm.
-      pivot(ctx, 255, 332, -0.105 * left + reboundL * 0.15);
-      stick(ctx, 248, 281, -1.24 - left * 2.13 + reboundL);
+      pivot(ctx, 255, 332, (-0.105 * left + reboundL * 0.15) * free + 1.18 * cross);
+      stick(ctx, 248, 281, -1.24 + (-left * 2.13 + reboundL) * free - 0.36 * cross);
       ctx.fillStyle = rig.texture!;
       ctx.fill(rig.arms[0]);
       ctx.restore();
       ctx.save();
-      pivot(ctx, 489, 345, 0.13 * drop - reboundR * 0.18);
+      pivot(ctx, 489, 345, (0.13 * drop - reboundR * 0.18) * free - 1.28 * cross);
       // The tip foreshortens as the shaft points toward the near drum.
-      stick(ctx, 526, 285, -1.76 + 1.88 * drop + 1.27 * snare - reboundR, 107 - snare * 30);
+      stick(ctx, 526, 285, -1.76 + (1.88 * drop + 1.27 * snare - reboundR) * free + 0.38 * cross, 107 - snare * 30 * free);
       ctx.fillStyle = rig.texture!;
       ctx.fill(rig.arms[1]);
       ctx.restore();
@@ -199,8 +237,8 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
       ctx.lineTo(370, 392);
       ctx.fill();
       ctx.restore();
-      wrist(ctx, rig, 0, 318, 358, (left - 1) * (0.115 + feature * 0.03) - motion.lean);
-      wrist(ctx, rig, 1, 433, 353, (right - 1) * (0.131 + feature * 0.03) - motion.lean);
+      wrist(ctx, rig, 0, 318, 358, (left - 1) * (0.115 + feature * 0.03 + 0.79 * (move?.left ?? 0)) - motion.lean);
+      wrist(ctx, rig, 1, 433, 353, (right - 1) * (0.131 + feature * 0.03 + 0.88 * (move?.right ?? 0)) - motion.lean);
       break;
     case "guitar":
     case "bass": {
@@ -208,26 +246,54 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
       ctx.save();
       ctx.clip(rig.arms[0]);
       ctx.fillStyle = "#211a18";
-      ctx.fillRect(165, 290, 158, 118);
+      ctx.fillRect(bass ? 165 : 244, 290, 158, 118);
       ctx.beginPath();
-      ctx.moveTo(157, 347);
-      ctx.quadraticCurveTo(199, 319, 245, 330);
+      if (bass) {
+        ctx.moveTo(157, 347);
+        ctx.quadraticCurveTo(199, 319, 245, 330);
+      } else {
+        ctx.moveTo(215, 338);
+        ctx.quadraticCurveTo(232, 324, 261, 329);
+      }
       ctx.lineTo(321, 326);
       ctx.lineTo(321, 411);
       ctx.lineTo(157, 411);
       ctx.clip();
       ctx.translate(bass ? 230 : 278, bass ? 370 : 366);
       ctx.rotate(-0.38);
-      ctx.fillStyle = bass ? "#649e81" : "#ac661b";
+      ctx.fillStyle = rig.wood ?? "#649e81";
       ctx.fillRect(-64, -52, 91, 86);
       ctx.fillStyle = "#f6e3bd";
-      ctx.fillRect(-23, -23, 61, 52);
+      if (bass) ctx.fillRect(-23, -23, 61, 52);
+      else {
+        ctx.beginPath();
+        ctx.moveTo(-19, 33);
+        ctx.quadraticCurveTo(-40, -20, -2, -23);
+        ctx.lineTo(38, -23);
+        ctx.lineTo(38, 33);
+        ctx.fill();
+      }
       ctx.fillStyle = "#393032";
-      ctx.fillRect(13, -24, 9, 54);
-      for (let i = 0; i < 4; i++) ctx.fillRect(-20, -9 + i * 6, 58, 2);
+      ctx.fillRect(13, -17, 9, 38);
+      const strings = bass ? 4 : 6;
+      for (let i = 0; i < strings; i++) {
+        ctx.fillRect(-49, -9 + i * 18 / (strings - 1), 87, bass ? 2 : 1.3);
+      }
       ctx.restore();
       if (bass) wrist(ctx, rig, 0, 192, 326, (0.18 + feature * 0.05) * pick - 0.04 * follow);
-      else wrist(ctx, rig, 0, 218, 314, (0.31 + feature * 0.09) * pick);
+      else if (move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
+        const angle = move.sweep * Math.PI * 2;
+        const shoulder = 0.76 * (1 - Math.cos(angle));
+        ctx.save();
+        pivot(ctx, 250, 222, shoulder);
+        ctx.save();
+        ctx.clip(rig.body, "evenodd");
+        ctx.fillStyle = rig.texture!;
+        ctx.fill(rig.sleeve);
+        ctx.restore();
+        wrist(ctx, rig, 0, 218, 314, angle - shoulder + (0.31 + feature * 0.09) * pick);
+        ctx.restore();
+      } else wrist(ctx, rig, 0, 218, 314, (0.31 + feature * 0.09) * pick);
       break;
     }
   }
@@ -338,10 +404,17 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
   ctx.restore();
   if (motion && pose.texture) {
     ctx.save();
+    if (motion.move?.dip) ctx.translate(0, motion.move.dip);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     ctx.save();
     ctx.clip(pose.body, "evenodd");
     if (pose.noSticks) ctx.clip(pose.noSticks, "evenodd");
+    if (pose.noSleeve && motion.move && motion.move.sweep > 0 && motion.move.sweep < 1) {
+      // The lifted sleeve reveals the side of the black shirt.
+      ctx.fillStyle = "#221f20";
+      ctx.fillRect(244, 217, 21, 107);
+      ctx.clip(pose.noSleeve, "evenodd");
+    }
     ctx.fillStyle = pose.texture;
     ctx.fill(pose.torso);
     ctx.restore();
@@ -351,6 +424,40 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     ctx.fill(pose.head);
     ctx.restore();
     play(ctx, pose, figure.id, motion);
+    ctx.restore();
+  }
+}
+
+// The band book uses the actual performance rig. Work in a 480-unit
+// square and leave the bottom strip clear for the book's controls.
+export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Instrument, t: number, partner?: Instrument) {
+  const rig = getRig(ctx, atlas);
+  const duo = partner && partner !== id;
+  const cue = { id, partner, time: 0.2 };
+  const beat = t * 100 / 60;
+  for (let i = 0; i < FIGURES.length; i++) {
+    const figure = FIGURES[i];
+    const actor = figure.id;
+    if (actor !== id && actor !== partner) continue;
+    const move = signaturePose(actor, cue, t, 1, 100);
+    const motion: BandMotion = {
+      move, lean: move?.lean ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
+      left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
+      held: 0, impact: 0, follow: 0, feature: 0,
+    };
+    // Reserve the full reach of the windmill on the picking side.
+    const x = duo ? (id === actor ? 120 : 360) + (actor === "guitar" ? 31 : 0) : 240;
+    const size = duo ? (actor === "drums" || actor === "guitar" ? 284 : 330) : 432;
+    const tint = MEMBERS[actor].color;
+    const light = move?.light ?? 0;
+    ctx.save();
+    pool(ctx, tint, x, 233, size * 0.52, size * 0.46, 0.14 + light * 0.56);
+    pool(ctx, tint, x, 381, size * 0.47, 21, 0.42 + light * 0.44);
+    pool(ctx, "#090b11", x, 383, size * 0.36, 16, 0.9);
+    ctx.translate(x - size / 2, 385 - size * 15 / 16);
+    ctx.scale(size / 768, size / 768);
+    drawMusician(ctx, atlas, figure, rig[i], motion);
+    if (actor === "drums") drumLogo(ctx, 0, tint, 1);
     ctx.restore();
   }
 }
@@ -413,11 +520,7 @@ export function paintTourBand(
 ) {
   const react = !state.reduced && state.feel.preset !== "calm" && state.t >= 0;
   const moving = react && (state.status === "playing" || state.status === "paused");
-  let rig = rigs.get(atlas);
-  if (!rig) {
-    rig = makeRig(ctx, atlas);
-    rigs.set(atlas, rig);
-  }
+  const rig = getRig(ctx, atlas);
   const colors = tourColors(state.activeVenue?.id ?? "garage");
   // The top 6% includes the count-in lamps. The highways begin at 34.5%.
   // Uniformly scale each cell inside that space and keep each foot planted.
@@ -445,7 +548,8 @@ export function paintTourBand(
     const drums = figure.id === "drums";
     const motion = bandMotion(state, figure.id, beat);
     const attack = motion?.impact ?? 0;
-    const featured = motion?.feature ?? 0;
+    const move = motion?.move?.light ?? 0;
+    const featured = Math.max(motion?.feature ?? 0, move);
     const lead = focus === figure.id;
     const { center, floor, size } = bandMark(w, h, figure.id);
     const accent = Math.max(attack, (motion?.held ?? 0) * 0.48);
@@ -455,6 +559,10 @@ export function paintTourBand(
     const wash = base * (1 - feature) + 0.24 * feature + 0.76 * featured;
     const power = lights * (wash * (1 + pulse * 0.24) + accent * (lead ? 0.6 : 0.28));
     spotlight(ctx, w * figure.lamp / 1440, h * 32 / 790, center, floor, size * 0.38, tint, power);
+    if (move && lights) {
+      const lamp = center + (figure.lamp < 720 ? 1 : -1) * size * 0.66;
+      spotlight(ctx, lamp, h * 0.04, center, floor, size * 0.45, MEMBERS[figure.id].color, 1.4 * move * lights);
+    }
     const special = Math.max(lead ? 1 - feature : 0, featured);
     if (special) {
       const lamp = [375, 617, 823, 1065][i];

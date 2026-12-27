@@ -71,6 +71,36 @@ revisit their chapters, but have no passes for shows played before this feature.
 still need stars, the band suggests a song with room to improve. After
 platinum, the tour takes you back for any encores you missed.
 
+### Meet the band
+
+Open **World Tour → Meet the band** and choose a portrait. The arrow keys
+switch musicians. Select **Watch move** to see a close-up or **View pose**
+in Calm or reduced motion. Press **Esc** to return.
+
+| Musician | Signature move | Cue in a scored show |
+| --- | --- | --- |
+| Mira · Keys | Double flourish | Land 4 Perfect hits across the band |
+| Dex · Drums | Crossed sticks | Reach an 8-note streak on one part |
+| Sol · Bass | Double dip | Reach a 12-note streak on one part |
+| Jules · Guitar | Windmill | Activate Overdrive with Shift + Enter at 30% charge |
+
+Each move plays once per show with Tour scenery and motion on. Jules needs
+a song with Overdrive. Any instrument can earn all four musicians’ trust.
+Finish the full song with at least one star and the musicians whose goals
+you met each keep a memory. Completing four holds also earns Sol’s memory.
+Practice and autoplay leave the collection alone.
+
+Choose a musician’s reply on the results screen to read their note.
+Each musician remembers the first five different songs you shared, in order.
+Select a numbered slot to read it again. At five, **Save signed card**
+prints their portrait, signature and your five-song setlist as a PNG.
+
+After the first memory, **Pair with** that musician to have them echo
+the others’ moves half a beat later. Switching partners takes effect on
+your next full set. Recorded performances keep the original pairing.
+Partnerships have no effect on scoring. Older saves start with empty
+memory slots and keep their existing tour progress.
+
 ### Collect the five encores
 
 Open **World Tour** and choose **Load First Rehearsal** for a two-key start.
@@ -139,7 +169,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
-| `npm run test:career` | Empty save, five venue passes, encores, backstage taps, downloads, platinum and reload on desktop |
+| `npm run test:career` | Empty save, five venue passes, stage partners, signed cards, encores, backstage taps, platinum and reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |

@@ -22,6 +22,35 @@ const performance = {
 } as const;
 
 describe("career results", () => {
+  it("remembers a new connection on an old best, without changing stars or past shows", () => {
+    const old = parseCareer(JSON.stringify({ ...newCareer(), songStars: { "first-rehearsal": 5 } }));
+    assert.equal(old.band, undefined);
+    const first = checkNewAchievements(old, { ...performance, accuracy: 40, overdriveActivated: false });
+    assert.deepEqual(first.tour?.band?.earned, ["keys", "drums", "bass"]);
+    assert.equal(first.tour?.gained, 0);
+    const selected = { ...first.updatedData, band: { ...first.updatedData.band!, partner: "drums" as const } };
+    const next = checkNewAchievements(selected, performance);
+    assert.deepEqual(next.tour?.band?.earned, ["guitar"]);
+    assert.equal(selected.band.songs.guitar, undefined);
+    assert.equal(next.updatedData.band?.partner, "drums");
+    assert.deepEqual(next.updatedData.songStars, old.songStars);
+    assert.deepEqual(parseCareer(JSON.stringify(next.updatedData)), next.updatedData);
+    assert.deepEqual(checkNewAchievements(next.updatedData, performance).tour?.band?.earned, []);
+  });
+
+  it("doesn't manufacture memories from partial tour credit, a demo or a rehearsal", () => {
+    const career = newCareer();
+    for (const result of [
+      checkNewAchievements(career, { ...performance, accuracy: 29 }),
+      checkNewAchievements(career, { ...performance, holds: 0 }),
+      checkNewAchievements(career, { mode: "practice" }),
+      checkNewAchievements(career, { mode: "autoplay" }),
+    ]) {
+      assert.equal(result.updatedData.band, undefined);
+      assert.equal(result.tour?.band, undefined);
+    }
+  });
+
   it("checks what each lineup can achieve before asking for an encore", () => {
     assert.ok(encoreBlocker("garage", [5, 5], true));
     assert.equal(encoreBlocker("garage", [1, 8], true), undefined);

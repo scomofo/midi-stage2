@@ -1,0 +1,91 @@
+.band-room {
+  width: min(956px, 94vw);
+  max-height: 95dvh;
+  margin: auto;
+  padding: 0;
+  background: var(--color-surface);
+  color: var(--color-fg);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.band-room::backdrop { background: #04060bed; }
+body:has(.band-room[open]) { overflow: hidden; }
+.band-room header, .band-room nav button, .band-photo button, .band-room footer,
+.band-room section > div:first-child, .band-room section span, .band-claim {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.band-room header { padding: 7px 14px 7px 23px; color: var(--member); }
+.band-room h2 { font: 700 21px/1.25 var(--font-display); letter-spacing: -.04em; }
+.band-room header span, .band-kicker {
+  font: 600 12px/1.4 var(--font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.band-room header span { margin-left: auto; color: var(--color-muted); }
+.band-room nav { display: grid; grid-template-columns: repeat(4,1fr); }
+.band-room nav button {
+  padding: 9px 20px;
+  background: var(--color-bg);
+  font: 700 17px var(--font-display);
+  border: 1px solid var(--color-border);
+  border-bottom: 3px solid transparent;
+}
+.band-room nav button:hover { background: var(--color-elevated); }
+.band-room nav .band-portrait { width: 40px; border-radius: 50%; }
+.band-room nav small { margin-left: auto; font: 500 13px var(--font-mono); }
+.band-room nav button[aria-pressed="true"] { color: var(--member); border-bottom-color: currentColor; }
+.band-room nav button:focus-visible { outline: 2px solid var(--member); outline-offset: -5px; }
+.band-spread { display: grid; grid-template-columns: 44% 1fr; color: #1b1823; background: #fff1d4; }
+.band-photo { position: relative; overflow: hidden; background: #10121a; display: grid; align-items: center; }
+.band-photo canvas { width: 100%; background: radial-gradient(ellipse at 50% 65%, color-mix(in srgb, var(--member) 29%, #121020), #0b0a19 75%); }
+.band-photo button {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  white-space: nowrap;
+  border: 1px solid #fff4d5aa;
+  border-radius: var(--radius-sm);
+  color: var(--color-fg);
+  background: #0b0b12f5;
+  font-size: 14px;
+  font-weight: 600;
+}
+.band-photo button:is(:hover,:focus-visible) { color: var(--member); border-color: var(--member); }
+.band-spread article {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 29px 34px 26px;
+  background: repeating-linear-gradient(134deg, transparent 0 3px, #53250408 3px 4px);
+}
+.band-room h3 { font: 800 65px/.99 var(--font-display); letter-spacing: -.07em; margin-block: 12px 14px; }
+.band-note blockquote { font-size: 20px; line-height: 1.32; text-wrap: pretty; }
+.band-note span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 11px 0; font-size: 14px; font-weight: 600; color: #70412a; }
+.band-room section { margin-top: auto; border-top: 1px dashed #987e5e; padding-top: 6px; }
+.band-room section > div:first-child { justify-content: space-between; min-height: 42px; }
+.band-room section span { gap: 6px; font-size: 13px; }
+.band-tracks { display: grid; grid-template-columns: repeat(6,1fr); gap: 6px; }
+.band-tracks button, .band-claim { height: 40px; border: 1px solid #1b1823; border-radius: 4px; font: 600 14px var(--font-mono); }
+.band-tracks button { display: grid; place-items: center; }
+.band-tracks button:disabled { border-color: #cabc9e; color: #806d58; }
+.band-tracks button[aria-pressed="true"], .band-claim { color: #fff1d4; background: #1b1823; }
+.band-claim { height: 34px; padding: 0 11px; font: 600 14px var(--font-sans); }
+.band-tracks button:enabled:hover, .band-claim:hover { background: var(--member); color: #1b1823; }
+.band-spread article button:focus-visible { outline: 2px solid #1b1823; outline-offset: 2px; }
+.band-room footer { padding: 18px 24px; justify-content: space-between; }
+.band-room footer strong { color: var(--member); font-weight: 600; }
+.band-room footer p { font-size: 14px; line-height: 1.45; color: var(--color-muted); margin-top: 2px; }
+.band-room .band-pair { background: var(--member); min-width: 180px; color: #10111a; }
+.band-room .band-pair:hover { background: var(--color-fg); }
+.band-room .band-pair[aria-pressed="true"] { background: transparent; color: var(--member); border: 1px solid var(--member); }
+.band-room .band-pair[aria-pressed="true"]:hover { background: var(--color-elevated); }
+@media (prefers-reduced-motion: no-preference) {
+  .band-note { animation: band-note-in 170ms ease-out; }
+  @keyframes band-note-in { from { opacity: .45; transform: translateY(4px); } }
+}
