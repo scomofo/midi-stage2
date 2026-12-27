@@ -26,7 +26,7 @@ export function KnockPad({ input, room, volume, connected }: {
       if (context) void context.close().catch(() => {});
       context = call = reply = undefined;
     }
-    function play(strength: number, delay = 0) {
+    function play(strength: number, delay = 0, origin?: number) {
       if (muted) return;
       try {
         if (!context) {
@@ -40,7 +40,7 @@ export function KnockPad({ input, room, volume, connected }: {
         const gain = context.createGain();
         gain.gain.value = volume * strength;
         hit.connect(gain).connect(context.destination);
-        hit.start(context.currentTime + delay / 1000);
+        hit.start((origin ?? context.currentTime) + delay / 1000);
       } catch {
         muted = true;
         setSilent(true);
@@ -61,9 +61,12 @@ export function KnockPad({ input, room, volume, connected }: {
         return;
       }
       const first = taps[0].time;
+      // Schedule the entire reply against one audio quantum, even if
+      // creating the four source nodes spans several render callbacks.
+      const origin = context?.currentTime;
       taps.forEach((tap, i) => {
         const delay = 450 + tap.time - first;
-        play(tap.strength, delay);
+        play(tap.strength, delay, origin);
         timers.push(window.setTimeout(() => setStep(5 + i), delay));
       });
       timers.push(window.setTimeout(reset, 1100 + time - first));

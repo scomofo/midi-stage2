@@ -319,7 +319,14 @@ try {
   // Observe the actual Web Audio schedule. Simulate only the external MIDI device.
   await page.evaluate(() => {
     const start = AudioBufferSourceNode.prototype.start;
-    window.knockTest = { times: [], start };
+    // The player taps in wall time. The audio clock may still be
+    // suspended on the first tap or advance in larger blocks under load.
+    const input = [];
+    const mark = () => input.push(performance.now() / 1000);
+    const key = event => { if (event.code === 'KeyA') mark(); };
+    document.querySelector('.knock-pad').addEventListener('click', mark, { once: true });
+    window.addEventListener('keydown', key, true);
+    window.knockTest = { times: [], start, input, key, mark };
     AudioBufferSourceNode.prototype.start = function (time, ...args) {
       window.knockTest.context = this.context;
       window.knockTest.times.push(time);
@@ -332,6 +339,7 @@ try {
   await page.keyboard.press('a');
   await page.waitForTimeout(150);
   await page.evaluate(() => {
+    window.knockTest.mark();
     for (const key of [60, 64, 67]) {
       window.fakeMidi.send('qa-keys', 1, key);
       window.fakeMidi.send('qa-keys', 1, key, 0);
@@ -340,14 +348,18 @@ try {
   assert.equal(await pad.getAttribute('data-step'), '3', 'a MIDI chord counts as one knock');
   await page.waitForTimeout(240);
   await page.keyboard.press('a');
-  const taps = await page.evaluate(() => {
+  const { taps, input } = await page.evaluate(() => {
     AudioBufferSourceNode.prototype.start = window.knockTest.start;
-    return window.knockTest.times;
+    window.removeEventListener('keydown', window.knockTest.key, true);
+    return { taps: window.knockTest.times, input: window.knockTest.input };
   });
+  assert.equal(input.length, 4);
   assert.equal(taps.length, 8, 'the room answers four knocks with four more');
   assert.ok(taps[4] - taps[3] >= 0.44);
-  for (const i of [2, 3]) {
-    assert.ok(Math.abs(taps[i + 4] - taps[i + 3] - (taps[i] - taps[i - 1])) < 0.06, 'response should keep the player’s rhythm');
+  for (const i of [1, 2, 3]) {
+    const gap = input[i] - input[i - 1];
+    const reply = taps[i + 4] - taps[i + 3];
+    assert.ok(Math.abs(reply - gap) < 0.06, `knock ${i + 1} interval ${gap}s answered with ${reply}s`);
   }
   await pad.getByText('The room answers').waitFor();
   await page.keyboard.press('ArrowRight');
