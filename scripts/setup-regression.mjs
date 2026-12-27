@@ -222,10 +222,15 @@ try {
   await page.getByRole('button', { name: 'The room', exact: true }).click();
   const room = page.getByRole('dialog');
   await room.waitFor();
+  // Transformed edges can round independently while the panel slides in.
+  // Wait only for the panel itself, leaving looping previews alone.
+  await room.evaluate(async el => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished));
+  });
   for (const slider of await room.locator('.feel-range').all()) {
     const bounds = await slider.boundingBox();
     assert.ok(bounds && bounds.height >= 44 && bounds.x >= 0 && bounds.x + bounds.width <= 391,
-      'room faders need a phone-sized hit area without horizontal overflow');
+      `room faders need a phone-sized hit area without horizontal overflow (bounds ${JSON.stringify(bounds)})`);
   }
   const lights = room.getByRole('slider', { name: 'LIGHTS', exact: true });
   await lights.fill('40');
