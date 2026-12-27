@@ -83,6 +83,7 @@ import { catalog } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
+import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
 import type { ReplayProps } from "./concert-replay";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
@@ -105,6 +106,7 @@ import type {
 import { cn } from "@/lib/utils";
 
 const ConcertReplay = lazy(() => import("./concert-replay"));
+const Backstage = lazy(() => import("./backstage"));
 const CareerPanel = lazy(async () => ({ default: (await import("./career-panel")).CareerPanel }));
 
 function restoredCatalog(difficulty: Difficulty, riff: Riff, career: CareerData, imports: SavedChart[]) {
@@ -267,6 +269,8 @@ export function StageApp() {
     setCareerData(data);
   }, []);
   const [careerOpen, setCareerOpen] = useState(false);
+  const [chapter, setChapter] = useState<number | null>(null);
+  const knocks = useRef<((velocity: number) => void) | null>(null);
   const [unlockedToast, setUnlockedToast] = useState<Achievement | null>(null);
 
   const [hud, setHud] = useState({
@@ -331,6 +335,7 @@ export function StageApp() {
   const builtInSongs = useMemo(() => [...originals, ...encores.filter((s) => careerData.encoreSongIds.includes(s.id))],
     [originals, encores, careerData.encoreSongIds]);
   const songs = useMemo(() => [...builtInSongs, ...importedCharts.map(songFromSavedChart)], [builtInSongs, importedCharts]);
+  const booking = useMemo(() => nextTourSet(careerData, builtInSongs), [careerData, builtInSongs]);
   const importedSelection = importedCharts.find((entry) => entry.id === songId);
   // Editing a different saved song must not rebuild a paused take.
   const selectedImport = useMemo(() => importedSelection ? songFromSavedChart(importedSelection) : null, [importedSelection]);
@@ -765,6 +770,17 @@ export function StageApp() {
     })();
     return () => { current = false; };
   }, [song.audioAssetId, importedCharts]);
+
+  function openBackstage(index: number) {
+    if (watching.current || index < 0 || index >= careerData.clearedVenueIds.length + Number(careerData.finaleCleared)) return;
+    watching.current = true;
+    setChapter(index);
+  }
+
+  function closeBackstage() {
+    watching.current = false;
+    setChapter(null);
+  }
 
   function watchTake(take: Take) {
     const b = bag.current;
@@ -1658,7 +1674,8 @@ export function StageApp() {
   const midi = useStageMidi({
     onNoteOn: (note, velocity, token, source) => {
       const b = bag.current;
-      if (!b || watching.current) return;
+      if (watching.current) { knocks.current?.(velocity); return; }
+      if (!b) return;
       const profile = midiProfileId(source.inputId);
       if (timingCapture.current) {
         timingCapture.current.tap(profile);
@@ -2267,6 +2284,11 @@ export function StageApp() {
       {movie && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening replay…</div>}>
         <ConcertReplay {...movie} />
       </Suspense>}
+      {chapter !== null && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Going backstage…</div>}>
+        <Backstage initial={chapter} career={careerData} songs={songs} booking={booking} onClose={closeBackstage}
+          input={knocks} volume={volume / 100} connected={midi.connected}
+          onLoadSong={(id, room) => { closeBackstage(); loadTourSet(id, room); }} />
+      </Suspense>}
       <header className="relative z-20 flex items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-4 md:px-6">
         <div className="flex items-center gap-3">
           <span className="eq-bars" aria-hidden="true">
@@ -2705,6 +2727,8 @@ export function StageApp() {
               <SessionOverlay
                 song={song}
                 career={careerData}
+                booking={booking}
+                onBackstage={openBackstage}
                 activeVenueId={activeVenueId}
                 encoreUnavailable={unavailable}
                 careerSaveFailed={careerSaveFailed.current}
@@ -3001,6 +3025,8 @@ export function StageApp() {
             <Suspense fallback={<button type="button" className="p-4" onClick={() => setCareerOpen(false)}>Opening World Tour… Cancel</button>}>
               <CareerPanel
                 data={careerData}
+                booking={booking}
+                onBackstage={openBackstage}
                 onLoadSong={loadTourSet}
                 onClose={() => setCareerOpen(false)}
                 onSelectVenue={(venueId) => commitCareer({ ...readLatestCareer(), selectedVenueId: venueId })}

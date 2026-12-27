@@ -10,6 +10,7 @@
 @import "@fontsource/syne/latin-800.css";
 @import "@fontsource/ibm-plex-sans/latin-700.css";
 @import "./components/stage/session-overlay.css";
+@import "./components/stage/career-panel.css";
 @import "./components/stage/stage-controls.css";
 
 @theme {

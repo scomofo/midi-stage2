@@ -50,6 +50,27 @@ Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
 or choose an unlocked venue in **World Tour**. Practice and autoplay leave
 career records alone. Older saves retain previously unlocked rooms.
 
+### Go backstage
+
+Open **World Tour → Begin tour** to load First Rehearsal. After you clear
+a room for the first time, select **Go backstage** on the results ticket.
+The five venues tell the story of a green cassette. A platinum performance
+unlocks the sixth chapter. Revisit any earned scene in **World Tour →
+Backstage** with the left and right arrow keys. Press **Esc** to return.
+
+Knock four times on the pad, press **A** four times or use any connected
+MIDI input. Leave room for the reply. The crowd answers in your rhythm,
+from a neighbour at the garage door to thousands of feet in the stadium.
+These taps stay out of your scores and recordings.
+
+**Save pass** downloads a printable PNG of the show that first cleared a
+venue. Replaying a stage leaves that first pass intact. Older saves can
+revisit their chapters, but have no passes for shows played before this feature.
+
+**Continue tour** loads the next suggested show. If a room is clear but you
+still need stars, the band suggests a song with room to improve. After
+platinum, the tour takes you back for any encores you missed.
+
 ### Collect the five encores
 
 Open **World Tour** and choose **Load First Rehearsal** for a two-key start.
@@ -118,7 +139,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
-| `npm run test:career` | Empty save, early releases, all five encores, platinum finale and reload on desktop |
+| `npm run test:career` | Empty save, five venue passes, encores, backstage taps, downloads, platinum and reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |

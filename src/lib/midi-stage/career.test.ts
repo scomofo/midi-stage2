@@ -221,6 +221,55 @@ describe("career results", () => {
     assert.equal(later.tour?.unlocked?.id, "music-hall");
   });
 
+  it("keeps the first qualifying set for each room even after better shows and reloads", () => {
+    const below = checkNewAchievements(newCareer(), { ...performance, holds: 11 }).updatedData;
+    assert.equal(below.tourPasses, undefined);
+    const first = checkNewAchievements(below, { ...performance, holds: 12, accuracy: 91.25, maxCombo: 7 }).updatedData;
+    const garage = { songId: "first-rehearsal", stars: 3, score: 1000, maxCombo: 7, accuracy: 91.25, holds: 12, holdTargets: 16 };
+    assert.deepEqual(first.tourPasses, { garage });
+    assert.deepEqual(first.encoreSongIds, []);
+    const better = checkNewAchievements(first, { ...performance, score: 2400 }).updatedData;
+    assert.equal(better.songStars[performance.songId], 5);
+    const club = checkNewAchievements(better, { ...performance, venueId: "neon-club", holds: 0, holdTargets: 0 });
+    assert.equal(club.tour?.gained, 0);
+    assert.equal(club.tour?.unlocked, undefined);
+    assert.deepEqual(better.tourPasses, { garage });
+    assert.deepEqual(parseCareer(JSON.stringify(club.updatedData)).tourPasses, {
+      garage,
+      "neon-club": { ...garage, stars: 5, accuracy: 98, maxCombo: 16, holds: 0, holdTargets: 0 },
+    });
+  });
+
+  it("keeps existing clears without inventing past shows or awarding passes on revisits", () => {
+    const { updatedData } = checkNewAchievements(newCareer(), performance);
+    for (const version of [undefined, 1, 2]) {
+      const saved = parseCareer(JSON.stringify({ ...updatedData, version, tourPasses: version === 2 ? undefined : updatedData.tourPasses }));
+      assert.deepEqual(saved.clearedVenueIds, ["garage"]);
+      assert.equal(saved.tourPasses, undefined);
+      const revisit = checkNewAchievements(saved, performance).updatedData;
+      assert.equal(revisit.tourPasses, undefined);
+      const club = checkNewAchievements(revisit, { ...performance, venueId: "neon-club" }).updatedData;
+      assert.deepEqual(Object.keys(club.tourPasses!), ["neon-club"]);
+    }
+  });
+
+  it("drops invalid passes individually and never uses a pass to clear a room", () => {
+    const first = checkNewAchievements(newCareer(), performance).updatedData;
+    const second = checkNewAchievements(first, { ...performance, venueId: "neon-club" }).updatedData;
+    const pass = first.tourPasses!.garage;
+    const invalid = [
+      null, [], { ...pass, songId: "missing" }, { ...pass, score: -1 }, { ...pass, score: 2001 },
+      { ...pass, maxCombo: 1.5 }, { ...pass, accuracy: "98" }, { ...pass, accuracy: 101 },
+      { ...pass, holds: 17 }, { ...pass, holdTargets: -1 }, { ...pass, stars: 2 },
+      { ...pass, stars: 4 }, { ...pass, holds: 11 },
+    ];
+    for (const garage of invalid) {
+      const tourPasses = { garage, "neon-club": pass, "music-hall": pass, unknown: pass };
+      const saved = parseCareer(JSON.stringify({ ...second, tourPasses }));
+      assert.deepEqual(saved, { ...second, tourPasses: { "neon-club": pass } });
+    }
+  });
+
   it("preserves legacy song bests, awards and unlocked rooms without inventing a stadium clear", () => {
     const legacy = {
       totalScore: 2380, songStars: { a: 5, b: 5, c: 5, d: 5 },

@@ -574,6 +574,29 @@
 }
 .session-panel--results .session-ticket { min-height: 112px; }
 .session-panel--results .session-song { font-size: 1.5rem; }
+.session-backstage {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  background: var(--color-bg);
+  min-height: 125px;
+}
+.session-backstage .backstage-art { position: absolute; width: 100%; top: 0; }
+.session-backstage > span:last-child {
+  position: relative;
+  align-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 4px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--color-accent);
+  color: var(--color-accent-fg);
+}
+.session-backstage:hover > span:last-child { background: var(--color-tungsten); }
+.session-backstage:focus-visible { outline: 3px solid var(--color-bg); outline-offset: -4px; }
 
 @keyframes session-enter {
   from {

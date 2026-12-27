@@ -4,10 +4,13 @@ import { Button } from "@/components/ui/button";
 import { ACHIEVEMENTS, ENCORES, VENUES, getTourProgress, suggestedSet, type CareerData } from "@/lib/midi-stage/career";
 import { ShowPoster } from "./show-poster";
 import { PlatinumDownload } from "./platinum-download";
-import "./career-panel.css";
+import { BackstageArt } from "./backstage-art";
+import type { TourSet } from "@/lib/midi-stage/tour-route";
 
 type CareerPanelProps = {
   data: CareerData;
+  booking: TourSet | null;
+  onBackstage: (chapter: number) => void;
   onClose: () => void;
   onSelectVenue: (venueId: string) => void;
   onLoadSong: (songId: string, venueId: string) => void;
@@ -63,8 +66,10 @@ function EncoreTicket({ data, onLoadSong }: Pick<CareerPanelProps, "data" | "onL
   );
 }
 
-export function CareerPanel({ data, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
+export function CareerPanel({ data, booking, onBackstage, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
+  const chapters = data.clearedVenueIds.length + Number(data.finaleCleared);
+  const destination = booking && VENUES.find(v => v.id === booking.venueId);
   const panel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -120,6 +125,20 @@ export function CareerPanel({ data, onClose, onSelectVenue, onLoadSong }: Career
         </Button>
       </header>
       <div className="tour-list">
+        {booking && destination && <section className="tour-booking" aria-label="Tour itinerary">
+          {chapters ? <button className="tour-backstage" aria-label="Backstage" type="button" onClick={() => onBackstage(chapters - 1)}>
+            <BackstageArt chapter={chapters - 1} />
+            <span>Backstage <b>{chapters}/6</b></span>
+          </button> : null}
+          <div>
+            <span className="tour-label">{booking.kind === "complete" ? "Victory lap" : "Next show"} · {destination.name}</span>
+            <h3>{booking.title}</h3>
+            <small>{chapters ? booking.reason : "Clear the garage to unlock your first Backstage chapter and illustrated pass."}</small>
+          </div>
+          <Button type="button" onClick={() => onLoadSong(booking.songId, destination.id)}>
+            {booking.kind === "complete" ? "Play finale" : !chapters ? "Begin tour" : "Continue tour"} <ArrowRight size={16} aria-hidden />
+          </Button>
+        </section>}
         <div className="tour-route">
           <section aria-labelledby="tour-progress">
             <div className="tour-objective">

@@ -44,6 +44,44 @@
   grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
   gap: 24px;
 }
+.tour-booking {
+  display: flex;
+  align-items: center;
+  padding-right: 18px;
+  gap: 20px;
+  margin-bottom: 23px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.tour-booking > div { flex: 1; padding-block: 14px; }
+.tour-booking > div:first-child { padding-left: 18px; }
+.tour-booking .tour-label { color: var(--color-tungsten); }
+.tour-booking h3 { font: 700 22px/1.15 var(--font-display); margin: 4px 0; letter-spacing: -.04em; }
+.tour-backstage {
+  flex: none;
+  width: 168px;
+  min-height: 112px;
+  position: relative;
+  align-self: stretch;
+  overflow: hidden;
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+.tour-backstage .backstage-art { position: absolute; inset: 0; margin: auto; height: 100%; min-width: 100%; }
+.tour-backstage > span:last-child {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  color: var(--color-bg);
+  background: var(--color-fg);
+  font-weight: 600;
+  font-size: 14px;
+}
+.tour-backstage b { font: 600 12px var(--font-mono); }
+.tour-backstage:hover > span:last-child { background: var(--color-accent); }
 .tour-objective {
   margin-bottom: 16px;
   min-height: 64px;

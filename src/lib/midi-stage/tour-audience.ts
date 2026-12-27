@@ -9,6 +9,21 @@ const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const width = 64, height = 80, headY = 30;
 
+// Keep roughly the same number of articulated fans in the pit. The distant
+// rows are painted once, so even a stadium costs only a handful of blits.
+const houses = {
+  garage: { pit: 7, rows: 0, gesture: "friends" },
+  "neon-club": { pit: 10, rows: 0, gesture: "batons" },
+  "music-hall": { pit: 11, rows: 2, gesture: "applause" },
+  amphitheater: { pit: 13, rows: 4, gesture: "flags" },
+  "world-arena": { pit: 15, rows: 8, gesture: "phones" },
+} as const;
+type Gesture = typeof houses[keyof typeof houses]["gesture"];
+
+export function houseAudience(id: string) {
+  return Object.hasOwn(houses, id) ? houses[id as keyof typeof houses] : houses.garage;
+}
+
 // Backlit profiles, seen from the pit. The neck endpoints join the same
 // shoulders so the elbow and wrist joints work with every silhouette.
 const profiles = [
@@ -29,7 +44,7 @@ const hands = [
 
 // Cache both banks in one small texture. No per-person path construction,
 // lighting gradients, image downloads or browser globals during SSR.
-function makeAtlas(id: string) {
+function makeAtlas(id: string, fullWidth: boolean) {
   const atlas = document.createElement("canvas");
   atlas.width = 2 * (profiles.length * width + hands.length * 24);
   atlas.height = 2 * 2 * height;
@@ -85,13 +100,96 @@ function makeAtlas(id: string) {
     brush.restore();
     brush.translate(0, height);
   }
-  return { atlas, id };
+  return { atlas, id, fullWidth, stands: makeStands(id, fullWidth) };
 }
 
 let cached: ReturnType<typeof makeAtlas> | undefined;
 function noise(seed: number) {
   const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
   return value - Math.floor(value);
+}
+
+const standHeight = 134;
+const wingWidth = 324;
+
+// The left half stores the upper rows. The right half holds the lights in
+// those same seats, ready to reveal in sections when a wave sweeps past.
+function makeStands(id: string, fullWidth: boolean) {
+  const { rows, gesture } = houseAudience(id);
+  if (!rows) return;
+  const canvas = document.createElement("canvas");
+  const span = fullWidth ? 720 : wingWidth;
+  canvas.width = 2 * span;
+  canvas.height = standHeight * 2;
+  const ctx = canvas.getContext("2d")!;
+  const colors = tourColors(id);
+  for (let side = 0; side < 2; side++) {
+    const tint = colors[side];
+    ctx.save();
+    ctx.translate(0, side * standHeight);
+    ctx.beginPath();
+    ctx.rect(0, 0, canvas.width, standHeight);
+    ctx.clip();
+    for (let row = 0; row < rows; row++) {
+      const radius = 10 - rows + row * .75;
+      const spacing = radius * 2.7;
+      for (let seat = 0; seat < span / spacing; seat++) {
+        const seed = (seat + 160 * (row + 8 * side)) * 5;
+        const x = (seat + noise(seed) * .7) * spacing;
+        if (x < radius || x > span - radius * 2) continue;
+        const y = 107 - rows * 10 + row * 10 + noise(seed + 1) * 9 + 12 * Math.sin(x / 460);
+        ctx.fillStyle = dark;
+        ctx.strokeStyle = tint + "65";
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, tau);
+        ctx.stroke();
+        ctx.fill();
+        ctx.fillRect(x - radius * 1.8, y + radius * .65, radius * 3.6, radius * 4);
+        if (gesture === "applause" || noise(seed + 2) < .62) continue;
+        const light = x + span, top = y - radius - noise(seed + 3) * 6;
+        ctx.fillStyle = tint + "52";
+        ctx.fillRect(light - 3, top - 3, 6, 6);
+        ctx.fillStyle = noise(seed + 4) < .45 ? tint : "#fff8db";
+        ctx.fillRect(light - 1, top - 1, 2, 2);
+      }
+    }
+    ctx.restore();
+  }
+  if (!fullWidth) {
+    // Fade out at the edge of the wings to keep the highway clear.
+    const mask = ctx.createLinearGradient(0, 0, canvas.width, 0);
+    for (const start of [0, .5]) {
+      mask.addColorStop(start, "#000");
+      mask.addColorStop(start + .32, "#000");
+      mask.addColorStop(start + .5, "#0000");
+    }
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.fillStyle = mask;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  return canvas;
+}
+
+export function phoneLight(cue: ReturnType<typeof audienceCue>, x: number) {
+  const shimmer = cue.still ? 0 : .08 * Math.sin(cue.beat * Math.PI / 4 - x / 65);
+  return clamp(.22 + shimmer + cue.level * .33 + audienceWave(cue, 0, x) * .8);
+}
+
+function paintStands(ctx: Context, canvas: HTMLCanvasElement, cue: ReturnType<typeof audienceCue>,
+  gesture: Gesture, fullWidth: boolean) {
+  const span = fullWidth ? 720 : wingWidth;
+  const source = cue.side * standHeight;
+  ctx.drawImage(canvas, 0, source, span, standHeight, 0, 459, span, standHeight);
+  if (gesture === "applause") return;
+  const alpha = ctx.globalAlpha;
+  const strips = fullWidth ? 10 : 6;
+  const step = span / strips;
+  for (let i = 0; i < strips; i++) {
+    const x = step * i;
+    ctx.globalAlpha = alpha * phoneLight(cue, x);
+    ctx.drawImage(canvas, span + x, source, step, standHeight, x, 459, step, standHeight);
+  }
+  ctx.globalAlpha = alpha;
 }
 
 const fans = Array.from({ length: 4 }, (_, row) => Array.from({ length: 44 }, (_, i) => {
@@ -128,10 +226,57 @@ export function audienceWave(cue: ReturnType<typeof audienceCue>, row: number, x
   return crowdWave(cue.reaction, cue.elapsed, row * .13 + x / 2320 + cue.side * .06);
 }
 
+// A baton follows the angle of the wrist. The pennant curls farther at
+// the free end of the cloth than at the pole.
+function handheld(ctx: Context, tint: string, flag: boolean, sway: number) {
+  const length = flag ? 65 : 38;
+  ctx.lineWidth = flag ? 2.2 : 5;
+  ctx.beginPath();
+  ctx.moveTo(0, 1);
+  ctx.lineTo(0, -length);
+  if (!flag) {
+    ctx.strokeStyle = tint + "3b";
+    ctx.lineWidth = 12;
+    ctx.stroke();
+    ctx.lineWidth = 5;
+  }
+  ctx.strokeStyle = tint;
+  ctx.stroke();
+  if (flag) {
+    ctx.save();
+    ctx.translate(0, -length);
+    const tip = 4 + sway * 6;
+    ctx.fillStyle = tint;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.bezierCurveTo(16, -7, 24, 9, 48, tip);
+    ctx.lineTo(35, tip + 11);
+    ctx.lineTo(47, tip + 23);
+    ctx.bezierCurveTo(24, 30, 16, 16, 0, 26);
+    ctx.fill();
+    ctx.fillStyle = "#fff6c8";
+    ctx.beginPath();
+    ctx.arc(13, 12, 6, 0, tau);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    ctx.strokeStyle = "#eafcff";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = tint + "aa";
+  ctx.fillStyle = dark;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(-6, -12, 12, 13, 3);
+  ctx.fill();
+  ctx.stroke();
+}
+
 // Solve a two-link arm from shoulder to wrist. The elbow folds outward as
 // hands come together overhead. Keep the phone upright through the sway.
 function raise(ctx: Context, atlas: HTMLCanvasElement, side: number, tint: string, direction: number,
-  hand: number, reach: number, sway: number, clap: number) {
+  hand: number, reach: number, sway: number, clap: number, prop?: "flag" | "baton") {
   const x = 34 + (hand === 2 ? -31 + 19 * clap : -12 + direction * sway * 14) * reach;
   const y = 33 - 62 * reach;
   const dx = x - 15, dy = y - 22;
@@ -150,7 +295,8 @@ function raise(ctx: Context, atlas: HTMLCanvasElement, side: number, tint: strin
   ctx.stroke();
   ctx.translate(x, y);
   ctx.rotate(hand === 2 ? -.07 : sway * direction * (hand === 3 ? .09 : .29));
-  ctx.drawImage(atlas, 2 * (profiles.length * width + hand * 24), side * height * 2, 48, 72, -12, -headY, 24, 36);
+  if (prop) handheld(ctx, tint, prop === "flag", sway);
+  else ctx.drawImage(atlas, 2 * (profiles.length * width + hand * 24), side * height * 2, 48, 72, -12, -headY, 24, 36);
   ctx.fillStyle = tint;
   ctx.fillRect(-4, 2, 8, 2.6);
   ctx.restore();
@@ -160,11 +306,11 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
   const { crowd } = state.feel;
   if (crowd < .03) return;
   const id = state.activeVenue?.id ?? "garage";
-  if (cached?.id !== id) cached = makeAtlas(id);
-  const { atlas } = cached;
+  if (cached?.id !== id || cached.fullWidth !== fullWidth) cached = makeAtlas(id, fullWidth);
+  const { atlas, stands } = cached;
+  const { pit, gesture } = houseAudience(id);
   const colors = tourColors(id);
-  const population = !fullWidth && state.players.filter(player => player.enabled).length >= 3 ? 6
-    : id === "garage" ? 7 : id === "neon-club" ? 10 : id === "music-hall" ? 11 : id === "amphitheater" ? 13 : 15;
+  const population = !fullWidth && state.players.filter(player => player.enabled).length >= 3 ? 6 : pit;
   ctx.save();
   ctx.scale(w / 1440, h / 790);
   ctx.translate(0, -110);
@@ -176,6 +322,7 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     const bank = audienceCue(state, cue.beatPosition, side);
     const { beat, still, level, lift } = bank;
+    if (stands) paintStands(ctx, stands, bank, gesture, fullWidth);
     // In the concert film the pit spans the whole stage. Only the first
     // rows reach the bottom of this crop, so skip the hidden spectators.
     for (let row = 0; row < (fullWidth ? 3 : fans.length); row++) {
@@ -185,7 +332,8 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
         const s = p.size;
         const x = (i + p.x) * (fullWidth ? 720 : 515 - row * 62) / count;
         // Keep every moving wrist inside its wing, even in the front row.
-        const wing = fullWidth || x + 50 * s < 340;
+        const flag = gesture === "flags" && row === 1 && (i === (count > 4 ? 1 : 0) || (fullWidth && i === 8));
+        const wing = fullWidth || x + (flag ? 125 : 60) * s < 340;
         const wave = wing ? audienceWave(bank, row, x) * crowd : 0;
         const roll = wing && level ? level * (.5 + .5 * Math.cos(tau * (beat / 8 - row * .07 - x / 900 - side * .25))) ** 4 : 0;
         const response = wing ? clamp(wave + .52 * roll + .28 * lift) : 0;
@@ -194,19 +342,26 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
         const bounce = nod * s * (1.3 + cue.lift + response * 2) + response * 26;
         const y = 538 + (id === "garage" ? 40 : 0) + row * 86 + p.y + x * .045 - bounce;
         const drift = x + sway * s * (1.7 + 2.3 * response);
-        const raised = wing ? clamp((id === "garage" ? .28 : .37) + .72 * level + .62 * wave - p.threshold * 1.35) : 0;
+        const baton = gesture === "batons" && (p.hand === 1 || (row === 0 && i % 4 === 0));
+        const base = flag ? .18 : baton ? .16 : (gesture === "friends" ? .28 : .37) - p.threshold * 1.35;
+        const raised = wing ? clamp(base + .72 * level + .62 * wave) : 0;
         if (raised > .04) {
           const reach = Math.min(1, raised * 2.6);
           ctx.save();
           ctx.translate(drift, y);
           ctx.scale(s, s);
-          if (p.hand === 2) {
+          let hand = p.hand;
+          if (flag || baton) hand = 0;
+          else if (gesture === "applause" && i % 3) hand = 2;
+          else if (gesture === "phones" && i % 3 === 0) hand = 3;
+          if (hand === 2) {
             const clap = Math.max(0, Math.abs(Math.cos(beat * Math.PI * .5 + p.phase * .045)) - .14);
             raise(ctx, atlas, side, colors[side], -1, 2, reach, sway, clap);
             raise(ctx, atlas, side, colors[side], 1, 2, reach, sway, clap);
           } else {
             const pump = .84 + .09 * nod + .07 * response;
-            raise(ctx, atlas, side, colors[side], p.direction, p.hand, reach * pump, sway, 0);
+            raise(ctx, atlas, side, colors[side], flag && i < 2 ? 1 : p.direction, hand, reach * pump, sway, 0,
+              flag ? "flag" : baton ? "baton" : undefined);
           }
           ctx.restore();
         }

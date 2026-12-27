@@ -128,11 +128,22 @@ export const ACHIEVEMENTS: Achievement[] = [
   },
 ];
 
+export type TourPass = {
+  songId: string;
+  stars: number;
+  score: number;
+  maxCombo: number;
+  accuracy: number;
+  holds: number;
+  holdTargets: number;
+};
+
 export type CareerData = {
   version: 2;
   songStars: Record<string, number>; // songId -> best stars
   unlockedAchievements: string[]; // achievementIds
   clearedVenueIds: string[]; // sequential, one qualifying gig per room
+  tourPasses?: Record<string, TourPass>; // first clear by venue, absent on older saves
   encoreSongIds: string[];
   finaleCleared: boolean;
   totalScore: number;
@@ -225,6 +236,23 @@ export function getTourProgress(data: CareerData) {
   return { totalStars, unlocked, current, next, needed, cleared, complete: !next && cleared };
 }
 
+function tourMastery({ accuracy, holds, holdTargets }: Pick<TourPass, "accuracy" | "holds" | "holdTargets">) {
+  return Math.min(accuracy, holdTargets ? 100 * holds / holdTargets : 100);
+}
+
+function parseTourPass(raw: unknown, data: CareerData): TourPass | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const { songId, stars: earned, score, maxCombo, accuracy, holds, holdTargets } = raw as Partial<TourPass>;
+  const count = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+  if (typeof songId !== "string" || !Object.hasOwn(data.songStars, songId) ||
+      !count(earned) || earned < 3 || earned > data.songStars[songId] ||
+      !count(score) || !score || score > data.totalScore || !count(maxCombo) || !maxCombo ||
+      typeof accuracy !== "number" || !Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100 ||
+      !count(holds) || !count(holdTargets) || holds > holdTargets ||
+      stars(tourMastery({ accuracy, holds, holdTargets })) !== earned) return;
+  return { songId, stars: earned, score, maxCombo, accuracy, holds, holdTargets };
+}
+
 export function parseCareer(raw: string | null, fallback = newCareer()): CareerData {
   if (!raw) return fallback;
   try {
@@ -253,6 +281,14 @@ export function parseCareer(raw: string | null, fallback = newCareer()): CareerD
         : next ? total >= next.starsRequired : data.unlockedAchievements.includes("world_arena_rockstar");
       if (total < venue.starsRequired || !cleared) break;
       data.clearedVenueIds.push(venue.id);
+    }
+    // A pass describes an existing clear. It cannot unlock a venue, and a
+    // legacy best does not tell us which show first cleared that room.
+    if (parsed.version === 2 && parsed.tourPasses) {
+      for (const id of data.clearedVenueIds) {
+        const pass = parseTourPass(parsed.tourPasses[id], data);
+        if (pass) (data.tourPasses ??= {})[id] = pass;
+      }
     }
     if (parsed.version === 2 && Array.isArray(parsed.encoreSongIds)) {
       data.encoreSongIds = ENCORES.filter(({ venueId, songId }) =>
@@ -326,8 +362,7 @@ export function checkNewAchievements(
   }
   // Score still rewards individual hits. Tour stars require both the attacks
   // and the sustains, including missed holds that never had a key-down.
-  const sustain = session.holdTargets ? 100 * session.holds / session.holdTargets : 100;
-  const mastery = Math.min(session.accuracy, sustain);
+  const mastery = tourMastery(session);
   tour.credited = true;
   tour.stars = stars(mastery);
   tour.gained = Math.max(0, tour.stars - (currentData.songStars[session.songId] ?? 0));
@@ -340,6 +375,13 @@ export function checkNewAchievements(
     totalScore: currentData.totalScore + session.score,
   };
   if (tour.gained) nextData.songStars[session.songId] = tour.stars;
+  if (tour.cleared) {
+    const { songId, score, maxCombo, accuracy, holds, holdTargets } = session;
+    nextData.tourPasses = {
+      ...currentData.tourPasses,
+      [session.venueId]: { songId, stars: tour.stars, score, maxCombo, accuracy, holds, holdTargets },
+    };
+  }
   if (tour.stars >= 3 && challenge) {
     if (tour.encore?.met) {
       tour.encore.earned = true;

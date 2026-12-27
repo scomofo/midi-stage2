@@ -11,6 +11,8 @@ import { formatTime, noteName } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
 import { PlatinumDownload } from "./platinum-download";
+import { BackstageArt } from "./backstage-art";
+import type { TourSet } from "@/lib/midi-stage/tour-route";
 
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
@@ -123,6 +125,8 @@ type SessionOverlayProps = {
   songName: string;
   song?: Song;
   career: CareerData;
+  booking: TourSet | null;
+  onBackstage: (chapter: number) => void;
   activeVenueId: string;
   encoreUnavailable?: string;
   careerSaveFailed: boolean;
@@ -158,8 +162,8 @@ type SessionOverlayProps = {
 };
 
 function TourProgress({
-  career, careerSaveFailed, onVisitVenue, onLoadSong, busy, tour, holdTargets,
-}: Pick<SessionOverlayProps, "career" | "careerSaveFailed" | "onVisitVenue" | "onLoadSong" | "busy"> & { tour: TourResult; holdTargets: number }) {
+  career, careerSaveFailed, onVisitVenue, onLoadSong, booking, busy, tour, holdTargets,
+}: Pick<SessionOverlayProps, "career" | "careerSaveFailed" | "onVisitVenue" | "onLoadSong" | "booking" | "busy"> & { tour: TourResult; holdTargets: number }) {
   const { totalStars, current, next, needed, cleared, complete } = getTourProgress(career);
   const visit = !cleared && current.id !== career.selectedVenueId;
   const reward = tour.encore?.earned && ENCORES.find((item) => item.venueId === tour.venueId);
@@ -178,7 +182,9 @@ function TourProgress({
       </div>
       <strong>{headline}</strong>
       {!tour.credited && <p>No tour credit for this set.</p>}
-      {visit && reward
+      {booking?.kind === "stars"
+        ? <p>{tour.cleared && goal} Try {booking.title} to add stars to your total.</p>
+        : visit && reward
         ? <p>Take your new song, {reward.title}, to {current.name}.</p>
         : tour.unlocked
         ? <p>Take the stage there for your next three-star show.</p>
@@ -352,6 +358,8 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOver
 export function SessionOverlay({
   song,
   career,
+  booking,
+  onBackstage,
   activeVenueId,
   encoreUnavailable,
   careerSaveFailed,
@@ -392,6 +400,8 @@ export function SessionOverlay({
   const finale = venue.id === "world-arena" && song?.id === FINALE_ID && !practice;
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
+  const chapter = isResults && results.tour?.platinum ? VENUES.length
+    : isResults && results.tour?.cleared ? VENUES.indexOf(venue) : null;
   const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
   const gigInstructions = keysMidi === "ready"
     ? "Play E or G in any octave at the strike line. Hold long notes through the tail. Listen for the guitar to answer."
@@ -445,7 +455,12 @@ export function SessionOverlay({
         aria-busy={busy}
       >
         <div className="session-ticket">
-          <ShowPoster venueId={venue.id} song={song} />
+          {chapter === null ? <ShowPoster venueId={venue.id} song={song} /> : (
+            <button type="button" className="session-backstage" disabled={busy} onClick={() => onBackstage(chapter)}>
+              <BackstageArt chapter={chapter} />
+              <span>Go backstage <ArrowRight size={16} aria-hidden /></span>
+            </button>
+          )}
           <div className="session-ticket-info">
             <span className="session-ticket-label">{venue.name}</span>
             <p className="session-song">{songName}</p>
@@ -496,6 +511,7 @@ export function SessionOverlay({
               {" "}Attack accuracy {attackPercent} percent.
               {results.holdTargets > 0 && ` ${results.holds} of ${results.holdTargets} holds completed.`}
               {results.tour?.unlocked && ` ${results.tour.unlocked.name} unlocked.`}
+              {chapter !== null && " New Backstage chapter unlocked."}
               {results.tour?.encore?.earned && ` Encore unlocked. ${ENCORES.find((track) => track.venueId === venue.id)?.title} is in your setlist.`}
               {" "}{runContext}.
               {results.practice ? ` ${results.practice.name}, take ${results.practice.pass}. Practice score not saved.` : ""}
@@ -569,6 +585,7 @@ export function SessionOverlay({
                 {nextSongName ? <p className="session-next-song">Up next: {nextSongName}</p> : null}
                 {results.tour && <TourProgress
                   tour={results.tour}
+                  booking={booking}
                   holdTargets={results.holdTargets}
                   career={career}
                   careerSaveFailed={careerSaveFailed}

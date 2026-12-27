@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { installMidiInputs } from './fixtures/midi-inputs.mjs';
 
 const url = new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href;
 const output = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
@@ -28,6 +29,7 @@ try {
     } else errors.push(`${source} · ${message.text()}`);
   });
   await page.addInitScript(() => performance.setResourceTimingBufferSize(2000));
+  await page.addInitScript(installMidiInputs);
   const observeStage = async () => {
     await page.locator('.pad').first().waitFor();
     await page.evaluate(async () => {
@@ -51,6 +53,25 @@ try {
   const results = page.locator('[data-session-overlay="results"]');
   const progress = results.getByRole('region', { name: 'World Tour progress' });
   const invitation = progress.getByRole('button', { name: 'Go to Neon Circuit Club' });
+  const goBackstage = results.getByRole('button', { name: 'Go backstage', exact: true });
+  const backstage = page.getByRole('dialog', { name: 'Backstage', exact: true });
+  const chapter = number => backstage.getByRole('button', { name: new RegExp(`^Chapter ${number}\\b`) });
+  const expectChapter = id => backstage.and(page.locator(`[data-chapter="${id}"]`)).waitFor();
+  const leaveBackstage = async (opener, career) => {
+    await page.keyboard.press('Escape');
+    await backstage.waitFor({ state: 'hidden' });
+    await opener.and(page.locator(':focus')).waitFor();
+    assert.deepEqual(await readCareer(), career, 'browsing the tour must leave progress and the active stage unchanged');
+  };
+  const checkDownload = async (button, dimensions, filename) => {
+    const downloading = page.waitForEvent('download');
+    await button.click();
+    const download = await downloading;
+    const bytes = await readFile(await download.path());
+    assert.equal(bytes.toString('hex', 0, 8), '89504e470d0a1a0a');
+    assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], dimensions);
+    if (output) await download.saveAs(join(output, filename ?? download.suggestedFilename()));
+  };
   const playRehearsal = async (sustain) => {
     await clock(-1);
     await page.getByRole('button', { name: sustain ? 'Play again' : 'Try beginner rehearsal', exact: true }).click();
@@ -93,6 +114,7 @@ try {
   assert.equal(await results.locator('.session-stars').getAttribute('aria-label'), '0 out of 5 stars');
   assert.match(await progress.innerText(), /No tour credit/);
   assert.equal(await invitation.count(), 0);
+  assert.equal(await goBackstage.count(), 0, 'broken holds should not open a chapter');
   assert.match(await results.locator('.session-next-song').textContent(), /Paper Planes/);
 
   await playRehearsal(true);
@@ -105,6 +127,21 @@ try {
   assert.ok(earned.unlockedAchievements.includes('first_gig'));
   assert.ok(earned.unlockedAchievements.includes('flawless_virtuoso'));
   assert.equal(earned.selectedVenueId, 'garage', 'the player chooses when to change venue');
+  const firstScore = await results.locator('.session-score').innerText();
+  assert.deepEqual(earned.tourPasses, {
+    garage: { songId: 'first-rehearsal', stars: 5, score: Number(firstScore.replace(/\D/g, '')),
+      maxCombo: 16, accuracy: 100, holds: 16, holdTargets: 16 },
+  });
+  await goBackstage.click();
+  await expectChapter('garage');
+  assert.equal(await chapter(1).isEnabled(), true);
+  for (let i = 2; i <= 6; i++) assert.equal(await chapter(i).isDisabled(), true);
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await backstage.getAttribute('data-chapter'), 'garage', 'arrow keys cannot skip a locked chapter');
+  await checkDownload(backstage.getByRole('button', { name: 'Save pass', exact: true }), [1800, 900], 'career-garage-pass.png');
+  if (output) await page.screenshot({ path: join(output, 'career-backstage.png') });
+  await leaveBackstage(goBackstage, earned);
+  assert.equal(await results.locator('.session-score').innerText(), firstScore);
   await invitation.click();
   await page.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
   await page.locator('[data-session-overlay="ready"] .session-ticket-label', { hasText: 'Neon Circuit Club' }).waitFor();
@@ -134,6 +171,7 @@ try {
     ['Last Light', 'world-arena'],
   ];
   const collected = ['encore-ignition'];
+  const passes = { ...earned.tourPasses };
   for (const [title, venueId, reward, next] of journey) {
     await ready.locator('.session-song', { hasText: title }).waitFor();
     await clock(-1);
@@ -185,19 +223,31 @@ try {
     if (reward) collected.push(reward);
     assert.deepEqual(data.encoreSongIds, collected);
     assert.equal(data.finaleCleared, !reward);
+    if (reward) {
+      const pass = data.tourPasses[venueId];
+      assert.equal(pass.songId, await page.evaluate(() => window.careerProbe.stage.song.id));
+      assert.equal(pass.stars, 5);
+      assert.equal(pass.score, Number((await results.locator('.session-score').innerText()).replace(/\D/g, '')));
+      passes[venueId] = pass;
+    }
+    assert.deepEqual(data.tourPasses, passes, 'new shows must preserve every first-clear pass, including Daybreak at the stadium');
+    await goBackstage.waitFor();
     console.log('Played', title, 'at', venueId, '·', collected.length, 'encores collected');
-    if (next) await progress.getByRole('button', { name: 'Go to ' + next }).click();
+    if (venueId === 'music-hall') {
+      await goBackstage.click();
+      await expectChapter(venueId);
+      await backstage.getByRole('button', { name: 'Continue tour', exact: true }).click();
+      await backstage.waitFor({ state: 'hidden' });
+      assert.deepEqual(await readCareer(), { ...data, selectedVenueId: 'amphitheater' });
+    } else if (next) await progress.getByRole('button', { name: 'Go to ' + next }).click();
     else if (reward) await results.getByRole('button', { name: 'Load Last Light' }).click();
     else {
       await results.getByRole('heading', { name: 'You went platinum.' }).waitFor();
       if (output) await results.locator('.session-panel').screenshot({ path: join(output, 'career-platinum.png') });
-      const downloading = page.waitForEvent('download');
-      await results.getByRole('button', { name: 'Download tour poster' }).click();
-      const poster = await downloading;
-      const bytes = await readFile(await poster.path());
-      assert.equal(bytes.toString('ascii', 1, 4), 'PNG');
-      assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [2400, 3600]);
-      if (output) await poster.saveAs(join(output, poster.suggestedFilename()));
+      await goBackstage.click();
+      await expectChapter('platinum');
+      await leaveBackstage(goBackstage, data);
+      await checkDownload(results.getByRole('button', { name: 'Download tour poster' }), [2400, 3600]);
     }
   }
   const complete = await readCareer();
@@ -205,10 +255,62 @@ try {
   assert.equal(Object.keys(complete.songStars).length, 6);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await ready.locator('.session-song', { hasText: 'Last Light' }).waitFor();
+  await page.getByRole('button', { name: 'Connect MIDI', exact: true }).first().click();
+  await page.waitForFunction(() => window.fakeMidi.listeners().every(n => n === 1));
   await page.getByRole('button', { name: 'World Tour Career' }).click();
   await panel.locator('.tour-record[data-platinum="true"]').waitFor();
   await panel.getByRole('button', { name: 'Download tour poster' }).waitFor();
   assert.deepEqual(await readCareer(), complete);
+  const scrapbook = panel.getByRole('button', { name: 'Backstage', exact: true });
+  await scrapbook.click();
+  await expectChapter('platinum');
+  for (let i = 1; i <= 6; i++) assert.equal(await chapter(i).isEnabled(), true);
+  if (output) await page.screenshot({ path: join(output, 'career-scrapbook.png') });
+  await chapter(1).click();
+  await expectChapter('garage');
+  assert.match(await backstage.textContent(), /First Rehearsal/i);
+  assert.ok((await backstage.textContent()).includes(firstScore), 'the original garage score should survive a reload');
+  // Observe the actual Web Audio schedule. Simulate only the external MIDI device.
+  await page.evaluate(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    window.knockTest = { times: [], start };
+    AudioBufferSourceNode.prototype.start = function (time, ...args) {
+      window.knockTest.context = this.context;
+      window.knockTest.times.push(time);
+      return start.call(this, time, ...args);
+    };
+  });
+  const pad = backstage.getByRole('button', { name: 'Knock four times' });
+  await pad.click();
+  await page.waitForTimeout(90);
+  await page.keyboard.press('a');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => {
+    for (const key of [60, 64, 67]) {
+      window.fakeMidi.send('qa-keys', 1, key);
+      window.fakeMidi.send('qa-keys', 1, key, 0);
+    }
+  });
+  assert.equal(await pad.getAttribute('data-step'), '3', 'a MIDI chord counts as one knock');
+  await page.waitForTimeout(240);
+  await page.keyboard.press('a');
+  const taps = await page.evaluate(() => {
+    AudioBufferSourceNode.prototype.start = window.knockTest.start;
+    return window.knockTest.times;
+  });
+  assert.equal(taps.length, 8, 'the room answers four knocks with four more');
+  assert.ok(taps[4] - taps[3] >= 0.44);
+  for (const i of [2, 3]) {
+    assert.ok(Math.abs(taps[i + 4] - taps[i + 3] - (taps[i] - taps[i - 1])) < 0.06, 'response should keep the player’s rhythm');
+  }
+  await pad.getByText('The room answers').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await expectChapter('neon-club');
+  await page.waitForFunction(() => window.knockTest.context.state === 'closed');
+  assert.equal(await pad.getAttribute('data-step'), '0');
+  await page.keyboard.press('ArrowLeft');
+  await expectChapter('garage');
+  await leaveBackstage(scrapbook, complete);
   await panel.getByRole('button', { name: /Rehearsal Garage/ }).click();
   await panel.getByRole('button', { name: 'Load First Sparks' }).click();
   await ready.locator('.session-song', { hasText: 'First Sparks' }).waitFor();
@@ -225,7 +327,7 @@ try {
   assert.deepEqual((await readCareer()).songStars, complete.songStars);
   for (const message of platformErrors) console.warn('Platform extension unavailable:', message);
   assert.deepEqual(errors, []);
-  console.log('Career passed: failed sustains, retry, all five earned songs, Overdrive, platinum, reload and revisit.');
+  console.log('Career passed: retry, five tour passes, backstage navigation, Overdrive, platinum, downloads, reload and revisit.');
 } finally {
   await browser.close();
 }

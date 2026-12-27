@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { withPreset } from "./feel.ts";
 import { nextCrowdReaction } from "./concert-cues.ts";
-import { audienceCue, audienceWave } from "./tour-audience.ts";
+import { VENUES } from "./career.ts";
+import { audienceCue, audienceWave, houseAudience, phoneLight } from "./tour-audience.ts";
 
 const frame = {
   status: "playing", demo: false, reduced: false, feel: withPreset("house"),
@@ -11,6 +12,31 @@ const frame = {
 };
 
 describe("World Tour audience", () => {
+  it("grows the pit and adds distant rows while keeping the last stop inside the fan atlas", () => {
+    const houses = VENUES.map(v => houseAudience(v.id));
+    assert.equal(new Set(houses.map(h => h.gesture)).size, houses.length);
+    assert.equal(houses[0].rows, 0);
+    assert.equal(houseAudience("unknown"), houses[0]);
+    for (let i = 1; i < houses.length; i++) {
+      assert.ok(houses[i].pit > houses[i - 1].pit);
+      assert.ok(houses[i].rows >= houses[i - 1].rows);
+      assert.ok(Math.round(houses[i].pit * 1.45) <= 22, "replay fans per side");
+    }
+    assert.ok(houses.at(-1)!.rows > houses.at(-2)!.rows);
+  });
+
+  it("carries phone lights across the stands on a streak or boost and freezes on pause", () => {
+    const light = (extra: Partial<typeof frame>, x: number) => phoneLight(audienceCue({ ...frame, ...extra }, 17, 0), x);
+    const base = { crowdReaction: null };
+    assert.ok(light({ t: 8.2 }, 0) > light(base, 0));
+    assert.equal(light({ t: 8.2 }, 650), light(base, 650));
+    assert.ok(light({ crowdReaction: nextCrowdReaction(null, "streak", 8, 1, 10) }, 650) > light(base, 650));
+    assert.equal(light({ status: "paused" }, 650), light({}, 650));
+    assert.equal(light({ speed: .5, t: 8.25 }, 650), light({}, 650));
+    assert.equal(light({ demo: true }, 650), light({ ...base, demo: true }, 650));
+    assert.equal(light({ reduced: true }, 0), light({ feel: withPreset("calm") }, 650));
+  });
+
   it("directs the immediate lift to the playing side and shares participation with the room", () => {
     for (const side of [-1, 1]) {
       const state = { ...frame, applause: { ...frame.applause, side } };

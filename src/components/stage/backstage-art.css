@@ -1,0 +1,16 @@
+.backstage-art {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  aspect-ratio: 3 / 2;
+  isolation: isolate;
+  background: var(--color-elevated);
+}
+.backstage-art img {
+  position: absolute;
+  width: 200%;
+  height: 300%;
+  max-width: none;
+  transform: scale(1.024);
+  pointer-events: none;
+}
