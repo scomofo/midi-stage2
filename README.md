@@ -50,6 +50,32 @@ Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
 or choose an unlocked venue in **World Tour**. Practice and autoplay leave
 career records alone. Older saves retain previously unlocked rooms.
 
+### Play a live concert
+
+Select an unlocked stage in **World Tour** and choose **Live concert** to
+see the running order. Pick your lineup, difficulty and tempo in Studio
+before starting. The concert uses those settings and your stage partner.
+Each venue has three songs, with a fourth at World Arena Stadium. Bonus
+songs you earn during a concert can join the next show.
+
+Each song starts with four beats. Play through the set without returning
+to the song picker. The crowd reacts to your hits, misses and broken holds.
+During each seven-second break, tap **A**, click **Rally the crowd** or play
+a MIDI note up to four times. Each tap lifts the next song’s starting energy
+by four percentage points, up to 100%. It never adds points or stars.
+Choose **Next song** to skip the wait. **Esc** pauses the music or the break.
+Leaving the window pauses the show too.
+
+The stadium closes with **House Lights Live**. The keys and guitar trade
+the eight steps from your first completed player take in House Lights.
+Older saves use the earliest available non-default live riff. If you have
+no saved take, the setlist labels the house riff. Playing a later variation
+in Studio leaves your stadium version intact.
+
+Your total and per-song results appear at the final bow. Each finished
+song saves its own career progress, even if you end the concert early.
+An unfinished song and the running order do not resume after reloading.
+
 ### Go backstage
 
 Open **World Tour → Begin tour** to load First Rehearsal. After you clear
@@ -169,6 +195,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run lint`      | `eslint .`                                                            |
 | `npm test`          | Script tests (`node --test`) plus platform unit tests                 |
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
+| `npm run test:live-set` | Concert transitions, crowd rallies, pause, scoring, first-riff stadium encore and return to Studio |
 | `npm run test:career` | Empty save, five venue passes, stage partners, signed cards, encores, backstage taps, platinum and reload on desktop |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |

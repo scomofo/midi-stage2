@@ -3,7 +3,7 @@ import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
 type Context = CanvasRenderingContext2D;
-type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction">;
+type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction" | "concertEnergy">;
 const dark = "#070914";
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -212,10 +212,13 @@ export function audienceCue(state: Scene, beat: number, side: number) {
   const live = !still && !state.demo;
   const reaction = live ? state.crowdReaction : null;
   const applause = live ? state.applause : null;
+  // A full house keeps hands and phones up between phrases. Leave enough
+  // headroom for each local player's streak and Overdrive wave.
+  const carry = live ? .52 * clamp(state.concertEnergy ?? 0) : 0;
   return {
     side, still, beat: still ? 0 : beat, reaction,
     elapsed: reaction ? (state.t - reaction.time) / state.speed : 0,
-    level: applause?.level ?? 0,
+    level: carry + (1 - carry) * (applause?.level ?? 0),
     lift: applause ? applause.lift * (.65 + (side ? .35 : -.35) * applause.side) : 0,
   };
 }

@@ -87,6 +87,7 @@ try {
   await bar(10);
   assert.equal(await notes(), phrase);
   await status('complete');
+  assert.equal(await page.evaluate(() => localStorage.getItem('midi-stage/first-house-riff-v1')), encoded);
   await snap('take-complete');
   await button('Replay my riff').click();
   await bar(8);

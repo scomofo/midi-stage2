@@ -1,13 +1,107 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 import { defaultPlayers, makeChart } from "./engine.ts";
-import { LIVE_ID, decodeRiff, loadGig, makeHouseLive } from "./house-encore.ts";
-import { HOUSE_RIFF } from "./house-lights.ts";
+import {
+  LIVE_ID,
+  RIFF_STORAGE,
+  decodeRiff,
+  firstHouseRiff,
+  loadGig,
+  makeHouseLive,
+  rememberHouseTake,
+} from "./house-encore.ts";
+import { HOUSE_RIFF, WRITE, newTake, replay, strike } from "./house-lights.ts";
 import { practiceSections } from "./practice.ts";
 import { resolveRehearsalBookmark, type RehearsalBookmark } from "./rehearsal-bookmark.ts";
 import { catalog } from "./songs.ts";
 
 const keys = defaultPlayers().find((p) => p.id === "keys")!;
+
+function browser(t: TestContext) {
+  const data = new Map<string, string>();
+  const localStorage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { value: { localStorage }, configurable: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+  return data;
+}
+
+describe("stadium encore", () => {
+  it("remembers the first completed live hook and keeps the latest Studio gig independent", (t) => {
+    const data = browser(t);
+    const take = strike(strike(newTake(), WRITE, 1), WRITE + 10, 2);
+    rememberHouseTake({ status: "playing", take });
+    rememberHouseTake({ status: "paused", take });
+    for (const other of [
+      newTake(),
+      newTake("demo"),
+      strike(newTake("fixed"), WRITE, 2),
+      replay(take.riff),
+    ]) {
+      rememberHouseTake({ status: "complete", take: other });
+    }
+    assert.equal(firstHouseRiff(), null);
+    assert.equal(data.size, 0);
+    rememberHouseTake({ status: "complete", take });
+    assert.equal(data.get(RIFF_STORAGE), undefined);
+    assert.deepEqual(firstHouseRiff(), decodeRiff("00200000"));
+    rememberHouseTake({ status: "complete", take: strike(newTake(), WRITE, 1) });
+    loadGig("#gig-10000000");
+    assert.deepEqual(loadGig("").riff, decodeRiff("10000000"));
+    assert.deepEqual(firstHouseRiff(), take.riff);
+  });
+
+  it("retains the earliest known live handoff across an upgrade and a later gig", (t) => {
+    const data = browser(t);
+    data.set(RIFF_STORAGE, "10002000");
+    assert.deepEqual(firstHouseRiff(), decodeRiff("10002000"));
+    loadGig("#gig-20000001");
+    assert.deepEqual(firstHouseRiff(), decodeRiff("10002000"));
+    assert.deepEqual(loadGig("").riff, decodeRiff("20000001"));
+    data.clear();
+    loadGig("#gig-20000001");
+    loadGig("#gig-10002000");
+    assert.deepEqual(firstHouseRiff(), decodeRiff("20000001"));
+  });
+
+  it("ignores damaged or default handoffs but recognizes a hook the player matched by ear", (t) => {
+    const data = browser(t);
+    data.set("midi-stage/first-house-riff-v1", "00000000");
+    data.set(RIFF_STORAGE, "123");
+    assert.equal(firstHouseRiff(), null);
+    loadGig("#gig-" + HOUSE_RIFF.join(""));
+    assert.equal(firstHouseRiff(), null);
+    const take = HOUSE_RIFF.reduce(
+      (bar, key, i) => (key ? strike(bar, WRITE + i, key) : bar),
+      newTake(),
+    );
+    rememberHouseTake({ status: "complete", take });
+    assert.deepEqual(firstHouseRiff(), HOUSE_RIFF);
+  });
+
+  it("can carry the first hook into Studio when storage is disabled", (t) => {
+    const data = browser(t);
+    const storage = window.localStorage;
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new Error("Blocked");
+      },
+    });
+    const take = strike(newTake(), WRITE, 1);
+    rememberHouseTake({ status: "complete", take });
+    assert.deepEqual(loadGig("#gig-02000010").riff, decodeRiff("02000010"));
+    assert.deepEqual(firstHouseRiff(), take.riff);
+    Object.defineProperty(window, "localStorage", { value: storage });
+    loadGig("#gig-02000010");
+    assert.equal(data.get("midi-stage/first-house-riff-v1"), take.riff.join(""));
+  });
+});
 
 describe("opening gig", () => {
   it("accepts only a playable eight-step handoff and tolerates unavailable storage", () => {

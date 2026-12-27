@@ -44,6 +44,11 @@ function fixture() {
   const context = {
     state: "running",
     currentTime: 10,
+    sampleRate: 24000,
+    createBuffer(count: number, size: number, sampleRate: number) {
+      const channels = Array.from({ length: count }, () => new Float32Array(size));
+      return { sampleRate, getChannelData: (n: number) => channels[n] };
+    },
     createOscillator() {
       const node = Object.assign(new TestSource(), { frequency: parameter() });
       sources.push(node);
@@ -73,6 +78,27 @@ function fixture() {
 }
 
 describe("crowd audio", () => {
+  it("keeps rally taps on the crowd bus, changes rooms and cuts sound on pause", () => {
+    const { engine, context, sources, crowd, gains } = fixture();
+    engine.crowdStomp("garage", 82);
+    engine.setCrowdLevel(.9);
+    engine.setVolume(0);
+    engine.crowdStomp("garage", 82);
+    engine.setVolume(.55);
+    engine.crowdStomp("garage", NaN);
+    assert.equal(sources.length, 0);
+    engine.crowdStomp("garage", 82);
+    engine.crowdStomp("garage", 121);
+    engine.crowdStomp("world-arena", 110);
+    assert.equal(sources.length, 3);
+    assert.equal(sources[0].buffer, sources[1].buffer);
+    assert.notEqual(sources[1].buffer, sources[2].buffer);
+    assert.ok(gains[1].gain.value > gains[0].gain.value);
+    assert.ok(gains.every(gain => gain.destinations[0] === crowd));
+    engine.stop();
+    assert.ok(sources.every(source => source.stops[0] === context.currentTime + .05));
+  });
+
   it("uses the stereo tail, swell and attack for progressively larger reactions", () => {
     const { engine, sources, crowd, gains } = fixture();
     const audience = { duration: 4.4 } as AudioBuffer;

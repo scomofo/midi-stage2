@@ -26,6 +26,22 @@ function chorus() {
 }
 
 describe("recorded performance", () => {
+  it("brings the same crowd back on an encore replay, including after a rewind", () => {
+    const r = new TakeRecorder();
+    r.judge("keys", 1, { grade: "perfect", delta: 0, score: 100 }, 1);
+    r.attack("key", "keys", 1, 67, 107, 1);
+    const take = r.finish("setup", song, "world-arena", 1, 100, defaultStemMix(), "drums", { energy: .72, targets: 8 })!;
+    const timeline = new ReplayTimeline(take);
+    assert.ok(validTake(take, "setup", song, 1, 100));
+    assert.equal(timeline.sample(1).concertEnergy, .76);
+    assert.equal(timeline.sample(0).concertEnergy, .72);
+    assert.equal(timeline.sample(1).concertEnergy, .76);
+    assert.equal(new ReplayTimeline(chorus()).sample(1).concertEnergy, undefined);
+    for (const crowd of [{ energy: NaN, targets: 8 }, { energy: .5, targets: 0 }, { energy: 2, targets: 1 }]) {
+      assert.ok(!validTake({ ...take, crowd }, "setup", song, 1, 100));
+    }
+  });
+
   it("separates attacks from judgments, preserves octaves and ends notes on release or pause", () => {
     const r = new TakeRecorder();
     r.judge("keys", 1, { grade: "great", score: 75, delta: 14 }, 1);

@@ -12,6 +12,16 @@ const frame = {
 };
 
 describe("World Tour audience", () => {
+  it("keeps hands and lights up from the previous song without overriding calm or demo", () => {
+    const state = { ...frame, crowdReaction: null, applause: undefined, concertEnergy: .9 };
+    const quiet = audienceCue({ ...state, concertEnergy: .1 }, 9, 0);
+    const loud = audienceCue(state, 9, 0);
+    assert.ok(loud.level > quiet.level);
+    assert.ok(phoneLight(loud, 55) > phoneLight(quiet, 55));
+    assert.equal(audienceCue({ ...state, demo: true }, 9, 1).level, 0);
+    assert.equal(audienceCue({ ...state, reduced: true }, 9, 0).level, 0);
+  });
+
   it("grows the pit and adds distant rows while keeping the last stop inside the fan atlas", () => {
     const houses = VENUES.map(v => houseAudience(v.id));
     assert.equal(new Set(houses.map(h => h.gesture)).size, houses.length);

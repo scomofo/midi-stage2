@@ -65,6 +65,7 @@ export type DrawState = {
   t: number;
   now: number;
   energy: number;
+  concertEnergy?: number;
   trauma: number;
   bloom: number;
   combo: number;

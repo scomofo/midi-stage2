@@ -23,6 +23,7 @@
     "test:career": "node scripts/career-regression.mjs",
     "test:calibration": "node scripts/calibration-regression.mjs",
     "test:concert": "node scripts/concert-regression.mjs",
+    "test:live-set": "node scripts/live-set-regression.mjs",
     "test:replay": "node scripts/replay-regression.mjs",
     "test:session": "node scripts/session-regression.mjs",
     "test:practice": "node scripts/practice-regression.mjs",

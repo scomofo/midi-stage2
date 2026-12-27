@@ -3,6 +3,7 @@ import { ArrowUpRight, AudioLines, Pause, Piano, Play, RotateCcw, Volume2 } from
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { useStageMidi } from "./use-stage-midi";
 import { HouseSession, openingFrame, type HouseFrame } from "@/lib/midi-stage/house-session";
+import { rememberHouseTake } from "@/lib/midi-stage/house-encore";
 import {
   BREAK,
   CADENCE,
@@ -270,7 +271,10 @@ export function HouseLights({
   );
 
   useEffect(() => {
-    const game = new HouseSession(setFrame);
+    const game = new HouseSession((next) => {
+      rememberHouseTake(next);
+      setFrame(next);
+    });
     session.current = game;
     setInitialized(true);
     const pause = () => game.pause();

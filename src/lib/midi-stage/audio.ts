@@ -3,6 +3,7 @@ import { sourceForSafe } from "./audio-helpers";
 import type { MusicEnergy } from "./concert-cues";
 import { defaultStemMix, stemGain, type StemMix } from "./stem-mix";
 import { PitchStretch } from "./pitch-stretch";
+import { knockBuffer } from "./door-knock";
 
 type Voice = { source: AudioScheduledSourceNode; gain: GainNode; stopped: boolean; stop: () => void };
 
@@ -40,6 +41,7 @@ export class AudioEngine {
   private crowdLevel = 0;
   private audience?: AudioBuffer;
   private audienceRequested = false;
+  private stomp?: { room: string; buffer: AudioBuffer };
   private activeCrowd: { voice: Voice; until: number; strength: number } | null = null;
   private stemGains = new Map<Instrument, GainNode>();
   private stemTracks: Instrument[] = [];
@@ -347,6 +349,25 @@ export class AudioEngine {
       osc.start(start);
       osc.stop(start + 0.1);
     }
+  }
+
+  // The same floorboards heard backstage, now under the audience. Keep
+  // them on the live engine so pause, mute and the count-in cut the tail.
+  crowdStomp(room: string, velocity: number) {
+    const ctx = this.ctx;
+    const bus = this.buses.crowd;
+    if (!ctx || ctx.state !== "running" || !bus || !this.crowdLevel || !this.volume || !Number.isFinite(velocity)) return;
+    if (this.stomp?.room !== room || this.stomp.buffer.sampleRate !== ctx.sampleRate) {
+      this.stomp = { room, buffer: knockBuffer(ctx, room, true) };
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = this.stomp.buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = .6 + .7 * Math.max(0, Math.min(127, velocity)) / 127;
+    src.connect(gain);
+    gain.connect(bus);
+    this.track(src, gain);
+    src.start(ctx.currentTime);
   }
 
   crowdCheer(duration: number, intensity: number, at?: number) {

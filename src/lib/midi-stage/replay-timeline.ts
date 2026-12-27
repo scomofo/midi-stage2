@@ -1,4 +1,5 @@
 import { BandCues } from "./band-cues";
+import { SetCrowd } from "./live-performance";
 import { nextCrowdReaction, preceding, type CrowdReaction } from "./concert-cues";
 import { ConcertPerformance } from "./concert-direction";
 import type { Take } from "./performance-take";
@@ -31,6 +32,7 @@ export function highlightTime(take: Take) {
 export class ReplayTimeline {
   private performance = new ConcertPerformance();
   private band: BandCues;
+  private crowd?: SetCrowd;
   private wave: CrowdReaction | null = null;
   private event = 0;
   private note = 0;
@@ -42,6 +44,7 @@ export class ReplayTimeline {
   constructor(take: Take) {
     this.take = take;
     this.band = new BandCues(take.partner);
+    if (take.crowd) this.crowd = new SetCrowd(take.crowd.energy, take.crowd.targets);
   }
 
   sample(t: number) {
@@ -50,6 +53,7 @@ export class ReplayTimeline {
       this.event = this.note = this.boost = 0;
       this.performance = new ConcertPerformance();
       this.band = new BandCues(this.take.partner);
+      if (this.crowd) this.crowd.energy = this.crowd.opening.energy;
       this.wave = null;
       this.holds = [];
     }
@@ -64,6 +68,7 @@ export class ReplayTimeline {
       } else {
         if (cue.time > t) break;
         this.band.judge(cue.time, cue.grade, cue.combo);
+        this.crowd?.react(cue.grade);
         this.performance.play(cue.id, cue.time, speed, cue.grade, cue.pitch, cue.lane, false, cue.chartTime);
         if (cue.points) this.wave = nextCrowdReaction(this.wave, "streak", cue.time, speed, cue.combo);
         this.event++;
@@ -84,6 +89,7 @@ export class ReplayTimeline {
     return {
       t, now: t / speed, strikes: this.performance.strikes, applause, crowdReaction: this.wave,
       signature: this.band.sample(t, speed),
+      concertEnergy: this.crowd?.energy,
       combo: last?.combo ?? 0, energy: 0.32 + applause.level * 0.55,
       bloom: last?.points ? Math.max(0, 0.32 - 4.6 * (t - last.time) / speed) : 0,
       overdriveActive: active, overdriveMeter: active ? Math.min(100, (boost.end - t) * 10 / speed) : 0,

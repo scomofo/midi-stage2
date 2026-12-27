@@ -6,12 +6,16 @@ import { ShowPoster } from "./show-poster";
 import { PlatinumDownload } from "./platinum-download";
 import { BackstageArt } from "./backstage-art";
 import { TourBand } from "./band-portraits";
+import { LiveSetBill } from "./live-set-card";
+import type { LiveBill } from "@/lib/midi-stage/live-set";
 import type { Instrument } from "@/lib/midi-stage/types";
 import type { TourSet } from "@/lib/midi-stage/tour-route";
 
 type CareerPanelProps = {
   data: CareerData;
   booking: TourSet | null;
+  concert: LiveBill | null;
+  onConcert: (bill: LiveBill) => void;
   onBackstage: (chapter: number) => void;
   onBand: (id: Instrument) => void;
   onClose: () => void;
@@ -69,7 +73,7 @@ function EncoreTicket({ data, onLoadSong }: Pick<CareerPanelProps, "data" | "onL
   );
 }
 
-export function CareerPanel({ data, booking, onBackstage, onBand, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
+export function CareerPanel({ data, booking, concert, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const chapters = data.clearedVenueIds.length + Number(data.finaleCleared);
   const destination = booking && VENUES.find(v => v.id === booking.venueId);
@@ -142,6 +146,7 @@ export function CareerPanel({ data, booking, onBackstage, onBand, onClose, onSel
             {booking.kind === "complete" ? "Play finale" : !chapters ? "Begin tour" : "Continue tour"} <ArrowRight size={16} aria-hidden />
           </Button>
         </section>}
+        {concert && <LiveSetBill bill={concert} onOpen={() => onConcert(concert)} />}
         <TourBand band={data.band} onBand={onBand} />
         <div className="tour-route">
           <section aria-labelledby="tour-progress">

@@ -1,26 +1,68 @@
 import { HOUSE_RIFF, type HouseNote, type Riff } from "./house-lights";
+import type { HouseFrame } from "./house-session";
 import { scoreBandSong, type Chord } from "./song-score";
 import type { Difficulty, Song } from "./types";
 
 export const LIVE_ID = "house-lights-live";
 export const RIFF_STORAGE = "midi-stage/house-riff-v1";
+const FIRST_RIFF_STORAGE = "midi-stage/first-house-riff-v1";
+let unsavedFirst: Riff | null = null;
 
 export function decodeRiff(raw: string | null): Riff | null {
   if (!raw || !/^[012]{8}$/.test(raw) || raw === "00000000") return null;
   return Array.from(raw, (step) => Number(step) as HouseNote);
 }
 
+// An older first-gig handoff doesn't say who played it. Silence also uses the
+// house riff, so only a newly witnessed live take can claim that exact pattern.
+function playerHandoff(riff: Riff | null) {
+  return riff?.join("") === HOUSE_RIFF.join("") ? null : riff;
+}
+
+export function firstHouseRiff(): Riff | null {
+  try {
+    return (
+      decodeRiff(window.localStorage.getItem(FIRST_RIFF_STORAGE)) ??
+      unsavedFirst ??
+      playerHandoff(decodeRiff(window.localStorage.getItem(RIFF_STORAGE)))
+    );
+  } catch {
+    return unsavedFirst;
+  }
+}
+
+function keepFirst(riff: Riff | null) {
+  if (!riff || typeof window === "undefined") return;
+  try {
+    if (!decodeRiff(window.localStorage.getItem(FIRST_RIFF_STORAGE))) {
+      window.localStorage.setItem(FIRST_RIFF_STORAGE, riff.join(""));
+    }
+    unsavedFirst = null;
+  } catch {
+    // Still available when navigating between the opener and Studio in this tab.
+    unsavedFirst ??= riff;
+  }
+}
+
+export function rememberHouseTake({ status, take }: Pick<HouseFrame, "status" | "take">) {
+  if (status === "complete" && take.mode === "live" && take.reply === "player") {
+    keepFirst(firstHouseRiff() ?? take.riff);
+  }
+}
+
 // A fragment carries the take across the route change without sending it to a server.
 // Only an explicit handoff changes the player's most recent live arrangement.
 export function loadGig(hash: string): { riff: Riff; enterGig: boolean } {
   const incoming = hash.startsWith("#gig-") ? decodeRiff(hash.slice(5)) : null;
+  const first = incoming && (firstHouseRiff() ?? playerHandoff(incoming));
   let riff = incoming;
   try {
-    if (incoming) localStorage.setItem(RIFF_STORAGE, incoming.join(""));
-    else riff = decodeRiff(localStorage.getItem(RIFF_STORAGE));
+    if (incoming) window.localStorage.setItem(RIFF_STORAGE, incoming.join(""));
+    else riff = decodeRiff(window.localStorage.getItem(RIFF_STORAGE));
   } catch {
     // Storage may be disabled. The band can still play this take.
   }
+  keepFirst(first);
   return { riff: riff ?? HOUSE_RIFF, enterGig: !!incoming };
 }
 
