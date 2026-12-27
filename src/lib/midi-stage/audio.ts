@@ -8,6 +8,7 @@ type Voice = { source: AudioScheduledSourceNode; gain: GainNode; stopped: boolea
 
 type Event = {
   time: number;
+  cheer?: { duration: number; intensity: number };
   click?: boolean;
   accent?: boolean;
   type?: Instrument;
@@ -348,12 +349,12 @@ export class AudioEngine {
     }
   }
 
-  crowdCheer(duration: number, intensity: number) {
+  crowdCheer(duration: number, intensity: number, at?: number) {
     const bus = this.buses.crowd;
     if (!this.ctx || this.ctx.state !== "running" || !this.noise || !bus || this.crowdLevel === 0 || this.volume === 0
       || !Number.isFinite(duration) || !Number.isFinite(intensity) || intensity <= 0) return;
     const ctx = this.ctx;
-    const start = ctx.currentTime;
+    const start = Math.max(ctx.currentTime, at ?? ctx.currentTime);
     let span = Math.min(2.25, Math.max(0.45, duration));
     const strength = Math.min(1, intensity);
     if (this.activeCrowd && start < this.activeCrowd.until) {
@@ -468,6 +469,8 @@ export class AudioEngine {
     backingBuffer?: AudioBuffer;
     stemBuffers?: Partial<Record<Instrument, AudioBuffer>>;
     stemMix?: StemMix;
+    /** Captured monitor and audience events, on the same clock as the band. */
+    replayEvents?: readonly Event[];
   }) {
     this.stop();
     const ticket = this.generation;
@@ -481,7 +484,7 @@ export class AudioEngine {
     this.speed = speed;
     this.song = song;
     const beat = 60 / song.bpm;
-    const pre = countIn ? (4 * beat) / speed : 0.12;
+    const pre = countIn ? (4 * beat) / speed : opts.replayEvents ? 0 : 0.12;
     this.origin = this.ctx!.currentTime + 0.12 + pre - seek / speed;
     this.events = [];
     if (countIn) for (let i = 4; i > 0; i--) this.events.push({ time: seek - i * beat, click: true, accent: i === 4 });
@@ -567,17 +570,22 @@ export class AudioEngine {
       const type = (player?.type || part.type) as Instrument;
       const destination = selected ? this.buses.guide : this.buses.backing;
       for (const n of part.notes) {
-        if (n.time >= seek - 1e-6 && n.time < end) {
+        // A replay can jump into the middle of a sustained backing chord.
+        const time = opts.replayEvents && type !== "drums" && n.time + n.duration > seek
+          ? Math.max(n.time, seek) : n.time;
+        if (time >= seek - 1e-6 && time < end) {
           this.events.push({
             ...n,
+            time,
             type,
             destination,
             level: selected ? 0.42 : 0.65,
-            duration: Math.min(n.duration, end - n.time) / speed,
+            duration: Math.min(n.duration - (time - n.time), end - time) / speed,
           });
         }
       }
     }
+    if (opts.replayEvents) for (const event of opts.replayEvents) this.events.push(event);
     this.events.sort((a, b) => a.time - b.time);
     this.cursor = 0;
     this.running = true;
@@ -593,7 +601,8 @@ export class AudioEngine {
       const e = this.events[this.cursor++]!;
       const at = this.origin + e.time / this.speed;
       if (at < this.ctx.currentTime - 0.07) continue;
-      if (e.click) this.click(at, e.accent);
+      if (e.cheer) this.crowdCheer(e.cheer.duration, e.cheer.intensity, at);
+      else if (e.click) this.click(at, e.accent);
       else if (e.type != null && e.pitch != null) {
         this.tone(e.type, e.pitch, e.velocity, at, e.duration, e.level, e.destination);
       }

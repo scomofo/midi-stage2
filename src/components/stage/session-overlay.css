@@ -138,6 +138,15 @@
 }
 
 .session-actions button { padding-inline: var(--session-space-md); }
+.session-film {
+  display: flex;
+  align-items: center;
+  gap: var(--session-space-sm);
+  flex-wrap: wrap;
+  margin-block: var(--session-space-sm);
+}
+.session-film svg { color: var(--color-accent); }
+.session-film span[role="status"] { color: var(--color-muted); font-size: var(--session-text-sm); }
 .session-actions kbd {
   margin-left: var(--session-space-xs);
   padding: 2px var(--session-space-xs);

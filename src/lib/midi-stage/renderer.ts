@@ -1,5 +1,6 @@
 import { createTourArt } from "./tour-art";
 import { concertShot, type Applause, type Feature, type Strikes } from "./concert-direction";
+import { bandMark, replayFrame } from "./cinematic-stage";
 import { paintTourBand } from "./tour-band";
 import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
@@ -68,6 +69,7 @@ export type DrawState = {
   combo: number;
   crowdReaction?: CrowdReaction | null;
   strikes?: Strikes;
+  replayHolds?: readonly { id: Instrument; pitch: number; end: number }[];
   applause?: Applause;
   feature?: Feature;
   particles: Particle[];
@@ -172,6 +174,7 @@ export class StageRenderer {
   private sceneryKey = "";
   private clubArt: HTMLCanvasElement | null = null;
   private stillStage: { key: string; image: HTMLCanvasElement } | null = null;
+  private stillReplay = "";
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
 
@@ -222,6 +225,7 @@ export class StageRenderer {
     this.canvas.height = Math.round(this.h * this.dpr);
     this.clubArt = null;
     this.sceneryKey = "";
+    this.stillReplay = "";
   }
 
   private scenery(state: DrawState) {
@@ -252,6 +256,7 @@ export class StageRenderer {
   }
 
   draw(state: DrawState) {
+    this.stillReplay = "";
     const { ctx } = this;
     const { w, h, dpr } = this;
     if (!w || !h) return;
@@ -295,16 +300,52 @@ export class StageRenderer {
     this.paintCallouts(state, geom);
   }
 
+  /** A separate projection for the concert film. Never enter the highway,
+   * hit-testing or feedback passes, even when a controller is connected. */
+  drawReplay(state: DrawState) {
+    const { ctx, w, h, dpr } = this;
+    if (!w || !h) return;
+    const quiet = state.reduced || state.feel.preset === "calm";
+    const tour = state.tour !== false;
+    // Unlike play mode, a parked replay has no moving notes. Leave the
+    // canvas alone until the artwork, viewport, venue or lighting changes.
+    const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id,
+      state.players.filter(p => p.enabled).length, !!this.bandAtlas.image]) : "";
+    if (still && still === this.stillReplay) return;
+    this.stillReplay = still;
+    const frame = replayFrame(w, h, state);
+    state = quiet
+      ? { ...state, reduced: true, bloom: 0, combo: 0, energy: 0.32, feature: undefined, overdriveActive: false }
+      : { ...state, feature: frame.feature };
+    this.cue = concertCue(state.song, state.t, quiet, state.music);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.save();
+    ctx.translate(frame.x, frame.y);
+    ctx.scale(frame.zoom, frame.zoom);
+    ctx.save();
+    // Tour scenery is composed for a shallow stage above the lanes. Move
+    // the floor down to the apron, then draw each musician at uniform scale.
+    if (tour) ctx.scale(frame.width / w, frame.height / h);
+    else ctx.translate((frame.width - w) / 2, 0);
+    this.paintRoom(state, this.scenery(state), quiet, tour, frame);
+    ctx.restore();
+    this.paintBand(state, frame);
+    ctx.restore();
+    if (!frame.close) {
+      ctx.save();
+      ctx.translate(0, h * 0.29);
+      paintTourAudience(ctx, w, h, state, this.cue, true);
+      ctx.restore();
+    }
+    this.paintVignette(state);
+  }
+
   private paintStage(state: DrawState, backdrop: HTMLCanvasElement, quiet: boolean, tour: boolean) {
     const { ctx, w, h } = this;
     const shake = quiet ? 0 : state.trauma * state.trauma * state.feel.shake;
     const ox = shake ? (noise(state.now * 41) - 0.5) * 8 * shake : 0;
     const oy = shake ? (noise(state.now * 53 + 2) - 0.5) * 6 * shake : 0;
     const punch = quiet ? 0 : state.bloom * 0.012 * state.feel.punch;
-    const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
-    const boost = state.overdriveActive && state.feel.lights > 0
-      ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
-
     ctx.save();
     if (shake) {
       ctx.fillStyle = "#080b12";
@@ -322,6 +363,19 @@ export class StageRenderer {
       ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
       ctx.scale(shot.zoom, shot.zoom);
     }
+    this.paintRoom(state, backdrop, quiet, tour);
+    this.paintBand(state);
+    ctx.restore();
+    this.paintCrowd(state);
+    if (!tour) this.paintVignette(state);
+    ctx.restore();
+  }
+
+  private paintRoom(state: DrawState, backdrop: HTMLCanvasElement, quiet: boolean, tour: boolean, film?: ReturnType<typeof replayFrame>) {
+    const { ctx, w, h } = this;
+    const beat = state.song.beats.length ? this.cue.beatPosition : (state.t * state.song.bpm) / 60;
+    const boost = state.overdriveActive && state.feel.lights > 0
+      ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
     if (tour) {
       ctx.drawImage(backdrop, 0, 0, w, h);
       const dim = 0.35 * (1 - state.feel.lights) + (state.t < 0 && !quiet ? 0.4 : 0);
@@ -330,24 +384,23 @@ export class StageRenderer {
       paintTourRig(ctx, w, h, state, this.cue, boost);
       if (!quiet) paintTourCelebration(ctx, w, h, state, this.cue.sectionProgress);
     } else {
-      this.paintHouse(state);
+      this.paintHouse(state, !film);
       this.paintTruss(state);
       paintSectionTransition(ctx, w, h, this.cue, state.feel.lights * (boost ? 0.32 : 1));
     }
     // The original user-adjustable moving heads and gobos sit over the house rig.
     this.paintSpots(state);
     if (boost) {
-      paintOverdriveLighting(ctx, w, tour ? h * 0.68 : h, boost, state.feel.juice, state.activeVenue?.pyroIntensity ?? 1);
+      const visibleWidth = tour && film ? w / film.width : 1;
+      ctx.save();
+      ctx.translate(w * (1 - visibleWidth) / 2, 0);
+      paintOverdriveLighting(ctx, w * visibleWidth, tour ? h * 0.68 : h, boost, state.feel.juice, state.activeVenue?.pyroIntensity ?? 1);
+      ctx.restore();
     }
     if (!tour) paintBackline(ctx, w, h, state);
-    this.paintBand(state);
-    ctx.restore();
-    this.paintCrowd(state);
-    if (!tour) this.paintVignette(state);
-    ctx.restore();
   }
 
-  private paintHouse(state: DrawState) {
+  private paintHouse(state: DrawState, showPlaque: boolean) {
     const { ctx, w, h } = this;
     const e = Math.min(1, state.energy * 0.8 + this.cue.drive * 0.4);
     const lights = state.feel.lights;
@@ -406,7 +459,7 @@ export class StageRenderer {
     ctx.fillRect(0, 0, w, h);
     ctx.restore();
 
-    if (state.activeVenue) {
+    if (showPlaque && state.activeVenue) {
       ctx.save();
       const compact = w < 620;
       const fontSize = compact ? 9 : 11;
@@ -1043,22 +1096,24 @@ export class StageRenderer {
     }
   }
 
-  private paintBand(state: DrawState) {
+  private paintBand(state: DrawState, film?: ReturnType<typeof replayFrame>) {
     const { ctx, w, h } = this;
-    const size = Math.min(120, w * 0.2, h * 0.24);
-    const y = h * 0.25 - size;
     const beat = state.song.beats.length ? this.cue.beatPosition : state.t * state.song.bpm / 60;
     const atlas = this.bandAtlas.image;
-    if (state.tour !== false && atlas) {
-      paintTourBand(ctx, w, h, state, beat, atlas);
+    if ((film || state.tour !== false) && atlas) {
+      paintTourBand(ctx, film?.width ?? w, film?.height ?? h, state, beat, atlas, !film);
       return;
     }
-    const animated = state.status === "playing" && state.t >= 0 && !state.reduced && state.feel.preset !== "calm";
+    const animated = (state.status === "playing" || (film && state.status === "paused"))
+      && state.t >= 0 && !state.reduced && state.feel.preset !== "calm";
     for (const f of BAND_FIGURES) {
       const on = state.players.some((p) => p.id === f.id && p.enabled);
-      const x = w * f.x - size / 2;
+      const mark = film && bandMark(film.width, film.height, f.id);
+      const size = mark?.size ?? Math.min(120, w * 0.2, h * 0.24);
+      const y = mark ? mark.floor - size * 0.86 : h * 0.25 - size;
+      const x = (mark?.center ?? w * f.x) - size / 2;
       ctx.save();
-      ctx.globalAlpha = on ? 1 : 0.58;
+      ctx.globalAlpha = on || film ? 1 : 0.58;
       if (animated && on) {
         let strike = 0;
         for (let index = state.flashes.length - 1; index >= 0; index--) {

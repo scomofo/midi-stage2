@@ -133,6 +133,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:guitar-import` | Desktop MusicXML/string-fret imports, correction/export, reload and exact-pitch playback |
 | `npm run test:tour` | World Tour selection, replay scores, motion settings and strike alignment |
 | `npm run test:concert` | Four-player gestures, stereo applause, video walls, camera controls and fixed targets |
+| `npm run test:replay` | Scored performance, highlight, seeking, score isolation and best take after reload |
 | `npm run test:graphics` | Concert rendering, lane targets, reduced motion and saved/live strum arrows |
 
 ## Player experience
@@ -141,6 +142,29 @@ Playback controls stay above the highway. **Focus stage** expands the playfield;
 **Try beginner rehearsal** starts solo keys at 75% tempo with Chill timing, guide
 and click enabled. Results show the judgement breakdown, sustained notes, a
 personal best and a practice tip, with replay and next-song actions.
+
+### Concert replay
+
+After scoring points in a full set, choose **Watch performance** to see the
+band without the note lanes. The gold mark on the timeline leads into your
+strongest passage. **Jump to highlight** goes straight there. Pause to inspect
+a moment, drag the timeline to scrub, or use the arrow keys to skip five
+seconds. Press **Esc** to go back to the results. **Play again** starts a
+fresh scored set.
+
+When you match or beat your personal best, **Watch best take** becomes
+available for the same song, arrangement, difficulty, tempo and lineup.
+The browser keeps the best take on this device in IndexedDB. It stores notes,
+timing, judgments, venue and mix settings. The band plays these events with
+the song's accompaniment or your local backing track. Replays contain no
+microphone audio, video or copies of imported recordings. Removing an imported
+song also removes its stored takes. Scores from before this feature have no
+replay. If storage is unavailable, use the results screen before leaving.
+
+Practice and autoplay do not create replays. Watching cannot earn stars,
+change your score or advance a practice goal. **The room → Concert camera**,
+Calm and system reduced motion still apply. Each take supports up to 50,000
+played notes and 50,000 judgments. Longer performances still score normally.
 
 Results can also suggest a passage with a high share of missed notes or broken
 holds. **Practice this passage** opens it with your current setup. Section

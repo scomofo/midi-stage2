@@ -156,14 +156,14 @@ function raise(ctx: Context, atlas: HTMLCanvasElement, side: number, tint: strin
   ctx.restore();
 }
 
-export function paintTourAudience(ctx: Context, w: number, h: number, state: DrawState, cue: ConcertCue) {
+export function paintTourAudience(ctx: Context, w: number, h: number, state: DrawState, cue: ConcertCue, fullWidth = false) {
   const { crowd } = state.feel;
   if (crowd < .03) return;
   const id = state.activeVenue?.id ?? "garage";
   if (cached?.id !== id) cached = makeAtlas(id);
   const { atlas } = cached;
   const colors = tourColors(id);
-  const population = state.players.filter(player => player.enabled).length >= 3 ? 6
+  const population = !fullWidth && state.players.filter(player => player.enabled).length >= 3 ? 6
     : id === "garage" ? 7 : id === "neon-club" ? 10 : id === "music-hall" ? 11 : id === "amphitheater" ? 13 : 15;
   ctx.save();
   ctx.scale(w / 1440, h / 790);
@@ -176,14 +176,16 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     const bank = audienceCue(state, cue.beatPosition, side);
     const { beat, still, level, lift } = bank;
-    for (let row = 0; row < fans.length; row++) {
-      const count = Math.max(4, Math.round(population / (1 + .54 * row)));
+    // In the concert film the pit spans the whole stage. Only the first
+    // rows reach the bottom of this crop, so skip the hidden spectators.
+    for (let row = 0; row < (fullWidth ? 3 : fans.length); row++) {
+      const count = Math.max(4, Math.round(population * (fullWidth ? 1.45 : 1) / (1 + .54 * row)));
       for (let i = 0; i < count; i++) {
         const p = fans[row][i + side * 22];
         const s = p.size;
-        const x = (i + p.x) * (515 - row * 62) / count;
+        const x = (i + p.x) * (fullWidth ? 720 : 515 - row * 62) / count;
         // Keep every moving wrist inside its wing, even in the front row.
-        const wing = x + 50 * s < 340;
+        const wing = fullWidth || x + 50 * s < 340;
         const wave = wing ? audienceWave(bank, row, x) * crowd : 0;
         const roll = wing && level ? level * (.5 + .5 * Math.cos(tau * (beat / 8 - row * .07 - x / 900 - side * .25))) ** 4 : 0;
         const response = wing ? clamp(wave + .52 * roll + .28 * lift) : 0;

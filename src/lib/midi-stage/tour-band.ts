@@ -1,4 +1,5 @@
 import { bandMotion, type BandMotion } from "./band-motion";
+import { bandMark } from "./cinematic-stage";
 import { preceding } from "./concert-cues";
 import { LIVE_ID } from "./house-encore";
 import { PERFORMER_CELLS } from "./performer-assets";
@@ -13,7 +14,6 @@ type Context = CanvasRenderingContext2D;
 const FIGURES = [
   {
     id: "keys",
-    x: 0.256,
     lamp: 254,
     feet: [245, 705, 468, 692],
     hip: [346, 375],
@@ -22,29 +22,27 @@ const FIGURES = [
     torso: "M238 105H502V351L426 370L268 380L238 367Z",
     base: "M0 371L266 371L450 363L768 353V768H0Z",
     arms: [
-      "M260 331 Q274 309 295 330 L325 349 Q358 351 370 374 L367 380 L356 380 L348 388 L335 381 L326 388 L309 365 Q270 362 260 344Z",
-      "M391 328 Q405 312 422 332 L438 343 Q467 343 489 364 L478 375 L465 377 L457 367 L442 365 L438 378 L429 378 L420 365 Q403 363 391 347Z",
+      "M312 362 Q313 351 326 349 Q337 355 352 358 L363 365 Q369 367 369 380 Q366 384 363 378 L357 371 L361 382 Q360 387 355 384 L348 372 L350 386 Q348 390 344 385 L336 371 L332 373 L333 384 Q331 387 326 384 L321 370Z",
+      "M426 354 Q427 343 439 343 L449 349 Q475 355 487 365 L485 368 L479 366 L481 375 Q479 378 475 376 L470 364 L465 362 L470 376 Q468 379 464 377 L458 365 Q448 365 441 369 L441 376 Q439 380 433 377 L430 361Z",
     ],
   },
   {
     id: "drums",
-    x: 0.428,
     lamp: 496,
     hip: [386, 411],
     neck: [385, 254],
-    head: "M348 150H483V282L419 280L397 272L377 245L348 240Z",
-    torso: "M214 144H557V364L522 368L466 381L433 429L307 444L258 357L213 320Z",
-    base: "M0 296H213L304 342L302 426L423 416L468 383L544 363L557 275H768V768H0Z",
+    head: "M348 150H483V252L437 252L430 276L417 279L397 272L377 245L348 240Z",
+    torso: "M214 144H557V311L528 315L514 368L466 381L433 429L307 444L283 352L214 323Z",
+    base: "M0 296H213L283 345L302 426L423 416L468 383L514 374L540 308H768V768H0Z",
     arms: [
-      "M225 314 L224 277 Q229 245 257 252 Q277 269 269 309 L281 329 L274 345 L236 330Z",
+      "M225 307 L225 255 L247 255 L252 261 Q259 258 268 262 L273 286 L263 310 L266 337 L237 327 L239 316Z",
       "M469 348 L489 321 Q507 309 504 283 Q503 246 531 252 Q556 255 549 311 L530 321 Q504 389 469 348Z",
     ],
     // The original sticks are replaced with rotating shafts at the two grips.
-    sticks: "M248 261 L284 151 L299 155 L265 262Z M499 165 L511 161 L537 257 L512 263Z",
+    sticks: "M247 261 L284 151 L299 155 L266 262Z M499 165 L511 161 L537 257 L512 263Z",
   },
   {
     id: "guitar",
-    x: 0.588,
     lamp: 944,
     feet: [209, 712, 471, 717],
     hip: [326, 423],
@@ -56,7 +54,6 @@ const FIGURES = [
   },
   {
     id: "bass",
-    x: 0.74,
     lamp: 1186,
     feet: [182, 704, 431, 714],
     hip: [303, 421],
@@ -163,46 +160,47 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
       const reboundL = motion.reboundL * (0.15 + 0.09 * feature);
       const reboundR = motion.reboundR * (0.15 + 0.09 * feature);
       const drop = Math.max(right, snare);
-      ctx.fillStyle = "#b36f42";
-      ctx.beginPath();
-      ctx.arc(273, 333, 15, 0, Math.PI * 2);
-      ctx.moveTo(502, 346);
-      ctx.arc(489, 346, 13, 0, Math.PI * 2);
-      ctx.fill();
       ctx.save();
-      pivot(ctx, 273, 332, -0.36 * left + reboundL * 0.26);
-      stick(ctx, 248, 281, -1.24 - left * 1.82 + reboundL);
+      // Leave the elbow on the riser side of the cymbal. Most of the
+      // travel is in the shaft, so the sleeve stays joined to the arm.
+      pivot(ctx, 255, 332, -0.105 * left + reboundL * 0.15);
+      stick(ctx, 248, 281, -1.24 - left * 2.13 + reboundL);
       ctx.fillStyle = rig.texture!;
       ctx.fill(rig.arms[0]);
       ctx.restore();
       ctx.save();
-      pivot(ctx, 489, 345, 0.32 * drop - reboundR * 0.26);
+      pivot(ctx, 489, 345, 0.13 * drop - reboundR * 0.18);
       // The tip foreshortens as the shaft points toward the near drum.
-      stick(ctx, 526, 285, -1.76 + 1.69 * drop + 1.27 * snare - reboundR, 107 - snare * 30);
+      stick(ctx, 526, 285, -1.76 + 1.88 * drop + 1.27 * snare - reboundR, 107 - snare * 30);
       ctx.fillStyle = rig.texture!;
       ctx.fill(rig.arms[1]);
       ctx.restore();
       break;
     }
     case "keys":
+      // Reveal an adjoining run of the actual keyboard beneath each
+      // fingertip as it lifts. Follow the instrument's sloping back edge.
       ctx.save();
       ctx.clip(rig.arms[0]);
       ctx.fillStyle = "#281f1c";
-      ctx.fillRect(292, 329, 101, 54);
-      ctx.fillStyle = "#f5e3c0";
-      ctx.fillRect(307, 379, 65, 13);
-      ctx.fillStyle = "#171619";
-      for (let i = 0; i < 6; i++) ctx.fillRect(309 + i * 11, 378, 7, 6);
+      ctx.fillRect(310, 345, 62, 48);
+      ctx.fillStyle = rig.texture!;
+      ctx.translate(-49, 2.7);
+      ctx.fillRect(370, 374, 56, 22);
       ctx.restore();
       ctx.save();
       ctx.clip(rig.arms[1]);
-      ctx.fillStyle = "#f5e3c0";
-      ctx.fillRect(421, 368, 72, 11);
-      ctx.fillStyle = "#171619";
-      for (let i = 0; i < 6; i++) ctx.fillRect(422 + i * 11, 371, 7, 6);
+      ctx.fillStyle = rig.texture!;
+      ctx.translate(60, -3.4);
+      ctx.beginPath();
+      ctx.moveTo(370, 374);
+      ctx.lineTo(430, 370);
+      ctx.lineTo(430, 389);
+      ctx.lineTo(370, 392);
+      ctx.fill();
       ctx.restore();
-      wrist(ctx, rig, 0, 277, 336, (left - 1) * (0.154 + feature * 0.04) - motion.lean);
-      wrist(ctx, rig, 1, 407, 335, (right - 1) * (0.186 + feature * 0.04) - motion.lean);
+      wrist(ctx, rig, 0, 318, 358, (left - 1) * (0.115 + feature * 0.03) - motion.lean);
+      wrist(ctx, rig, 1, 433, 353, (right - 1) * (0.131 + feature * 0.03) - motion.lean);
       break;
     case "guitar":
     case "bass": {
@@ -364,7 +362,7 @@ function liveWall(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: R
   tint: string, w: number, h: number, lights: number) {
   const brightness = motion.feature * Math.min(1, lights * 1.6);
   if (brightness < 0.015 || w < 960 || h < 410) return;
-  const left = figure.x < 0.5;
+  const left = figure.lamp < 720;
   const width = Math.min(w * 0.105, h * 0.204);
   const height = width * 1.18;
   const x = w * (left ? 0.097 : 0.903);
@@ -411,6 +409,7 @@ export function paintTourBand(
   state: DrawState,
   beat: number,
   atlas: HTMLImageElement,
+  videoWall = true,
 ) {
   const react = !state.reduced && state.feel.preset !== "calm" && state.t >= 0;
   const moving = react && (state.status === "playing" || state.status === "paused");
@@ -422,7 +421,6 @@ export function paintTourBand(
   const colors = tourColors(state.activeVenue?.id ?? "garage");
   // The top 6% includes the count-in lamps. The highways begin at 34.5%.
   // Uniformly scale each cell inside that space and keep each foot planted.
-  const scale = Math.min(w * 0.195, h * 0.337);
   const { lights } = state.feel;
   const focus = tourBandFocus(state.song, state.t, !lights || !moving);
   const solo = focus === "keys" || focus === "guitar";
@@ -449,9 +447,7 @@ export function paintTourBand(
     const attack = motion?.impact ?? 0;
     const featured = motion?.feature ?? 0;
     const lead = focus === figure.id;
-    const size = drums ? scale * 0.92 : scale;
-    const floor = h * (drums ? 0.298 : 0.342);
-    const center = w * figure.x;
+    const { center, floor, size } = bandMark(w, h, figure.id);
     const accent = Math.max(attack, (motion?.held ?? 0) * 0.48);
     const color = colors[i % 2];
     const tint = lead ? (figure.id === "keys" ? "#ffe097" : "#8beaff") : color;
@@ -465,7 +461,7 @@ export function paintTourBand(
       spotlight(ctx, w * lamp / 1440, h * 26 / 790, center, floor, size * 0.39, "#fff7da", power * 0.82 * special);
     }
     const pose = rig[i];
-    if (motion?.feature && (state.activeVenue?.id === "world-arena" || state.activeVenue?.id === "amphitheater")) {
+    if (videoWall && motion?.feature && (state.activeVenue?.id === "world-arena" || state.activeVenue?.id === "amphitheater")) {
       liveWall(ctx, atlas, figure, pose, motion, tint, w, h, lights);
     }
     ctx.save();

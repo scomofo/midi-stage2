@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { bandMark, replayFrame } from "./cinematic-stage.ts";
+import { withPreset } from "./feel.ts";
+import { makeOpenStage } from "./songs.ts";
+import { INSTRUMENTS } from "./types.ts";
+
+describe("concert film", () => {
+  const state = { song: makeOpenStage("standard"), speed: 1, feel: withPreset("arena"), t: 5, reduced: false };
+  const viewports = [[1024, 768], [1440, 810], [1920, 800]];
+
+  it("cuts to the named musician and keeps the face and hands in shot after a seek", () => {
+    for (const [w, h] of viewports) {
+      for (const [t, id] of [[5, "keys"], [15, "guitar"], [25, "drums"], [55, "bass"]] as const) {
+        const frame = replayFrame(w, h, { ...state, t });
+        assert.equal(frame.feature?.id, id);
+        assert.ok(frame.close);
+        const { center, floor, size } = bandMark(frame.width, frame.height, id);
+        const x = center * frame.zoom + frame.x;
+        assert.ok(Math.abs(x - w / 2) < 0.03 * w);
+        const y = (fraction: number) => (floor - size * fraction) * frame.zoom + frame.y;
+        assert.ok(y(id === "drums" ? 0.77 : 0.84) > 0);
+        assert.ok(y(0.45) < h);
+        assert.notDeepEqual(replayFrame(w, h, { ...state, t: t + 0.5 }), frame);
+        assert.deepEqual(replayFrame(w, h, { ...state, t }), frame);
+      }
+    }
+  });
+
+  it("fills the viewport and keeps all four players visible across wide shots", () => {
+    for (const [w, h] of viewports) {
+      for (let t = 0; t <= state.song.duration; t += 0.1) {
+        const { width, height, zoom, x, y, close } = replayFrame(w, h, { ...state, t });
+        assert.ok(x <= 0 && y <= 0 && x + width * zoom >= w && y + height * zoom >= h);
+        if (close) continue;
+        for (const id of INSTRUMENTS) {
+          const { center, size, floor } = bandMark(width, height, id);
+          assert.ok(x + (center - size * 0.36) * zoom >= 0 && x + (center + size * 0.36) * zoom <= w);
+          assert.ok(y + (floor - size * 0.85) * zoom > 0 && y + floor * zoom < h * 0.7);
+        }
+      }
+    }
+  });
+
+  it("parks for quiet modes, the club, Overdrive and the closing bar", () => {
+    const wide = replayFrame(1280, 720, { ...state, t: 0 });
+    for (const change of [{ reduced: true }, { feel: withPreset("calm") }, { tour: false },
+      { feel: { ...state.feel, camera: false } }, { overdriveActive: true }, { t: state.song.duration - 1 }]) {
+      assert.deepEqual(replayFrame(1280, 720, { ...state, ...change }), wide);
+    }
+    assert.equal(replayFrame(1280, 720, { ...state, t: 35 }).close, false);
+  });
+});

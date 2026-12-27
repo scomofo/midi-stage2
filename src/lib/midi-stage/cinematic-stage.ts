@@ -1,0 +1,46 @@
+import { concertShot } from "./concert-direction";
+import type { DrawState } from "./renderer";
+import type { Instrument } from "./types";
+
+// The floor and riser anchors are shared with the articulated band. Their
+// positions stay fixed in world space as the camera cuts between lenses.
+const marks = { keys: 0.256, drums: 0.428, guitar: 0.588, bass: 0.74 };
+const hairline = { keys: 0.79, drums: 0.74, guitar: 0.82, bass: 0.83 };
+
+export function bandMark(w: number, h: number, id: Instrument) {
+  const drums = id === "drums";
+  return {
+    center: w * marks[id],
+    floor: h * (drums ? 0.298 : 0.342),
+    size: Math.min(w * 0.195, h * 0.337) * (drums ? 0.92 : 1),
+  };
+}
+
+type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive">;
+
+/** Resolve from song position alone, so a seek has the same framing as a
+ * continuous take. Reserve the apron for the front rows in ensemble shots.
+ * Use a cut into a slow push for a solo instead of racing past other faces. */
+export function replayFrame(w: number, h: number, state: Scene) {
+  const width = w * 1.36, height = h * 1.88;
+  const moving = !state.reduced && state.feel.preset !== "calm" && state.feel.camera !== false
+    && state.tour !== false && !state.overdriveActive;
+  const shot = moving ? concertShot(state.song, state.t, state.speed, state.feel.preset === "arena") : null;
+  const lead = shot?.feature;
+  if (lead && lead.amount >= 0.62) {
+    const { center, floor, size } = bandMark(width, height, lead.id);
+    const drift = Math.sin(0.43 * state.t / state.speed);
+    const zoom = 3.2 + 0.09 * drift;
+    const x = w * (0.5 + 0.025 * drift) - center * zoom;
+    const y = h * 0.12 - (floor - size * hairline[lead.id]) * zoom;
+    return { width, height, x, y, zoom, feature: lead, close: true };
+  }
+  // A subtle track across the entire band for the chorus, then pull back
+  // to show the whole room for Overdrive and the last bar.
+  const zoom = shot?.zoom ?? 1;
+  const pan = shot ? w * (0.5 - shot.pivot) * (zoom - 1) : 0;
+  return {
+    width, height, x: (w - width * zoom) / 2 + pan, y: h * 0.6 * (1 - zoom),
+    zoom, feature: lead, close: false,
+  };
+}

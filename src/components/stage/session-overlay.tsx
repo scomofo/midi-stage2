@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
-import { ArrowRight, Cable, Check, Disc3, Eye, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
+import { ArrowRight, Cable, Check, Disc3, Eye, Film, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
+import type { Take } from "@/lib/midi-stage/performance-take";
 import { Button } from "@/components/ui/button";
 import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
@@ -14,6 +15,8 @@ import { PlatinumDownload } from "./platinum-download";
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
 export type SessionResults = {
+  take?: Take | null;
+  takeSaved?: boolean;
   score: number;
   accuracy: number;
   perfect: number;
@@ -140,6 +143,8 @@ type SessionOverlayProps = {
   onConnectGuitar?: () => void;
   practice?: PracticeContext;
   results?: SessionResults | null;
+  bestTake?: Take | null;
+  onWatch?: (take: Take) => void;
   controls: { label: string; keys: string[] }[];
   onStart: () => void;
   onDemo: () => void;
@@ -368,6 +373,8 @@ export function SessionOverlay({
   onConnectGuitar,
   practice,
   results,
+  bestTake,
+  onWatch,
   controls,
   onStart,
   onDemo,
@@ -598,6 +605,18 @@ export function SessionOverlay({
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
                   <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
                 ) : null}
+                {results.take && onWatch && <div className="session-film">
+                  <Button variant="secondary" type="button" disabled={busy} onClick={() => onWatch(results.take!)}>
+                    <Film size={17} aria-hidden="true" />Watch performance
+                  </Button>
+                  {bestTake && bestTake !== results.take &&
+                    <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => onWatch(bestTake)}>Watch best take</Button>}
+                  <span role="status">{results.takeSaved ? "Best take saved on this device."
+                    : results.takeSaved === false || !results.bestSaved ? "Replay available here until you leave these results."
+                    : bestTake === results.take ? "Saving your best take…" : "Watch this take before leaving the results."}</span>
+                </div>}
+                {results.take === null && !results.demo && !results.practice && results.score > 0 &&
+                  <p className="session-footnote">This take exceeded the replay limit. Your score still counts.</p>}
                 {results.tour && <EncoreReport tour={results.tour} career={career} song={song} busy={busy}
                   encoreUnavailable={encoreUnavailable} onLoadSong={onLoadSong} />}
                 {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
@@ -680,6 +699,11 @@ export function SessionOverlay({
                 {realGuitar ? "Play along" : "Watch the house"}
               </Button>
             </div>
+            {!practice && bestTake && onWatch && <Button type="button" variant="ghost" disabled={busy}
+              onClick={() => onWatch(bestTake)} aria-label="Watch best take">
+              <Film size={16} aria-hidden="true" />Watch best take
+              <span className="font-mono text-xs text-accent">{bestTake.score.toLocaleString()}</span>
+            </Button>}
             {!practice && (challenge || finale) && <div className="session-encore-goal">
               <Disc3 aria-hidden="true" size={20} />
               <div>

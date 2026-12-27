@@ -4,7 +4,7 @@ import { suggestedStrum } from "./strum-guide";
 import type { Instrument } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
-  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes">;
+  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
 // playback seconds, so a slower practice tempo spaces the strokes farther apart.
@@ -87,6 +87,9 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
     if (hit && state.t >= hit.time) {
       const force = hit.grade === "perfect" ? 1 : hit.grade === "great" ? 0.93 : 0.85;
       for (const pitch of hit.pitches ?? [hit.pitch]) stroke(hit.time, pitch, hit.count, force, hit.chartTime);
+    }
+    for (const note of state.replayHolds ?? []) {
+      if (note.id === id) sustain(note.pitch, 1 - ease((state.t - note.end) / (0.16 * state.speed)));
     }
     const judge = state.judges.get(id);
     if (judge) {

@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import { describe, it, type TestContext } from "node:test";
+import type { AudioEngine } from "./audio.ts";
+import { defaultPlayers } from "./engine.ts";
+import { ReplayAudio, type ReplayAudioOptions } from "./replay-audio.ts";
+import { defaultStemMix } from "./stem-mix.ts";
+import type { Song } from "./types.ts";
+
+const song: Song = {
+  id: "test", name: "Test", subtitle: "", tag: "", art: "open", bpm: 120, duration: 6,
+  original: true, sections: [], beats: [{ time: 0, bar: true }],
+  parts: [
+    { id: "keys", type: "keys", name: "Keys", channel: 0, notes: [{ time: 1, pitch: 60, velocity: 72, duration: 1 }] },
+    { id: "bass", type: "bass", name: "Bass", channel: 1, notes: [{ time: 1, pitch: 42, velocity: 80, duration: 2 }] },
+    { id: "drums", type: "drums", name: "Drums", channel: 9, notes: [{ time: 1, pitch: 36, velocity: 90, duration: 1 }] },
+  ],
+};
+const attack = { id: "keys" as const, time: 1.125, duration: 0.75, pitch: 72, velocity: 111 };
+
+function session(t: TestContext, options: Partial<ReplayAudioOptions> = {}) {
+  const replay = new ReplayAudio({
+    song, players: defaultPlayers(), speed: 1, volume: 0.8, crowd: 0.5, notes: [attack], ...options,
+  });
+  t.after(() => replay.dispose());
+  // Keep the real scheduler and its stop/seek logic, but drive Web Audio time by hand.
+  const engine = (replay as unknown as { engine: AudioEngine }).engine;
+  const starts: number[][] = [];
+  const gains: { value: number }[] = [];
+  let closes = 0;
+  const clock = {
+    state: "running", currentTime: 10, close: async () => { closes++; },
+    createBufferSource: () => ({
+      playbackRate: { value: 1 }, start: (...args: number[]) => starts.push(args), stop() {}, connect() {},
+    }),
+    createGain: () => {
+      const gain = { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} };
+      gains.push(gain);
+      return { gain, connect() {} };
+    },
+  };
+  engine.ctx = clock as unknown as AudioContext;
+  engine.contextAt = () => clock.currentTime;
+  engine.buses = { monitor: {} as GainNode, backing: {} as GainNode };
+  const tones = t.mock.method(engine, "tone", () => {});
+  const cheers = t.mock.method(engine, "crowdCheer", () => {});
+  return { replay, engine, clock, cheers, tones, starts, gains, closes: () => closes };
+}
+
+describe("replay soundtrack", () => {
+  it("plays only the captured keyboard line, alongside house parts and applause on one clock", async t => {
+    const { replay, engine, clock, tones, cheers } = session(t, {
+      speed: 0.5, cheers: [{ time: 1.125, duration: 0.88, intensity: 0.2 }],
+    });
+    await replay.play(0);
+    assert.equal(replay.position(), 0);
+    assert.equal(engine.volume, 0.8);
+    assert.deepEqual(engine.events.map(e => e.pitch), [42, 36, 72, undefined]);
+    assert.ok(engine.events.slice(0, 2).every(e => e.destination === engine.buses.backing));
+    clock.currentTime = engine.origin + 2.16;
+    engine.schedule();
+    const when = engine.origin + 2.25;
+    assert.deepEqual(tones.mock.calls.at(-1)?.arguments, ["keys", 72, 111, when, 1.5, 0.85, engine.buses.monitor]);
+    assert.deepEqual(cheers.mock.calls[0]?.arguments, [0.88, 0.2, when]);
+    engine.schedule();
+    assert.equal(cheers.mock.callCount(), 1);
+  });
+
+  it("freezes the transport and resumes sustained voices without repeated drums or cheers", async t => {
+    const { replay, engine, clock } = session(t, {
+      cheers: [{ time: 1, duration: 1, intensity: 0.5 }],
+    });
+    await replay.play(0);
+    clock.currentTime = engine.origin + 1.5;
+    assert.equal(replay.pause(), 1.5);
+    assert.equal(engine.timer, null);
+    clock.currentTime += 1;
+    assert.equal(replay.position(), 1.5);
+    await replay.play();
+    assert.deepEqual(engine.events.map(e => [e.time, e.pitch, e.duration]), [[1.5, 42, 1.5], [1.5, 72, 0.375]]);
+    clock.currentTime = engine.origin + 7;
+    assert.equal(replay.position(), 6);
+    assert.equal(engine.timer, null);
+    await replay.play(0);
+    assert.equal(replay.position(), 0);
+  });
+
+  it("clips early and extremely short attacks safely, preserving muted guitar strums", async t => {
+    const { replay, engine } = session(t, {
+      players: defaultPlayers().map(p => ({ ...p, enabled: p.id === "guitar" })),
+      notes: [
+        attack, { ...attack, id: "guitar", duration: 0.01, time: -0.08 },
+        { ...attack, id: "guitar", instrument: "drums", pitch: 37, duration: 0 },
+        { ...attack, id: "guitar", time: 5.99999, duration: 0.3 },
+      ],
+    });
+    await replay.play(-2);
+    const played = () => engine.events.filter(e => e.destination === engine.buses.monitor);
+    assert.deepEqual(played().map(e => [e.type, e.time, e.pitch]), [["guitar", 0, 72], ["drums", 1.125, 37], ["guitar", 5.99999, 72]]);
+    await replay.play(5.999995);
+    assert.equal(played().length, 1);
+    assert.ok(played()[0].duration! > 0);
+  });
+
+  it("shares one backing load across seeks and uses original offsets without synthetic guide notes", async t => {
+    let loads = 0;
+    const { replay, engine, starts } = session(t, {
+      song: { ...song, audioAssetId: "mix", audioOffset: 0.5, matching: "rhythm" },
+      loadBacking: async () => { loads++; return { backingBuffer: { duration: 6 } as AudioBuffer }; },
+    });
+    await replay.play(0);
+    assert.deepEqual(engine.events.map(e => [e.type, e.pitch]), [["drums", 42]]);
+    await replay.play(2);
+    assert.equal(loads, 1);
+    assert.deepEqual(starts.map(args => args.slice(1)), [[0, 5.5], [1.5, 4]]);
+    assert.equal(engine.events.length, 0);
+  });
+
+  it("honours stem mutes and levels without mixing in the original or extra backing voices", async t => {
+    const mix = defaultStemMix();
+    mix.mode = "stems";
+    mix.channels.keys.muted = true;
+    mix.channels.bass.level = 50;
+    const buffer = { duration: 6 } as AudioBuffer;
+    const { replay, engine, starts, gains } = session(t, {
+      backingBuffer: buffer, stemBuffers: { keys: buffer, bass: buffer }, stemMix: mix,
+    });
+    await replay.play();
+    assert.equal(starts.length, 2);
+    assert.deepEqual(gains.map(g => g.value), [0, 0.25]);
+    assert.deepEqual(engine.events.map(e => e.pitch), [72]);
+  });
+
+  it("leaves a missing recording silent and can retry without losing the playhead", async t => {
+    let attempt = 0;
+    const { replay, engine, starts } = session(t, {
+      song: { ...song, audioAssetId: "mix" },
+      loadBacking: async () => ++attempt === 1 ? {} : { backingBuffer: { duration: 6 } as AudioBuffer },
+    });
+    await assert.rejects(replay.play(3), /backing track is missing/);
+    assert.equal(replay.position(), 3);
+    assert.equal(engine.timer, null);
+    assert.deepEqual(engine.events, []);
+    await replay.play();
+    assert.deepEqual(starts[0].slice(1), [3, 3]);
+  });
+
+  it("never restarts after closing during a shared decode", async t => {
+    let finish!: (value: { backingBuffer: AudioBuffer }) => void;
+    const pending = new Promise<{ backingBuffer: AudioBuffer }>(resolve => { finish = resolve; });
+    let loads = 0;
+    const { replay, engine, starts, closes } = session(t, {
+      song: { ...song, audioAssetId: "mix" },
+      loadBacking: () => { loads++; return pending; },
+    });
+    const first = replay.play(0);
+    await Promise.resolve();
+    const second = replay.play(4);
+    await Promise.resolve();
+    replay.dispose();
+    finish({ backingBuffer: { duration: 6 } as AudioBuffer });
+    await Promise.all([first, second]);
+    await replay.play(0);
+    assert.deepEqual([loads, closes(), starts.length], [1, 1, 0]);
+    assert.equal(engine.timer, null);
+    assert.equal(engine.running, false);
+  });
+});

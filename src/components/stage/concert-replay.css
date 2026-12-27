@@ -1,0 +1,149 @@
+.replay-viewer {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  overflow: hidden;
+  color: var(--color-fg);
+  background: var(--color-bg);
+  outline: 0;
+  --gutter: clamp(24px, 4vw, 80px);
+}
+.replay-viewer::backdrop { background: var(--color-bg); }
+body:has(.replay-viewer[open]) { overflow: hidden; }
+.replay-canvas {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100vw, 220dvh);
+  height: min(100dvh, 75vw);
+  cursor: pointer;
+}
+.replay-slate, .replay-deck {
+  position: absolute;
+  inset-inline: 0;
+  padding-inline: var(--gutter);
+  transition: opacity 240ms;
+}
+.replay-slate {
+  inset-block-start: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 24px;
+  padding-block: 3.5vh 5vh;
+  background: linear-gradient(var(--color-bg), transparent);
+  pointer-events: none;
+}
+.replay-slate span, .replay-caption strong, .replay-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-transform: uppercase;
+  font: 600 12px/1.4 var(--font-mono);
+  letter-spacing: .12em;
+  color: var(--color-accent);
+}
+.replay-slate div { min-width: 0; text-shadow: 0 2px 8px var(--color-bg); }
+.replay-slate h2 {
+  font: 700 clamp(1.6rem, 2.6vw, 3rem)/1.18 var(--font-display);
+  letter-spacing: -.035em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  margin: 6px 0 0;
+}
+.replay-deck {
+  bottom: 0;
+  padding-block: 8vh 3.5vh;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--color-bg) 88%, transparent) 49%, var(--color-bg));
+}
+.replay-caption, .replay-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.replay-caption { justify-content: space-between; text-shadow: 0 2px 4px var(--color-bg); }
+.replay-deck [role="alert"] { color: var(--color-miss); padding-top: 8px; }
+.replay-viewer button {
+  display: inline-flex;
+  flex-shrink: 0;
+  justify-content: center;
+  align-items: center;
+  pointer-events: auto;
+  min-width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.replay-slate button { background: color-mix(in srgb, var(--color-bg) 65%, transparent); }
+.replay-viewer button:hover { background: var(--color-elevated); }
+.replay-viewer :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.replay-viewer .replay-toggle { color: var(--color-accent-fg); background: var(--color-accent); }
+.replay-viewer .replay-toggle:hover { background: var(--color-fg); }
+.replay-clock, .replay-highlight span { font: 500 13px var(--font-mono); }
+.replay-viewer b { color: var(--color-subtle); margin-inline: 4px; }
+.replay-viewer .replay-highlight {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  gap: 10px;
+  padding-inline: 16px;
+  margin-left: auto;
+}
+.replay-highlight svg, .replay-highlight span { color: var(--color-tungsten); }
+.replay-track { position: relative; height: 50px; margin-bottom: 6px; }
+.replay-activity {
+  position: absolute;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  inset: 0 6px;
+  pointer-events: none;
+}
+.replay-activity i { flex: 1; background: var(--color-muted); opacity: .55; border-radius: 2px; }
+.replay-activity i[data-played="true"] { background: var(--color-accent); opacity: 1; }
+.replay-mark {
+  position: absolute;
+  height: 28px;
+  width: 3px;
+  top: 11px;
+  border-radius: 3px;
+  background: var(--color-tungsten);
+}
+.replay-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.replay-track input::-webkit-slider-thumb {
+  appearance: none;
+  width: 9px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--color-fg);
+  box-shadow: 0 0 0 2px var(--color-bg);
+}
+.replay-track input::-moz-range-thumb {
+  width: 9px;
+  height: 34px;
+  border-radius: 6px;
+  background: var(--color-fg);
+  border: 2px solid var(--color-bg);
+}
+.replay-viewer[data-idle="true"] :is(.replay-slate, .replay-deck) { opacity: 0; pointer-events: none; }
+.replay-viewer[data-idle="true"] button { pointer-events: none; }
+.replay-viewer[data-idle="true"] .replay-canvas { cursor: none; }
+@media (prefers-reduced-motion: reduce) {
+  .replay-slate, .replay-deck { transition: none; }
+}
