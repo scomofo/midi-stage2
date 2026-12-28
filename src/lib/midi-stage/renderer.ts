@@ -8,6 +8,7 @@ import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
+import { laneLettering } from "./highway-type";
 import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
 import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
@@ -472,7 +473,7 @@ export class StageRenderer {
       ctx.save();
       const compact = w < 620;
       const fontSize = compact ? 9 : 11;
-      ctx.font = `800 ${fontSize}px 'IBM Plex Sans', system-ui, sans-serif`;
+      ctx.font = `700 ${fontSize}px 'IBM Plex Sans', system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       const venueText = compact
@@ -1475,10 +1476,12 @@ export class StageRenderer {
       const compactHints = !wideSolo && h < 500;
       const hintOffset = wideSolo ? clamp(h * 0.056, 30, 42) : 24;
       const bindingOffset = wideSolo ? clamp(h * 0.091, 49, 68) : 39;
-      const strikeW = point(0, 1).width;
+      const lw = point(0, 1).width / laneCount;
+      const lettering = laneLettering({
+        width: lw, wideSolo, players: active.length, drums, strings, compact: compactHints,
+      });
       for (let lane = 0; lane < laneCount; lane++) {
         const mid = point(lane + 0.5, 1);
-        const lw = strikeW / laneCount;
         const rx = Math.min(lw * 0.36, laneCount === 1 ? 64 : 32);
         const flash = laneFlashes.get(lane);
         const missed = flash?.kind === "miss" || flash?.kind === "extra";
@@ -1553,35 +1556,31 @@ export class StageRenderer {
           }
         }
         const code = !strings && active.length < 3 ? KEYS[p.id][lane] : undefined;
-        const hintSize = wideSolo ? 18 : active.length > 2 ? 9 : 12;
-        let hint = strings ? compactHints ? lanes[lane]!.short : `S${lanes[lane]!.guitarString}`
-          : compactHints && code ? `${lanes[lane]!.short} · ${keyLabel(code)}` : lanes[lane]!.short;
-        ctx.font = `700 ${hintSize}px 'IBM Plex Sans', system-ui, sans-serif`;
-        // Full shortcuts remain on the pad controls; don't crowd adjacent
-        // receptors with a long combined hint such as "KICK · SPACE".
-        if (compactHints && ctx.measureText(hint).width > lw - 4) hint = lanes[lane]!.short;
-        if (ctx.measureText(hint).width > lw - 2) {
-          // Drum names need initials in a four-player phone layout. Pitch
-          // names keep their accidentals; removing those changes the target.
-          if (p.type === "drums") hint = lanes[lane]!.short[0]!;
+        let hint = strings && !compactHints ? `S${lanes[lane]!.guitarString}` : lanes[lane]!.short;
+        if (compactHints && code) {
+          // Keep the short pitch if a combined hint would crowd the next lane.
+          const combined = `${hint} · ${keyLabel(code)}`;
+          ctx.font = `700 ${lettering.pitch}px 'IBM Plex Sans', system-ui, sans-serif`;
+          if (ctx.measureText(combined).width <= lw - 4) hint = combined;
         }
         // Stagger tight pitch labels instead of dropping meaningful sharps or
         // squeezing them illegibly. Both rows finish above the feedback strip.
-        const hintY = hit + (active.length > 2 && lw < 14 && p.type !== "drums" ? 20 + (lane % 2) * 8 : hintOffset);
+        const hintY = hit + (lettering.stagger ? 20 + (lane % 2) * 9 : hintOffset);
+        const restingColor = code && !compactHints ? "#c5d1e6" : "#faf4e6";
         this.text(
           hint,
           mid.x,
           hintY,
-          hintSize,
-          tour && !live ? "#faf4e6" : lanes[lane]!.color,
+          lettering.pitch,
+          tour && !live ? restingColor : lanes[lane]!.color,
           "700",
+          lettering.available,
         );
         if (strings && !compactHints) {
           const tuning = lanes[lane]!.name.split(" · ")[1] ?? lanes[lane]!.short.replace(/^\d+\s*/, "");
-          this.text(tuning, mid.x, hit + bindingOffset, wideSolo ? 15 : 10, "#b1b9c6");
-        }
-        if (active.length < 3 && !compactHints) {
-          if (code) this.text(keyLabel(code), mid.x, hit + bindingOffset, wideSolo ? 15 : 10, live ? "#faf4e6" : "#b1b9c6");
+          this.text(tuning, mid.x, hit + bindingOffset, lettering.tuning, "#b1b9c6", "600", lw - 2);
+        } else if (code && !compactHints) {
+          this.text(keyLabel(code), mid.x, hit + bindingOffset, lettering.key, "#fff6de", "700", lw - 3);
         }
       }
 
@@ -1590,8 +1589,8 @@ export class StageRenderer {
       if (wideSolo) {
         const x = a.x - 80;
         this.text(strings ? "STRING" : drums ? "PAD" : laneCount === 1 ? "TAP" : p.type === "guitar" && state.song.guitarMode ? "FRET" : "PITCH",
-          x, hit + hintOffset, 11, "#b1b9c6", "700");
-        this.text(strings ? "TUNING" : "KEY", x, hit + bindingOffset, 11, "#b1b9c6", "700");
+          x, hit + hintOffset, 12, "#b1b9c6", "700");
+        this.text(strings ? "TUNING" : "KEY", x, hit + bindingOffset, 12, "#b1b9c6", "700");
       }
       if (!tour || active.length > 1) {
         const name = (active.length > 1 ? `P${pi + 1}  ·  ` : "") + p.label.toUpperCase();
@@ -1600,7 +1599,7 @@ export class StageRenderer {
         const barWidth = Math.min(pw - 8, 246);
         ctx.fillStyle = "rgba(6,8,17,0.9)";
         ctx.fillRect(cx - barWidth / 2, far - 27, barWidth, 26);
-        ctx.font = "600 11px 'IBM Plex Mono', monospace";
+        ctx.font = "600 12px 'IBM Plex Mono', monospace";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = "#93f5da";
@@ -1757,7 +1756,7 @@ export class StageRenderer {
             ctx.stroke();
           }
           ctx.fillStyle = "#efe8dc";
-          ctx.font = `700 ${fontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
+          ctx.font = `600 ${fontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(fret, pos.x, pos.y, Math.max(4, faceW - 3));
@@ -1865,7 +1864,7 @@ export class StageRenderer {
       // phrases, not orphaned in the corner away from the play action.
       // A soft pill behind it keeps it readable over the performers.
       const label = `${harm.roman}   ${harm.name}`;
-      ctx.font = "700 14px Syne, sans-serif";
+      ctx.font = "700 15px 'IBM Plex Sans', system-ui, sans-serif";
       const tw = ctx.measureText(label).width;
       const px = w / 2, py = h * 0.045;
       const padX = 14, padY = 7;
@@ -1970,7 +1969,7 @@ export class StageRenderer {
         }
       } else if (particle.kind === "float") {
         this.text(particle.text ?? "", anchor.x, anchor.y - 22 - life * 25,
-          Math.min(particle.size, Math.max(10, laneWidth * 0.45)), particle.color, "800");
+          Math.min(particle.size, Math.max(10, laneWidth * 0.45)), particle.color, "700");
       } else {
         const x = anchor.x + particle.x * scale;
         const y = anchor.y + particle.y * Math.max(0.42, scale);
@@ -2031,17 +2030,11 @@ export class StageRenderer {
         ctx.globalAlpha = gradeAlpha;
         const y = top + cardH * (success || milestone ? 0.25 : 0.5);
         const color = c.grade === "perfect" ? "#93f5da" : GRADE_COLOR[c.grade];
-        if (wing) {
-          ctx.save();
-          ctx.translate(cx, y);
-          ctx.transform(1, 0, -0.13, 1, 0, 0);
-          ctx.font = `800 ${size}px Syne, sans-serif`;
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillStyle = color;
-          ctx.fillText(GRADE_LABEL[c.grade], 0, 0, cardW - 16);
-          ctx.restore();
-        } else this.text(GRADE_LABEL[c.grade], cx, y, size, color, "800");
+        ctx.font = `${wing ? "italic " : ""}700 ${Math.round(size * 1.16)}px 'Barlow Condensed', 'IBM Plex Sans', sans-serif`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = color;
+        ctx.fillText(GRADE_LABEL[c.grade], cx, y, cardW - 16);
       }
       if (success) {
         const judge = state.judges.get(player);

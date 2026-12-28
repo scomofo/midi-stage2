@@ -18,6 +18,30 @@ HUD updates leave focus alone, so Tab continues to the next action. If a persona
 best cannot be saved because browser storage is blocked or full, results clearly
 say **Score not saved**, preserve existing records, and keep replay available.
 
+## Poster typography and controls
+
+Keep the hierarchy consistent between the import preview, the stage and replay.
+Load the faces locally so the same lettering works in an offline session.
+
+| Role | Face and treatment |
+| --- | --- |
+| Cover art and souvenir prints | Syne 800 for the lettering on the record sleeve and collector artwork |
+| Song titles, headings and hit judgments | Barlow Condensed 700, with italic emphasis for the current song and performance calls |
+| Actions, instructions and labels | IBM Plex Sans 400–700, with 12 px labels and 13 px compact controls on desktop |
+| Score, time, counts and shortcuts | IBM Plex Mono 500–600, with fixed-width figures for changing values |
+
+On a wide solo highway, read the laptop key in the brighter lower row.
+For example, **Z** is the key to press and **C** above it is the pitch.
+Authored guitar parts retain string and tuning information. Narrow band
+lanes can stagger accidentals to keep neighbouring pitches apart.
+
+Check that **Instrument** fits in the import progress strip, that the
+selected song appears in the setlist after import, and that **Connect MIDI**
+keeps its dark foreground. Navigate with Tab and the arrow keys. Check
+that the selected venue, enabled instruments and primary action are easy
+to find with reduced motion enabled. On results, confirm the score and
+**Play again** are visible before scrolling down to the detailed breakdown.
+
 ## Results coaching
 
 Results capture the completed take's difficulty, tempo and enabled instruments,

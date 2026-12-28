@@ -50,14 +50,14 @@ function Road({ chart, song, time, part, speed }: {
     if (time - n.time < .064 || (holds(n.duration) && n.time + n.duration > time)) visible.push(n);
   }
   return (
-    <svg viewBox="0 0 384 166" className="block w-full rounded-lg bg-bg" role="img"
+    <svg viewBox="0 0 384 166" className="block w-full rounded-lg bg-bg font-sans" role="img"
       aria-label="Note highway" data-part={part} data-targets={notes.length} data-time={time.toFixed(3)}>
       {lanes.map((lane, i) => <g key={i}>
         <rect x={x(i) - laneWidth / 2 + 1} y={horizon} width={laneWidth - 2} height={line - horizon + 9}
           fill={lane.color} opacity={.06} />
         <rect x={x(i) - noteWidth / 2} y={line - 5} width={noteWidth} height={10} rx={4}
           fill="none" stroke={lane.color} strokeWidth={1.5} />
-        <text x={x(i)} y={154} textAnchor="middle" fontSize={12} fontWeight={600} fill={lane.color}>
+        <text x={x(i)} y={154} textAnchor="middle" fontSize={15} fontWeight={700} fill="var(--color-fg)">
           {lane.guitarString ? lane.short : keyLabel(KEYS[part][i]!)}
         </text>
       </g>)}
@@ -166,7 +166,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
   return (
     <div className="mx-auto mt-3 max-w-[480px] space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        {available.length > 1 ? <label className="flex items-center gap-2 text-xs text-muted">
+        {available.length > 1 ? <label className="flex items-center gap-2 text-sm font-semibold text-fg">
           Play as
           <select className="min-h-9 max-w-48 rounded-md border border-border bg-bg px-2 text-sm text-fg"
             aria-label="Play as" disabled={disabled} value={!solo && current.length > 1 ? "" : selected.id}
@@ -175,7 +175,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
             {available.map(p => <option key={p.id} value={p.id}>{LABELS[p.id]}</option>)}
           </select>
         </label> : <span className="text-sm text-fg">{label} highway</span>}
-        <span className="font-mono text-xs text-accent">{highway.notes.length.toLocaleString()} {highway.notes.length === 1 ? "target" : "targets"}</span>
+        <span className="font-mono text-meta text-accent">{highway.notes.length.toLocaleString()} {highway.notes.length === 1 ? "target" : "targets"}</span>
       </div>
       <Road chart={highway} song={song} time={time} part={selected.id} speed={speed} />
       {strings && <p className="text-xs text-tungsten">Numbers show frets. Connect guitar MIDI for pitch scoring.</p>}
@@ -188,7 +188,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
         <input type="range" className="min-w-0 flex-1 accent-accent" aria-label="Highway position"
           disabled={disabled} min={0} max={song.duration} step="0.01" value={time}
           onChange={event => changeTime(Number(event.target.value))} />
-        <span className="font-mono text-xs text-muted">{formatTime(time)}</span>
+        <span className="font-mono text-meta text-muted">{formatTime(time)}</span>
       </div>}
       {first - time >= 4 * 60 / song.bpm && <button type="button" className="text-xs text-accent underline"
         disabled={disabled} onClick={() => changeTime(Math.max(0, first - .75))}>Jump to the first note</button>}

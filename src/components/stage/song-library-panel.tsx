@@ -2,6 +2,11 @@ import type { GuitarCandidateDecisions, ShortChordCandidate } from "@/lib/midi-s
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  AudioLines,
+  Drum,
+  Guitar,
+  MicVocal,
+  Piano,
   Check,
   FileMusic,
   LoaderCircle,
@@ -33,6 +38,15 @@ import { cn } from "@/lib/utils";
 // Keep the dialog, file controls and preview mounted while an editor loads.
 const AudioDraftStudio = lazy(async () => ({ default: (await import("./audio-draft-studio")).AudioDraftStudio }));
 const FullBandDraftReview = lazy(async () => ({ default: (await import("./full-band-draft-review")).FullBandDraftReview }));
+
+const audioChoices = [
+  { mode: "rhythm", label: "Rhythm", Icon: AudioLines },
+  { mode: "drums", label: "Drums (draft)", Icon: Drum },
+  { mode: "keys", label: "Keys (draft)", Icon: Piano },
+  { mode: "guitar", label: "Guitar (draft)", Icon: Guitar },
+  { mode: "bass", label: "Bass (draft)", Icon: Music2 },
+  { mode: "vocals", label: "Vocals (phrases)", Icon: MicVocal },
+] as const;
 
 type SongLibraryPanelProps = {
   players: Player[];
@@ -178,10 +192,10 @@ export function SongLibraryPanel({
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
         <div className="min-w-0">
-          <div className="text-xs font-medium tracking-widest text-accent">IMPORT SONGS</div>
+          <div className="stage-label text-accent">IMPORT SONGS</div>
           <h2
             id="song-library-title"
-            className="mt-1 font-display text-3xl font-semibold tracking-tight"
+            className="stage-panel-title mt-1"
           >
             Your songs
           </h2>
@@ -202,15 +216,15 @@ export function SongLibraryPanel({
       </div>
 
       <div ref={scrollRef} className="flex min-h-0 min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
-        <nav aria-label="Song import progress" className="rounded-xl border border-border bg-surface px-3 py-3">
-          <ol className="grid grid-cols-5 gap-2">
+        <nav aria-label="Song import progress" className="rounded-sm border border-border bg-surface px-3 py-3">
+          <ol className="grid grid-cols-[1fr_1.3fr_1fr_1fr_1fr] gap-1">
             {workflow.steps.map((step, index) => {
               const current = step.id === workflow.current;
               return <li key={step.id} aria-current={current ? "step" : undefined} className={cn(
-                "min-w-0 rounded-lg px-2 py-2 text-center text-[11px] font-medium",
+                "min-w-0 rounded-sm py-1.5 text-center text-label font-semibold",
                 current ? "bg-accent/15 text-accent" : step.done ? "text-fg" : "text-muted",
               )}>
-                <span className="block font-mono text-[10px] opacity-70">{index + 1}</span>
+                <span className="block font-mono text-label">{index + 1}</span>
                 <span className="block truncate">{step.label}</span>
               </li>;
             })}
@@ -218,16 +232,17 @@ export function SongLibraryPanel({
         </nav>
         <div>
           {onAudioMode ? <fieldset disabled={busy} className="mb-4 space-y-2">
-            <legend className="mb-2 text-sm font-medium">Choose a highway for audio files</legend>
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={audioMode === "rhythm" ? "primary" : "secondary"} aria-pressed={audioMode === "rhythm"} disabled={busy} onClick={() => onAudioMode("rhythm")}>Rhythm</Button>
-              <Button type="button" variant={audioMode === "drums" ? "primary" : "secondary"} aria-pressed={audioMode === "drums"} disabled={busy} onClick={() => onAudioMode("drums")}>Drums (draft)</Button>
-              <Button type="button" variant={audioMode === "keys" ? "primary" : "secondary"} aria-pressed={audioMode === "keys"} disabled={busy} onClick={() => onAudioMode("keys")}>Keys (draft)</Button>
-              <Button type="button" variant={audioMode === "guitar" ? "primary" : "secondary"} aria-pressed={audioMode === "guitar"} disabled={busy} onClick={() => onAudioMode("guitar")}>Guitar (draft)</Button>
-              <Button type="button" variant={audioMode === "bass" ? "primary" : "secondary"} aria-pressed={audioMode === "bass"} disabled={busy} onClick={() => onAudioMode("bass")}>Bass (draft)</Button>
-              <Button type="button" variant={audioMode === "vocals" ? "primary" : "secondary"} aria-pressed={audioMode === "vocals"} disabled={busy} onClick={() => onAudioMode("vocals")}>Vocals (phrases)</Button>
+            <legend className="mb-2 text-base font-semibold">Choose a highway for audio files</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {audioChoices.map(({ mode, label, Icon }) => (
+                <Button type="button" key={mode} className="justify-start px-3"
+                  variant={audioMode === mode ? "primary" : "secondary"}
+                  aria-pressed={audioMode === mode} disabled={busy} onClick={() => onAudioMode(mode)}>
+                  <Icon size={17} aria-hidden="true" /> {label}
+                </Button>
+              ))}
             </div>
-            <p className="text-xs leading-relaxed text-muted">{audioMode === "keys"
+            <p className="text-meta leading-relaxed text-muted">{audioMode === "keys"
               ? "Estimate keyboard pitches, chords and holds locally, then review each note. A clean piano/keyboard stem works best. Longer recordings can take several minutes. Changing mode rebuilds the preview."
               : audioMode === "guitar"
               ? "Estimate guitar pitches and holds locally, suggest playable strings/frets, then correct the six-string draft. A clean isolated guitar stem works best; inferred fingering is only a starting point."
@@ -243,7 +258,7 @@ export function SongLibraryPanel({
           {audioMode !== "rhythm" && onStemFiles ? <div className="mb-4"><AudioStemImport key={audioMode} instrument={audioMode} disabled={busy} onImport={onStemFiles} /></div> : null}
           <label
             className={cn(
-              "flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed px-4 py-5 text-center transition-colors focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-accent",
+              "flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-sm border border-dashed px-4 py-5 text-center transition-colors focus-within:outline-2 focus-within:outline-offset-3 focus-within:outline-accent",
               dragging
                 ? "border-accent bg-accent/10 text-accent"
                 : "border-border-strong bg-surface text-fg hover:border-accent",
@@ -287,24 +302,24 @@ export function SongLibraryPanel({
             <span className="text-sm font-medium">
               {dragging ? "Drop your song here" : "Choose a song file"}
             </span>
-            <span className="text-xs leading-relaxed text-muted">or drop audio, MIDI, guitar TAB or a Stage chart here</span>
+            <span className="text-meta leading-relaxed text-muted">or drop audio, MIDI, guitar TAB or a Stage chart here</span>
           </label>
-          <p id="song-file-help" className="mt-3 text-xs leading-relaxed text-muted">
+          <p id="song-file-help" className="mt-3 text-meta leading-relaxed text-muted">
             MP3, WAV, FLAC and other browser-supported audio. Rhythm hits are detected from your
             track. Choose Rhythm, a drum, keyboard, guitar, bass draft or vocal phrase lane; all play your original track. Up to 50 MB
             and 6 minutes.
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
+          <p className="mt-2 text-meta leading-relaxed text-muted">
             MIDI (.mid, .midi) and Stage charts (.midistage.json) keep pitch notes and play
             synthesized instruments. Up to 4 MB; tempo changes aren’t supported for these files.
           </p>
-          <p className="mt-2 text-xs leading-relaxed text-muted">
+          <p className="mt-2 text-meta leading-relaxed text-muted">
             MusicXML tablature (.musicxml, .xml) and version 4 Stage charts keep authored strings
             and frets. Export one six-string tablature staff with a constant tempo and expanded repeats.
           </p>
           <a className="mt-2 inline-flex min-h-11 items-center text-xs text-accent underline underline-offset-4" href="/examples/open-string-study.musicxml" download>Download an example guitar arrangement</a>
           {reading ? (
-            <div className="mt-3 rounded-xl border border-accent/25 bg-surface p-3">
+            <div className="mt-3 rounded-sm border border-accent/25 bg-surface p-3">
               <div className="flex items-center justify-between gap-3">
                 <p role="status" className="flex items-center gap-2 text-sm text-accent">
                   <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -325,7 +340,7 @@ export function SongLibraryPanel({
                 value={readingProgress}
               />
               {readingProgress !== undefined ? (
-                <p className="mt-2 text-right font-mono text-xs tabular-nums text-muted" aria-hidden="true">
+                <p className="mt-2 text-right font-mono text-meta tabular-nums text-muted" aria-hidden="true">
                   {Math.round(readingProgress * 100)}%
                 </p>
               ) : null}
@@ -345,7 +360,7 @@ export function SongLibraryPanel({
 
         {candidate ? (
           <>
-          {quality ? <div className="rounded-xl border border-border bg-surface px-3 py-3" data-chart-quality={quality.grade}>
+          {quality ? <div className="rounded-sm border border-border bg-surface px-3 py-3" data-chart-quality={quality.grade}>
             <div className="flex items-center justify-between gap-3">
               <strong className="text-sm">Draft checks</strong>
               <span className="text-xs text-muted">{quality.issues.length ? "Review suggested" : "Structure checked"}</span>
@@ -356,9 +371,9 @@ export function SongLibraryPanel({
           <section
             ref={previewRef}
             aria-labelledby="song-preview-title"
-            className={cn("min-w-0 rounded-xl border border-accent/30 bg-surface p-4 text-fg", estimatedDraft && "song-preview-studio")}
+            className={cn("min-w-0 rounded-sm border border-accent/30 bg-surface p-4 text-fg", estimatedDraft && "song-preview-studio")}
           >
-            <div className="mb-3 flex items-center gap-2 text-xs font-medium tracking-widest text-accent">
+            <div className="mb-3 flex items-center gap-2 stage-label text-accent">
               {audioDraft ? <FileMusic className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
               {fullBandDraft ? "FULL-BAND DRAFT · REVIEW PARTS" : keysDraft ? "KEYBOARD DRAFT · REVIEW NOTES" : drumDraft ? "DRUM DRAFT · REVIEW HITS" : guitarDraft ? "GUITAR DRAFT · REVIEW FRETS" : bassDraft ? "BASS DRAFT · ESTIMATED NOTES" : "READY FOR THE SETLIST"}
             </div>
@@ -366,19 +381,19 @@ export function SongLibraryPanel({
               ref={previewTitleRef}
               id="song-preview-title"
               tabIndex={-1}
-              className="break-words font-display text-xl font-semibold tracking-tight"
+              className="break-words font-display text-3xl font-bold uppercase leading-none"
             >
               {candidate.name}
             </h3>
-            <p className="mt-1 break-all text-xs leading-relaxed text-muted">
+            <p className="mt-1 break-all text-meta leading-relaxed text-muted">
               {candidate.fileName}
             </p>
             {candidate.kind === "audio" ? (
-              <p className="mt-2 text-xs leading-relaxed text-accent">
+              <p className="mt-2 text-meta leading-relaxed text-accent">
                 {fullBandDraft ? "Full-band draft · aligned instrument parts with the original recording" : keysDraft ? "Keyboard draft · estimated pitches, timing and holds" : drumDraft ? "Drum draft · estimated types and timing" : guitarDraft ? "Guitar draft · estimated pitches, strings and frets" : bassDraft ? "Bass draft · estimated pitches and holds" : vocalDraft ? "Vocal phrases · timing only" : "Rhythm chart · detected hits"}
               </p>
             ) : null}
-            {audioDraft && candidate.stemName ? <p className="mt-2 break-all text-xs leading-relaxed text-muted">Analysis stem: {candidate.stemName}. The original song supplies backing audio.</p> : null}
+            {audioDraft && candidate.stemName ? <p className="mt-2 break-all text-meta leading-relaxed text-muted">Analysis stem: {candidate.stemName}. The original song supplies backing audio.</p> : null}
             <div className="song-preview-metadata mt-4 flex flex-wrap gap-x-5 gap-y-2 border-y border-border py-3 font-mono text-sm tabular-nums">
               <span>
                 {Number(candidate.bpm.toFixed(2))}{" "}
@@ -399,7 +414,7 @@ export function SongLibraryPanel({
                     className="flex flex-wrap items-baseline justify-between gap-x-2"
                   >
                     <dt className="text-muted">{vocalDraft ? "Vocal phrases" : candidate.chart?.matching === "rhythm" ? "Rhythm" : LABELS[instrument]}</dt>
-                    <dd className="font-mono text-xs tabular-nums">
+                    <dd className="font-mono text-meta tabular-nums">
                       {candidate.counts[instrument].toLocaleString()}{" "}
                       {candidate.chart?.matching === "rhythm" || instrument === "drums" ? "hit" : "note"}
                       {candidate.counts[instrument] === 1 ? "" : "s"}
@@ -435,7 +450,7 @@ export function SongLibraryPanel({
             {candidate.warnings.length > 0 ? (
               <ul
                 aria-label="Import notes"
-                className="mt-4 list-disc space-y-2 pl-4 text-xs leading-relaxed text-tungsten"
+                className="mt-4 list-disc space-y-2 pl-4 text-meta leading-relaxed text-tungsten"
               >
                 {candidate.warnings.map((warning, index) => (
                   <li key={`${index}-${warning}`} className="break-words">
@@ -457,7 +472,7 @@ export function SongLibraryPanel({
             <h3 id="saved-songs-title" className="text-sm font-medium">
               Imported songs
             </h3>
-            <span className="font-mono text-xs tabular-nums text-muted">{songs.length}</span>
+            <span className="font-mono text-meta tabular-nums text-muted">{songs.length}</span>
           </div>
           {libraryWarning ? (
             <p
@@ -472,7 +487,7 @@ export function SongLibraryPanel({
               {songs.map((song) => (
                 <li
                   key={song.id}
-                  className="min-w-0 rounded-xl border border-border bg-surface p-3 text-fg"
+                  className="min-w-0 rounded-sm border border-border bg-surface p-3 text-fg"
                 >
                   <div className="flex min-w-0 items-start gap-2">
                     <button
@@ -487,7 +502,7 @@ export function SongLibraryPanel({
                         <strong className="block break-words text-sm font-medium leading-relaxed">
                           {song.name}
                         </strong>
-                        <span className="mt-0.5 block break-all text-xs leading-relaxed text-muted">
+                        <span className="mt-0.5 block break-all text-meta leading-relaxed text-muted">
                           {song.fileName}
                         </span>
                       </span>
@@ -506,7 +521,7 @@ export function SongLibraryPanel({
                   </div>
                   {removing === song.id ? (
                     <div className="mt-3 border-t border-border pt-3">
-                      <p className="text-xs leading-relaxed text-muted">
+                      <p className="text-meta leading-relaxed text-muted">
                         Remove this song from your setlist? Your original file stays unchanged.
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -538,11 +553,11 @@ export function SongLibraryPanel({
               ))}
             </ul>
           ) : (
-            <div className="mt-4 flex items-start gap-3 rounded-xl border border-border bg-surface px-4 py-5 text-fg">
+            <div className="mt-4 flex items-start gap-3 rounded-sm border border-border bg-surface px-4 py-5 text-fg">
               <Music2 className="mt-0.5 size-5 shrink-0 text-tungsten" aria-hidden="true" />
               <div>
                 <p className="text-sm font-medium">There’s room for your next song.</p>
-                <p className="mt-1 text-xs leading-relaxed text-muted">
+                <p className="mt-1 text-meta leading-relaxed text-muted">
                   Choose a file above to preview its parts before adding it.
                 </p>
               </div>
@@ -554,7 +569,7 @@ export function SongLibraryPanel({
           {previewReady ? `${candidateName} is ready. Review the preview and add it to your setlist.` : ""}
         </p>
 
-        <p className="mt-auto border-t border-border pt-4 text-xs leading-relaxed text-muted">
+        <p className="mt-auto border-t border-border pt-4 text-meta leading-relaxed text-muted">
           Your files stay in this browser and are never uploaded. Keep the originals; if browser
           storage is unavailable, imports last for this visit.
         </p>

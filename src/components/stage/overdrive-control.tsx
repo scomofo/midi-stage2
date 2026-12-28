@@ -16,7 +16,7 @@ export function OverdriveControl({ charge, active, status, demo, countIn, onActi
   const message = demo ? "Autoplay · boost unavailable"
     : active ? status === "paused" ? "Boost paused with your set" : "Double your current multiplier"
     : charged ? status === "paused" ? "Charge saved · resume to activate" : "Ready for a multiplier boost"
-    : "Land notes to charge · ready at 30%";
+    : "Ready at 30%";
 
   return (
     <section className="stage-overdrive" data-active={active} data-ready={available} aria-label="Overdrive">

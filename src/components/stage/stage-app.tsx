@@ -376,6 +376,17 @@ export function StageApp() {
   const choices = useMemo(() => concert ? setlistChoices(careerData, builtInSongs) : [], [concert, careerData, builtInSongs]);
   const liveTrack = show?.current;
   const song = liveTrack ?? builtInSongs.find((entry) => entry.id === songId) ?? selectedImport ?? builtInSongs[0]!;
+
+  // A new import may be below the fold. Reveal that row without moving
+  // focus or scrolling the page away from the transport.
+  useEffect(() => {
+    const track = menuRef.current?.querySelector<HTMLElement>('.setlist-track[aria-pressed="true"]');
+    const list = track?.parentElement;
+    if (!track || !list || !list.clientHeight) return;
+    const row = track.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+    if (row.top < bounds.top) list.scrollTop += row.top - bounds.top - 4;
+    else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom + 4;
+  }, [song.id]);
   const passages = useMemo(() => practiceSections(song), [song]);
   const practice = !liveTrack && practiceSelection?.songId === song.id
     ? passages.find((section) => section.id === practiceSelection.sectionId) ?? null
@@ -2474,10 +2485,10 @@ export function StageApp() {
             <i /><i /><i /><i />
           </span>
           <div>
-            <div className="font-display whitespace-nowrap text-lg sm:text-[1.35rem] font-semibold tracking-[-0.04em] leading-none">
+            <div className="stage-mark">
               MIDI <span className="text-accent">/</span> STAGE<span className="hidden lg:inline"> 2</span>
             </div>
-            <div className="mt-1 hidden sm:block text-[10px] font-medium tracking-[0.18em] text-muted">REAL INSTRUMENTS. REAL PLAY.</div>
+            <div className="stage-tagline hidden sm:block text-muted">REAL INSTRUMENTS. REAL PLAY.</div>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -2516,7 +2527,7 @@ export function StageApp() {
           )}
         >
           <div className="flex items-center justify-between lg:hidden">
-            <span className="text-[10px] tracking-[0.18em] text-muted">GREEN ROOM</span>
+            <span className="stage-label text-muted">GREEN ROOM</span>
             <Button size="icon" variant="ghost" className="size-10" aria-label="Close setlist" onClick={() => setMenu(false)}>
               <X className="size-5" />
             </Button>
@@ -2529,13 +2540,13 @@ export function StageApp() {
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-[10px] font-semibold tracking-[0.18em] text-muted">SETLIST</h2>
-              <span className="text-[9px] tracking-[0.14em] text-subtle">{String(songs.length).padStart(2, "0")} TRACKS</span>
+              <h2 className="stage-label text-muted">SETLIST</h2>
+              <span className="stage-label text-subtle">{String(songs.length).padStart(2, "0")} TRACKS</span>
             </div>
             <Button ref={importButton} variant="secondary" className="mb-3 w-full" onClick={openSongLibrary}>
               <Upload className="size-4" /> Import songs
             </Button>
-            <div className="-m-1 flex max-h-[390px] flex-col gap-2 overflow-y-auto p-1">
+            <div className="setlist-tracks -m-1 flex flex-col gap-2 overflow-y-auto p-1">
               {songs.map((s) => (
                 <button
                   key={s.id}
@@ -2543,15 +2554,13 @@ export function StageApp() {
                   aria-pressed={s.id === song.id}
                   disabled={busy}
                   onClick={() => selectSong(s)}
-                  className={cn(
-                    "flex shrink-0 items-center gap-3 rounded-xl p-2 text-left shadow-[0_0_0_1px_rgba(239,232,220,0.08)] transition-[background,box-shadow] duration-150",
-                    s.id === song.id ? "bg-elevated shadow-[0_0_0_1px_rgba(143,212,196,0.45)]" : "bg-surface hover:bg-elevated",
-                  )}
+                  className="setlist-track"
+                  title={s.name}
                 >
                   <span className="album" data-art={s.art}><ShowPoster song={s} venueId={ENCORES.find((e) => e.songId === s.id)?.venueId ?? careerData.selectedVenueId} /></span>
                   <span className="min-w-0">
-                    <strong className="block truncate text-[13px] font-medium">{s.name}</strong>
-                    <small className="mt-0.5 block text-[10px] text-muted">
+                    <strong className="block truncate font-semibold">{s.name}</strong>
+                    <small className="mt-0.5 block text-label text-muted tabular-nums">
                       {Math.round(s.bpm)} BPM · {formatTime(Math.ceil(s.duration))}{s.original ? "" : " · IMPORT"}
                       {careerData.encoreSongIds.includes(s.id) && <span className="text-accent"> · ENCORE</span>}
                     </small>
@@ -2564,8 +2573,8 @@ export function StageApp() {
 
           <div>
             <div className="mb-2 flex items-center justify-between">
-              <h2 className="text-[10px] font-semibold tracking-[0.18em] text-muted">YOUR LINEUP</h2>
-              <span className="text-[9px] tracking-[0.14em] text-subtle">1–4 PLAYERS</span>
+              <h2 className="stage-label text-muted">YOUR LINEUP</h2>
+              <span className="stage-label text-subtle">1–4 PLAYERS</span>
             </div>
             <div className="grid grid-cols-2 gap-2">
               {players.map((p) => (
@@ -2575,24 +2584,21 @@ export function StageApp() {
                   aria-pressed={p.enabled}
                   disabled={busy || isGuitarOnlySong(song) || (!song.original && !song.parts.some((part) => part.type === p.id && part.notes.length > 0))}
                   onClick={() => togglePlayer(p.id)}
-                  className={cn(
-                    "flex h-11 items-center justify-between rounded-xl px-3 text-[12px] font-medium shadow-[0_0_0_1px_rgba(239,232,220,0.1)]",
-                    p.enabled ? "bg-elevated text-fg shadow-[0_0_0_1px_rgba(143,212,196,0.4)]" : "bg-surface text-muted",
-                  )}
+                  className="lineup-switch"
                 >
                   {p.label}
-                  <span className="text-[10px] text-accent">{!song.original && !song.parts.some((part) => part.type === p.id && part.notes.length > 0) ? "NO PART" : p.enabled ? "ON" : "OFF"}</span>
+                  <span>{!song.original && !song.parts.some((part) => part.type === p.id && part.notes.length > 0) ? "NO PART" : p.enabled ? "ON" : "OFF"}</span>
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="rounded-xl bg-surface p-3 shadow-[0_0_0_1px_rgba(239,232,220,0.08)]">
-            <div className="flex items-center gap-2 text-[12px] font-medium">
+          <div className="rounded-sm bg-surface p-3 ring-1 ring-border">
+            <div className="flex items-center gap-2 text-meta font-medium">
               <span className={cn("size-1.5 rounded-full", midi.connected ? "bg-accent" : "bg-tungsten")} />
               {midi.connected ? "MIDI live" : "Keyboard ready"}
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted">{midi.last}</p>
+            <p className="mt-1 text-meta leading-relaxed text-muted">{midi.last}</p>
           </div>
 
           <button
@@ -2607,12 +2613,12 @@ export function StageApp() {
             className="rounded-xl bg-surface p-3 text-left shadow-[0_0_0_1px_rgba(239,232,220,0.08)] hover:bg-elevated"
           >
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-semibold tracking-[0.18em] text-muted">THE ROOM</span>
-              <span className="text-[10px] tracking-[0.14em] text-accent">
+              <span className="stage-label text-muted">THE ROOM</span>
+              <span className="stage-label text-accent">
                 {feel.preset === "custom" ? "CUSTOM" : FEEL_COPY[feel.preset].label.toUpperCase()}
               </span>
             </div>
-            <p className="mt-1 text-[12px] leading-relaxed text-muted">
+            <p className="mt-1 text-meta leading-relaxed text-muted">
               {feel.preset === "custom" ? "Your mix. Lights, gobos, and shake." : FEEL_COPY[feel.preset].line}
             </p>
           </button>
@@ -2631,27 +2637,27 @@ export function StageApp() {
           <div className="tour-headline">
             <div className="stage-song-heading flex flex-wrap items-end justify-between gap-3 py-2">
               <div>
-                <div className="stage-song-category text-[10px] font-semibold tracking-[0.18em] text-subtle">
+                <div className="stage-song-category stage-label text-subtle">
                   {song.original ? "ORIGINAL SESSION" : "YOUR COLLECTION"} / {song.tag}
                 </div>
-                <h2 className="font-display mt-1 text-[1.7rem] font-semibold tracking-[-0.03em]">{song.name}</h2>
+                <h2 className="mt-1 stage-song-title">{song.name}</h2>
               </div>
               <div className="flex items-baseline gap-4 text-muted">
                 <strong className="font-mono text-lg text-fg tabular-nums">
-                  {Math.round(song.bpm * speed)} <span className="text-[10px] tracking-[0.14em] text-muted">BPM</span>
+                  {Math.round(song.bpm * speed)} <span className="stage-label text-muted">BPM</span>
                 </strong>
                 <span className="font-mono text-sm tabular-nums">{formatTime(Math.ceil(stageSong.duration / speed))}</span>
-                <span className="hidden rounded-full px-2 py-1 text-[9px] tracking-[0.14em] text-accent shadow-[0_0_0_1px_rgba(143,212,196,0.3)] sm:inline">
+                <span className="stage-label hidden rounded-xs bg-accent/10 px-2 py-1 text-accent sm:inline">
                   {practice ? "PRACTICE · NO STARS" : bag.current?.demo || results?.demo ? "AUTOPLAY" : "FULL SET · SCORED"}
                 </span>
               </div>
             </div>
-            <p className="stage-song-description mb-3 max-w-[70ch] text-[13px] text-pretty text-muted">{song.arrangementDescription}</p>
+            <p className="stage-song-description mb-3 max-w-[70ch] text-sm text-pretty text-muted">{song.arrangementDescription}</p>
 
             <div className="stage-launch-strip">
               <button ref={finderTriggerRef} type="button" className="stage-finder-trigger" aria-label="Open stage finder" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={finderOpen} onClick={() => changeFinderOpen(true)}>
                 <Search size={19} aria-hidden="true" />
-                <span><strong>Find your next move</strong><small>Songs, passages and stage controls</small></span>
+                <span><strong>Stage finder</strong><small>Songs, parts and controls</small></span>
                 <kbd aria-hidden="true">⌘ / Ctrl K</kbd>
               </button>
               <p className="stage-launch-setup"><i aria-hidden="true" /><span>{setupLabel}</span></p>
@@ -2808,21 +2814,21 @@ export function StageApp() {
               <div className={cn("hud-chip", hud.combo >= 10 && "hot")}>
                 <span>{enabled.length > 1 ? "TOP STREAK" : "STREAK"}</span>
                 <strong>
-                  {hud.combo} <small className="text-[10px] text-subtle">NOTES</small>
+                  {hud.combo} <small className="text-label text-subtle">NOTES</small>
                 </strong>
               </div>
               <div className="hud-chip">
                 <span>{enabled.length > 1 ? "TOP MULTIPLIER" : "MULTIPLIER"}</span>
                 <strong>
                   {hud.multiplier}
-                  <small className="text-[12px]">×</small>
+                  <small className="text-sm">×</small>
                 </strong>
               </div>
               <div className="hud-chip">
                 <span title="Accuracy of note attacks. Hold completion also counts toward tour stars.">ATTACKS</span>
                 <strong>
                   {Math.round(hud.accuracy)}
-                  <small className="text-[10px] text-subtle">%</small>
+                  <small className="text-label text-subtle">%</small>
                 </strong>
               </div>
               {status === "playing" && hud.encore && !unavailable ? (
@@ -2985,7 +2991,7 @@ export function StageApp() {
 
           {song.harmony && enabled.some((p) => p.id === "keys") ? (
             <div className="mt-2 rounded-xl bg-surface px-3 py-2 shadow-[0_0_0_1px_rgba(239,232,220,0.08)]">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px] tracking-[0.14em] text-muted">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 stage-label text-muted">
                 <span>● TARGET · ✓ HIT · × MISS · TAP TO PLAY</span>
                 <span className="font-mono text-accent">{hud.chord || "—"}</span>
               </div>
@@ -3086,7 +3092,7 @@ export function StageApp() {
               const lanes = bag.current?.judges.get(p.id)?.lanes || [];
               return (
                 <div key={p.id} className="flex items-center gap-2">
-                  <span className="w-12 shrink-0 text-[9px] tracking-[0.14em] text-muted">{rhythm ? "RHYTHM" : p.label.toUpperCase()}</span>
+                  <span className="w-14 shrink-0 stage-label text-muted">{rhythm ? "RHYTHM" : p.label.toUpperCase()}</span>
                   <div className={cn("grid flex-1 gap-1.5", rhythm ? "grid-cols-1" : "grid-cols-4 sm:grid-cols-6 md:grid-cols-8")}>
                     {lanes.map((lane, i) => (
                       <button
@@ -3141,7 +3147,7 @@ export function StageApp() {
               );
             })}
           </div>
-          <p className="mt-3 text-[11px] text-subtle">
+          <p className="mt-3 text-meta text-subtle">
             <kbd className="rounded bg-elevated px-1">ENTER</kbd> start / pause · {!liveTrack && <><kbd className="rounded bg-elevated px-1">SHIFT + R</kbd> reset set while paused or ready · </>}{realGuitar ? "Follow the string and fret numbers. MIDI scores exact pitches; Play along runs the guide without scoring." : guitarMode ? "Hold matching frets, then strum with ↓ / ↑ or Space. Keep frets held through long tails." : rhythm ? `Press ${spaceToHit ? "the shown key or Space" : "the shown keys"}, play any MIDI note, or tap the hit pad. Tap once per gem; no holds.` : "Tap the strike line, pads, or piano. Hold melodic notes through their tails."}
           </p>
         </section>
@@ -3248,7 +3254,7 @@ export function StageApp() {
         <div role="alert" className="pointer-events-none fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl bg-elevated p-4 shadow-[0_0_0_1px_rgba(143,212,196,0.5)] border border-accent/40 animate-in slide-in-from-bottom-4 duration-300">
           <span className="text-3xl">{unlockedToast.icon}</span>
           <div>
-            <div className="text-[10px] font-bold tracking-widest text-accent">ACHIEVEMENT UNLOCKED!</div>
+            <div className="stage-label text-accent">ACHIEVEMENT UNLOCKED!</div>
             <strong className="text-sm font-bold text-fg">{unlockedToast.title}</strong>
             <p className="text-xs text-muted">{unlockedToast.description}</p>
           </div>

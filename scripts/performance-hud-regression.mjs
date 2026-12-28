@@ -19,6 +19,21 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.locator('.pad').first().waitFor();
+  const connect = page.getByRole('button', { name: 'Connect MIDI', exact: true }).first();
+  const typography = await connect.evaluate(async (button) => {
+    const faces = await document.fonts.load('italic 700 32px "Barlow Condensed"');
+    await document.fonts.ready;
+    const expected = document.createElement('span');
+    expected.style.color = 'var(--color-accent-fg)';
+    button.append(expected);
+    const foreground = getComputedStyle(expected).color;
+    expected.remove();
+    const style = getComputedStyle(button);
+    return { loaded: faces.length, size: parseFloat(style.fontSize), color: style.color, foreground };
+  });
+  assert.ok(typography.loaded > 0, 'the concert heading font must load');
+  assert.ok(typography.size >= 13, 'a compact primary action must stay legible');
+  assert.equal(typography.color, typography.foreground, 'custom type sizes must preserve the dark primary button text');
   await page.evaluate(async () => {
     const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
     const { StageRenderer } = await import('/src/lib/midi-stage/renderer.ts');
@@ -42,7 +57,12 @@ try {
         judge.overdriveActive = active;
       }
     }, [value, active]);
-    await settle();
+    // Wait for the displayed value. A busy renderer can take several frames
+    // to commit the next HUD sample, especially when capturing screenshots.
+    await page.waitForFunction(([charge, running]) => {
+      const panel = document.querySelector('.stage-overdrive');
+      return panel?.querySelector('meter')?.value === charge && panel.dataset.active === String(running);
+    }, [value, active]);
   };
   const active = () => page.evaluate(() => [...window.hudProbe.live.judges.values()].some((j) => j.overdriveActive));
   const stings = () => page.evaluate(() => window.hudProbe.stings);
@@ -125,6 +145,9 @@ try {
     const tops = await page.locator('.stage-hud > .hud-chip').evaluateAll((chips) => chips
       .filter((chip) => getComputedStyle(chip).display !== 'none').map((chip) => chip.getBoundingClientRect().top));
     assert.ok(Math.max(...tops) - Math.min(...tops) < 2, `${width}: score stats stay on one row`);
+    const labels = await page.locator('.stage-hud > .hud-chip > span:visible').evaluateAll((items) =>
+      items.map((item) => parseFloat(getComputedStyle(item).fontSize)));
+    assert.ok(labels.length >= 4 && Math.min(...labels) >= 12, `${width}: keep score labels readable`);
     if (output) await page.screenshot({ path: `${output}/overdrive-ready-${width}.png` });
   }
   await boost.focus();

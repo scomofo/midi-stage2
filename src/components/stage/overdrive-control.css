@@ -29,8 +29,8 @@
   display: block;
   margin-top: 2px;
   color: var(--color-muted);
-  font-size: 11px;
-  line-height: 1.5;
+  font: 500 var(--text-label)/1.25 var(--font-sans);
+  text-wrap: balance;
 }
 .stage-overdrive-charge { display: flex; align-items: center; gap: 8px; width: 160px; }
 .stage-overdrive-charge > span {
@@ -51,7 +51,7 @@
 .stage-overdrive[data-ready="true"] .stage-overdrive-copy strong,
 .stage-overdrive[data-active="true"] .stage-overdrive-copy strong { color: var(--color-accent); }
 .stage-overdrive button { flex-shrink: 0; min-width: 168px; min-height: 44px; }
-.stage-overdrive kbd { font: 400 10px var(--font-mono); opacity: 0.7; }
+.stage-overdrive kbd { font: 500 var(--text-label) var(--font-mono); }
 @media (max-width: 639px) {
   .stage-overdrive { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 8px 12px; }
   .stage-overdrive-copy { grid-column: 1; }

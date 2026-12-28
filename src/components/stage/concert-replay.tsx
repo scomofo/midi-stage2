@@ -225,7 +225,9 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           <span><Film size={15} aria-hidden="true" />{film ? "Full concert" : "Concert replay"} <b>/</b> {venue.name}</span>
           <h2>{song.name}</h2>
         </div>
-        <button type="button" aria-label="Close replay" title="Close replay (Esc)" onClick={onClose}><X /></button>
+        <button type="button" aria-label="Close replay" title="Close replay (Esc)" aria-keyshortcuts="Escape" onClick={onClose}>
+          <X size={20} aria-hidden="true" />
+        </button>
       </header>
       <footer className="replay-deck">
         {film ? <nav className="replay-chapters" aria-label="Concert setlist">
@@ -254,17 +256,23 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
         </div>
         <div className="replay-buttons">
           <button type="button" className="replay-toggle" aria-label={toggleLabel} title={toggleLabel} onClick={() => transport.current?.toggle()}>
-            {playing || phase === "loading" ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+            {playing || phase === "loading"
+              ? <Pause size={18} aria-hidden="true" fill="currentColor" />
+              : <Play size={18} aria-hidden="true" fill="currentColor" />}
           </button>
-          <button type="button" title="Restart replay" aria-label="Restart replay" onClick={() => transport.current?.seek(0, true)}><RotateCcw /></button>
+          <button type="button" title="Restart replay" aria-label="Restart replay" onClick={() => transport.current?.seek(0, true)}>
+            <RotateCcw size={20} aria-hidden="true" />
+          </button>
           <button type="button" aria-label={muted ? "Unmute replay" : "Mute replay"} title={muted ? "Unmute" : "Mute"}
-            onClick={() => transport.current?.mute(!muted)}>{muted ? <VolumeX /> : <Volume2 />}</button>
+            onClick={() => transport.current?.mute(!muted)}>
+            {muted ? <VolumeX size={20} aria-hidden="true" /> : <Volume2 size={20} aria-hidden="true" />}
+          </button>
           <span className="replay-clock">{elapsed} <b>/</b> {total}</span>
           <span className="replay-state" role="status">{phase === "loading" ? "Loading…" : phase === "paused" ? "Paused"
             : film && playing ? bridge ? "Between songs" : section : ""}</span>
           <button type="button" className="replay-highlight" aria-label="Jump to highlight"
             onClick={() => transport.current?.seek(highlight, phase === "ended" || playing)}>
-            <Star size={16} fill="currentColor" />Jump to highlight <span>{formatTime(highlight / speed)}</span>
+            <Star size={16} aria-hidden="true" fill="currentColor" />Jump to highlight <span>{formatTime(highlight / speed)}</span>
           </button>
         </div>
       </footer>

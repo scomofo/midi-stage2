@@ -142,7 +142,7 @@ function compose(ctx: Context, art: HTMLImageElement, venue: Venue, index: numbe
   label(ctx, "FIRST CLEAR", 1029, 190, 22);
   for (let i = 0; i < 5; i++) star(ctx, 1194 + i * 59, 183, i < pass.stars);
   ctx.textAlign = "left";
-  ctx.font = `700 72px ${display}`;
+  ctx.font = `800 72px ${display}`;
   const words = venue.name.split(" ");
   const cut = words.length === 3 && words[0].length + words[1].length < 13 ? 2 : 1;
   ctx.fillText(words.slice(0, cut).join(" "), 912, 294, 544);
@@ -184,7 +184,7 @@ export async function makeTourPass(venue: Venue, pass: TourPass, songName: strin
   art.src = "/art/band/backstage.webp";
   await Promise.all([
     art.decode(),
-    ...[`800 42px ${display}`, `700 72px ${display}`, `500 27px ${mono}`, `600 24px ${mono}`, `700 56px ${sans}`]
+    ...[`800 42px ${display}`, `800 72px ${display}`, `500 27px ${mono}`, `600 24px ${mono}`, `700 56px ${sans}`]
       .map(font => document.fonts?.load(font).catch(() => undefined)),
   ]);
   const canvas = document.createElement("canvas");

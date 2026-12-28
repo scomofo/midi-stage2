@@ -139,7 +139,7 @@ export function FeelPanel({
       <div className="flex items-start justify-between gap-3 px-5 pt-5">
         <div>
           <div className="text-[10px] font-semibold tracking-[0.2em] text-accent">THE ROOM</div>
-          <h2 id="room-title" className="font-display mt-1 text-[1.7rem] font-semibold tracking-[-0.04em]">
+          <h2 id="room-title" className="stage-panel-title">
             How the house answers.
           </h2>
           <p className="mt-2 max-w-[34ch] text-[13px] leading-relaxed text-muted text-pretty">

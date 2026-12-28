@@ -21,7 +21,7 @@ body:has(.backstage[open]) { overflow: hidden; }
   gap: 10px;
 }
 .backstage header { padding: 9px 16px 9px 24px; color: var(--color-accent); }
-.backstage h2 { font: 700 21px/1.2 var(--font-display); letter-spacing: -.04em; }
+.backstage h2 { font: 700 21px/1.2 var(--font-display); letter-spacing: -.01em; }
 .backstage header > span, .backstage-place, .backstage-voice, .backstage-stub span, .backstage footer span {
   font: 600 12px/1.4 var(--font-mono);
   text-transform: uppercase;
@@ -133,7 +133,7 @@ body:has(.backstage[open]) { overflow: hidden; }
 .backstage nav button[aria-pressed="true"] { border-bottom-color: currentColor; color: var(--color-accent); }
 .backstage nav button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -5px; }
 .backstage footer { padding: 18px 26px; justify-content: space-between; }
-.backstage footer strong { display: block; font: 600 22px/1.25 var(--font-display); letter-spacing: -.035em; margin: 4px 0 2px; }
+.backstage footer strong { display: block; font: 700 22px/1.25 var(--font-display); letter-spacing: -.01em; margin: 4px 0 2px; }
 .backstage footer span { color: var(--color-tungsten); }
 .backstage footer p { color: var(--color-muted); font-size: 14px; }
 @media (prefers-reduced-motion: no-preference) {

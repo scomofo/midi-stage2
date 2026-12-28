@@ -170,6 +170,12 @@ try {
   await page.getByRole('button', { name: 'Import songs', exact: true }).click();
   await dialog.waitFor();
   await page.waitForURL(url);
+  await page.evaluate(() => document.fonts.ready);
+  const steps = dialog.locator('nav[aria-label="Song import progress"] li .truncate');
+  assert.equal(await steps.count(), 5);
+  assert.deepEqual(await steps.evaluateAll((labels) => labels
+    .filter((label) => !label.clientWidth || label.scrollWidth > label.clientWidth + 1)
+    .map((label) => label.textContent)), [], 'all five import steps must fit without ellipses');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => window.midiPermissionRequests), 0);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from "react";
-import { ArrowRight, Cable, Check, Disc3, Eye, Film, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
+import { Activity, ArrowLeft, ArrowRight, Cable, Check, Crosshair, Disc3, Eye, Film, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
 import type { Take } from "@/lib/midi-stage/performance-take";
 import { Button } from "@/components/ui/button";
 import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
@@ -88,7 +88,7 @@ function TimingDistribution({ label, timing }: { label: string; timing: TimingSu
 function RecentTiming({ parts, guitarMode = false, realGuitar = false }: Pick<SessionResults, "parts"> & { guitarMode?: boolean; realGuitar?: boolean }) {
   return (
     <section className="session-timing" aria-label="Recent hit timing">
-      <h3>Recent hit timing</h3>
+      <h3><Activity size={18} aria-hidden="true" />Recent hit timing</h3>
       <p className="session-timing-description">
         Up to the last 200 successful hits per part. Near centre means within {TIMING_CENTER_MS} ms of the strike line.
       </p>
@@ -301,7 +301,7 @@ function RecommendedPractice({
   const { section, notes, misses, brokenHolds } = recommendation;
   return (
     <section className="session-recommendation" aria-labelledby="session-recommendation-heading">
-      <h3 id="session-recommendation-heading">A passage to work on</h3>
+      <h3 id="session-recommendation-heading"><Crosshair size={18} aria-hidden="true" />A passage to work on</h3>
       <p className="session-recommendation-passage">
         <strong>{section.name}</strong>
         <span>{formatTime(section.start)}–{formatTime(section.end)}</span>
@@ -347,9 +347,15 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOver
         <div className="session-control-row" key={`${control.label}-${index}`}>
           <span>{control.label}</span>
           <div className="session-keys">
-            {control.keys.map((key, keyIndex) => (
-              <kbd key={`${key}-${keyIndex}`}>{key}</kbd>
-            ))}
+            {control.keys.map((key, keyIndex) => {
+              // Keep shortcuts such as “A / SPACE” together ahead of the lane label.
+              const divider = key.indexOf(" · ");
+              return (
+                <kbd key={`${key}-${keyIndex}`}>
+                  {divider < 0 ? key : <>{key.slice(0, divider)}<span>{key.slice(divider)}</span></>}
+                </kbd>
+              );
+            })}
           </div>
         </div>
       ))}
@@ -465,7 +471,7 @@ export function SessionOverlay({
             </button>
           )}
           <div className="session-ticket-info">
-            <span className="session-ticket-label">{venue.name}</span>
+            <span className="session-ticket-label stage-label">{venue.name}</span>
             <p className="session-song">{songName}</p>
             {sections.length > 1 ? (
               <div className="session-ticket-ribbon" aria-hidden="true">
@@ -489,10 +495,10 @@ export function SessionOverlay({
         </div>
         {isResults ? (
           <>
-            <div className="session-eyebrow">
+            <div className="session-eyebrow stage-label">
               {results.practice ? "PRACTICE COMPLETE" : "SET COMPLETE"}{results.demo ? " · AUTOPLAY" : ""}
             </div>
-            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1} aria-describedby="session-result-summary">
+            <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1} aria-describedby="session-result-summary">
               {results.tour?.platinum
                 ? "You went platinum."
                 : results.demo
@@ -526,7 +532,7 @@ export function SessionOverlay({
             <div className="session-results-grid">
               <div className="session-results-summary">
                 <div className="session-score-block">
-                  <span className="session-score-label">
+                  <span className="session-score-label stage-label">
                     {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"}
                   </span>
                   <strong className="session-score">{results.score.toLocaleString()}</strong>
@@ -571,7 +577,9 @@ export function SessionOverlay({
 
                 <div className="session-actions">
                   <Button type="button" onClick={realGuitar && results.demo ? onDemo : needsGuitarMidi ? onConnectGuitar : onRestart} disabled={busy || guitarConnecting} data-session-primary>
-                    <RotateCcw size={16} aria-hidden="true" />
+                    {needsGuitarMidi && !(realGuitar && results.demo)
+                      ? <Cable size={16} aria-hidden="true" />
+                      : <RotateCcw size={16} aria-hidden="true" />}
                     {busy ? "Preparing…" : realGuitar && results.demo ? "Play along again" : needsGuitarMidi ? "Connect guitar MIDI" : "Play again"}
                   </Button>
                   <Button
@@ -642,7 +650,7 @@ export function SessionOverlay({
                 {results.tour && <BandReply results={results} band={career.band} onBand={onBand} busy={busy} />}
                 {!results.demo ? <RecentTiming parts={results.parts} guitarMode={guitarMode} realGuitar={realGuitar} /> : null}
                 <div className="session-practice-tip">
-                  <span>{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>
+                  <span className="stage-label">{results.demo ? "STEP INTO THE SPOTLIGHT" : results.practice ? "FOR YOUR NEXT TAKE" : "FOR YOUR NEXT SET"}</span>
                   <p>{practiceTip(results, rhythm, guitarMode, realGuitar)}</p>
                 </div>
               </div>
@@ -654,15 +662,16 @@ export function SessionOverlay({
               disabled={busy}
               className="session-back"
             >
+              <ArrowLeft size={16} aria-hidden="true" />
               {results.practice ? "Back to full song" : "Back to house"}
             </Button>
           </>
         ) : isPaused ? (
           <>
-            <div className="session-eyebrow" id="session-pause-status">
+            <div className="session-eyebrow stage-label" id="session-pause-status">
               <Pause size={14} aria-hidden="true" /> {practice ? "PRACTICE PAUSED" : "SET PAUSED"}{demo ? " · AUTOPLAY" : ""}
             </div>
-            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1} aria-describedby="session-pause-status session-pause-description">Take a breath.</h2>
+            <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1} aria-describedby="session-pause-status session-pause-description">Take a breath.</h2>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description" id="session-pause-description">
               {career.selectedVenueId !== venue.id && `This set stays at ${venue.name}. Your new venue starts with the next set. `}
@@ -676,12 +685,12 @@ export function SessionOverlay({
             {scoredGuitar && !realGuitar ? <p className="session-footnote">Guitar uses the shown strings and frets and needs guitar MIDI for scoring. Assign each instrument's MIDI input in Soundcheck, or turn guitar off to play the other parts with keys.</p> : null}
             <div className="session-actions">
               <Button type="button" onClick={needsGuitarMidi && !demo ? onConnectGuitar : onStart} disabled={busy || guitarConnecting} data-session-primary>
-                <Play size={16} aria-hidden="true" />
+                {needsGuitarMidi && !demo ? <Cable size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
                 {busy ? "Preparing…" : needsGuitarMidi && !demo ? "Connect guitar MIDI" : "Resume set"}
-                <kbd aria-hidden="true">ENTER</kbd>
+                {(!needsGuitarMidi || demo) && <kbd aria-hidden="true">ENTER</kbd>}
               </Button>
               <Button type="button" variant="secondary" onClick={needsGuitarMidi ? onConnectGuitar : onRestart} disabled={busy || guitarConnecting}>
-                <RotateCcw size={16} aria-hidden="true" />
+                {needsGuitarMidi ? <Cable size={16} aria-hidden="true" /> : <RotateCcw size={16} aria-hidden="true" />}
                 {needsGuitarMidi ? "Set up pitch scoring" : "Restart set"}
               </Button>
             </div>
@@ -693,8 +702,8 @@ export function SessionOverlay({
           </>
         ) : (
           <>
-            <div className="session-eyebrow">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : finale ? "WORLD TOUR · FINALE" : career.encoreSongIds.includes(song?.id ?? "") ? "WORLD TOUR · ENCORE" : "YOUR NEXT SESSION"}</div>
-            <h2 ref={sessionHeadingRef} id="session-heading" tabIndex={-1}>{openingGig ? "Play the hook." : finale ? "One last song." : "Take the stage."}</h2>
+            <div className="session-eyebrow stage-label">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : finale ? "WORLD TOUR · FINALE" : career.encoreSongIds.includes(song?.id ?? "") ? "WORLD TOUR · ENCORE" : "YOUR NEXT SESSION"}</div>
+            <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1}>{openingGig ? "Play the hook." : finale ? "One last song." : "Take the stage."}</h2>
             {practice ? <PracticeSummary practice={practice} /> : null}
             <p className="session-description">
               {realGuitar

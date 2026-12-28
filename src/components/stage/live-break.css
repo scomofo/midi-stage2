@@ -48,7 +48,7 @@
   gap: 18px;
   background: color-mix(in srgb, var(--color-bg) 80%, transparent);
 }
-.live-pause h2 { font: 800 clamp(1.4rem, 3vw, 2.6rem)/1.15 var(--font-display); }
+.live-pause h2 { font: 700 clamp(1.4rem, 3vw, 2.6rem)/1.15 var(--font-display); }
 .live-pause > span { color: var(--color-accent); font: 600 14px var(--font-mono); text-transform: uppercase; letter-spacing: .12em; }
 .live-pause p { color: var(--color-muted); }
 .live-pause > div { display: flex; gap: 12px; }

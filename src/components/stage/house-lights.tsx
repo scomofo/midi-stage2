@@ -88,7 +88,7 @@ const Sleeve = memo(function Sleeve({ feature }: { feature: string }) {
           <circle cy="30" r="48" fill="#98f2cf" />
           <text
             y="32"
-            fontFamily="var(--font-display)"
+            fontFamily="var(--font-sleeve)"
             fontWeight="800"
             fontSize="33"
             textAnchor="middle"
@@ -353,7 +353,7 @@ export function HouseLights({
     >
       <div className="wrap">
         <header>
-          <div className="logo">
+          <div className="logo stage-mark">
             <AudioLines aria-hidden="true" />
             MIDI / STAGE
           </div>

@@ -3,7 +3,7 @@
 .studio-heading, .studio-timeline-tools, .studio-inspector-title, .studio-note-nav, .studio-queue-heading, .studio-actions, .studio-actions > div, .studio-queue-pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .studio-heading { margin-bottom: 18px; align-items: flex-end; }
 .studio-eyebrow { font: 10px/1.5 var(--font-mono); letter-spacing: .14em; color: var(--color-accent); margin-bottom: 5px; }
-.studio-heading h4 { font: 600 23px/1.3 var(--font-display); letter-spacing: -.035em; }
+.studio-heading h4 { font: 700 23px/1.3 var(--font-display); letter-spacing: -.01em; }
 .studio-heading p:not(.studio-eyebrow) { font-size: 12px; color: var(--color-muted); margin-top: 5px; }
 .studio-summary { font-size: 12px; color: var(--color-muted); white-space: nowrap; }
 .studio-summary strong { color: var(--color-fg); font: 500 19px var(--font-mono); }

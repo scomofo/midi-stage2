@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Check, Download, Link2, Lock, Play, UsersRound, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Download, Link2, Lock, Play, UsersRound, X } from "lucide-react";
 import { BAND_ORDER, type BandBonds } from "@/lib/midi-stage/band-bonds";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
@@ -153,11 +153,14 @@ export default function BandRoom({ initial, onClose, ...props }: Props) {
       }}>
       <header>
         <UsersRound size={23} aria-hidden />
-        <h2>Meet the band</h2>
-        <span>{props.band?.partner ? "Stage partner · " + MEMBERS[props.band.partner].name : "World Tour"}</span>
+        <h2 className="stage-panel-title">Meet the band</h2>
+        <span className="band-status">{props.band?.partner ? "Stage partner · " + MEMBERS[props.band.partner].name : "World Tour"}</span>
+        <span className="band-switch" aria-hidden="true">
+          <kbd><ArrowLeft size={14} /></kbd><kbd><ArrowRight size={14} /></kbd> Switch member
+        </span>
         <Button type="button" size="icon" variant="ghost" aria-label="Close band" onClick={onClose}><X /></Button>
       </header>
-      <nav aria-label="Band members">
+      <nav aria-label="Band members" aria-keyshortcuts="ArrowLeft ArrowRight">
         {BAND_ORDER.map(id =>
           <button type="button" key={id} style={{ "--member": MEMBERS[id].color } as CSSProperties} onClick={() => setMember(id)} aria-pressed={id === member}>
             <Portrait id={id} /><span>{MEMBERS[id].name}</span>

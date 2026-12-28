@@ -12,7 +12,7 @@
   overflow: hidden;
 }
 .live-set-invite .show-poster { width: 142px; height: 62px; }
-.live-set-invite strong { display: block; font: 700 19px/1.3 var(--font-display); letter-spacing: -.03em; }
+.live-set-invite strong { display: block; font: 700 19px/1.3 var(--font-display); letter-spacing: -.01em; }
 .live-set-invite > span:nth-child(2) span { font-size: 14px; color: var(--color-muted); }
 .live-set-invite > span:nth-child(3) { margin-left: auto; font: 500 13px var(--font-mono); }
 .live-set-invite > span:last-child {
@@ -56,7 +56,7 @@
 .live-set-card header { min-height: 65px; padding: 12px 24px; gap: 24px; }
 .live-set-label { font: 600 12px/1.4 var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
 .live-set-card header .live-set-label { color: var(--color-accent); }
-.live-set-card h2 { font: 700 22px/1.25 var(--font-display); letter-spacing: -.04em; }
+.live-set-card h2 { font: 700 22px/1.25 var(--font-display); letter-spacing: -.01em; }
 .live-set-partner { margin-left: auto; font-size: 14px; color: var(--color-muted); }
 .live-set-partner .band-portrait { width: 34px; border-radius: 50%; }
 .live-set-stub { display: grid; grid-template-columns: 43% 57%; }
@@ -78,7 +78,7 @@
   inset: auto 0 0;
 }
 .live-set-stub figcaption { flex: 1; display: grid; align-content: center; gap: 8px; padding: 20px 24px; }
-.live-set-stub figcaption > strong { font: 800 40px/1.02 var(--font-display); letter-spacing: -.055em; }
+.live-set-stub figcaption > strong { font: 700 40px/1.02 var(--font-display); letter-spacing: -.01em; }
 .live-set-card[data-phase="break"] figcaption > strong { font-size: 30px; text-wrap: balance; }
 .live-set-card[data-phase="complete"] figcaption > strong { font-size: 34px; }
 .live-set-stub figcaption > span:last-child { font-size: 15px; font-weight: 600; }
@@ -169,7 +169,7 @@
 }
 .live-set-riff b[data-note="E"] { color: var(--stock); background: var(--ink); }
 .live-set-riff b[data-note="G"] { background: var(--color-tungsten); }
-.live-set-recap h3 { margin: 6px 0 16px; font: 700 26px/1.25 var(--font-display); letter-spacing: -.04em; }
+.live-set-recap h3 { margin: 6px 0 16px; font: 700 26px/1.25 var(--font-display); letter-spacing: -.01em; }
 .live-set-recap dl { display: flex; justify-content: space-between; }
 .live-set-recap dt { font-size: 14px; }
 .live-set-recap dd { font: 600 20px/1.4 var(--font-mono); }

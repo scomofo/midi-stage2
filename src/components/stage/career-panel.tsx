@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
-import { ArrowRight, Award, Check, Disc3, Drum, Film, Flame, Guitar, Lock, Music2, Play, Star, Trophy, X, Zap } from "lucide-react";
+import { ArrowRight, Award, Check, Disc3, Drum, Film, Flame, Guitar, Lock, MapPin, Music2, Play, Star, Trophy, X, Zap } from "lucide-react";
 import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { formatTime } from "@/lib/midi-stage/engine";
 import { Button } from "@/components/ui/button";
@@ -49,7 +49,7 @@ function EncoreTicket({ data, onLoadSong }: Pick<CareerPanelProps, "data" | "onL
     <section className="tour-ticket" aria-labelledby="tour-stage" aria-live="polite">
       <div className="tour-ticket-art">
         <ShowPoster venueId={venue.id} />
-        <span className="tour-label">Active stage · 0{index + 1} / 0{VENUES.length}</span>
+        <span className="tour-label"><MapPin aria-hidden size={14} /> Active stage · 0{index + 1} / 0{VENUES.length}</span>
         <h3 id="tour-stage">{venue.name}</h3>
         <p>{venue.location} · {venue.capacity}</p>
       </div>
@@ -129,7 +129,7 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
       <header className="tour-heading">
         <div>
           <div className="tour-label text-accent"><Trophy size={15} /> World Tour Career</div>
-          <h2 id="tour-heading" className="font-display mt-1 text-2xl font-bold tracking-tight">Hall of Fame &amp; Venues</h2>
+          <h2 id="tour-heading" className="stage-panel-title">Hall of Fame &amp; Venues</h2>
         </div>
         <dl className="tour-stats">
           <div>
@@ -192,7 +192,10 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
                   aria-pressed={active}
                   onClick={() => onSelectVenue(venue.id)}
                 >
-                  <ShowPoster venueId={venue.id} />
+                  <span className="tour-stop">
+                    <ShowPoster venueId={venue.id} />
+                    <span aria-hidden="true">{active ? <MapPin size={14} /> : String(index + 1).padStart(2, "0")}</span>
+                  </span>
                   <span>
                     <strong>{venue.name}</strong>
                     <small>

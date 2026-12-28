@@ -1,12 +1,12 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+@import "@fontsource/barlow-condensed/latin-700-italic.css";
 @import "@fontsource/ibm-plex-sans/latin-400.css";
 @import "@fontsource/ibm-plex-sans/latin-500.css";
 @import "@fontsource/ibm-plex-sans/latin-600.css";
 @import "@fontsource/ibm-plex-mono/latin-500.css";
 @import "@fontsource/ibm-plex-mono/latin-600.css";
-@import "@fontsource/syne/latin-600.css";
-@import "@fontsource/syne/latin-700.css";
 @import "@fontsource/syne/latin-800.css";
 @import "@fontsource/ibm-plex-sans/latin-700.css";
 @import "./components/stage/session-overlay.css";
@@ -15,9 +15,15 @@
 @import "./components/stage/stage-controls.css";
 
 @theme {
-  --font-display: "Syne", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Barlow Condensed", "Arial Narrow", "IBM Plex Sans", sans-serif;
+  --font-sleeve: "Syne", ui-sans-serif, sans-serif;
   --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --text-label: 0.75rem;
+  --text-meta: 0.8125rem;
+  --text-panel: clamp(2rem, 2.6vw, 2.375rem);
+  --text-song: clamp(2rem, 3vw, 2.75rem);
+  --tracking-label: 0.065em;
 
   --color-bg: #090b11;
   --color-surface: #101621;
@@ -26,6 +32,7 @@
   --color-muted: #b1b9c6;
   --color-subtle: #949fb1;
   --color-accent: #93f5da;
+  --color-accent-hover: #b5ffe8;
   --color-accent-fg: #0b1210;
   --color-tungsten: #ffc36a;
   --color-miss: #ff827c;
@@ -62,12 +69,35 @@
   button:disabled {
     cursor: not-allowed;
   }
+  :where(button, a, input, select, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
 }
 
 @layer utilities {
   .font-display {
     font-family: var(--font-display);
   }
+}
+
+/* The sleeve artwork keeps its own lettering. All interactive headings
+   share the same condensed face, leaving Plex for reading and numbers. */
+.stage-mark {
+  font: italic 700 1.8125rem/1 var(--font-display);
+  letter-spacing: 0.012em;
+  white-space: nowrap;
+}
+.stage-label {
+  font: 600 var(--text-label)/1.25 var(--font-sans);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+.stage-panel-title {
+  font: 700 var(--text-panel)/1.04 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 .stage-shell {
@@ -84,8 +114,8 @@
   min-width: 0;
 }
 .hud-chip span {
-  font-size: 9px;
-  letter-spacing: 0.16em;
+  font-size: var(--text-label);
+  letter-spacing: 0.045em;
   color: var(--color-muted);
   font-weight: 600;
 }
