@@ -13,6 +13,8 @@ import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
 import { showFinish, type Finish } from "@/lib/midi-stage/show-finish";
 import { FinaleArt } from "./finale-art";
+import { SoloReport } from "./solo-report";
+import type { SoloReport as SoloSummary } from "@/lib/midi-stage/solo";
 import { activeReturnShow, RETURN_SHOWS, type ReturnShow } from "@/lib/midi-stage/return-shows";
 import { B_SIDE_SUBTITLES } from "@/lib/midi-stage/b-sides";
 import { RecordSleeve } from "./return-shows";
@@ -24,6 +26,7 @@ import type { TourSet } from "@/lib/midi-stage/tour-route";
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
 export type SessionResults = {
+  solo?: SoloSummary;
   take?: Take | null;
   takeSaved?: boolean;
   score: number;
@@ -149,6 +152,7 @@ type SessionOverlayProps = {
   booking: TourSet | null;
   onBackstage: (chapter: number) => void;
   onHighlights: () => void;
+  onDifficulty: (difficulty: Difficulty) => void;
   calm: boolean;
   onBand: (id: Instrument) => void;
   activeVenueId: string;
@@ -440,6 +444,7 @@ export function SessionOverlay({
   booking,
   onBackstage,
   onHighlights,
+  onDifficulty,
   calm,
   onBand,
   activeVenueId,
@@ -591,6 +596,7 @@ export function SessionOverlay({
             <p id="session-result-summary" className="sr-only">
               {songName}. {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"} {results.score.toLocaleString()}.
               {" "}Attack accuracy {attackPercent} percent.
+              {results.solo && ` ${results.solo.wins} of ${results.solo.attempts} solos landed. ${results.solo.points} bonus points included.`}
               {results.holdTargets > 0 && ` ${results.holds} of ${results.holdTargets} holds completed.`}
               {results.tour?.unlocked && ` ${results.tour.unlocked.name} unlocked.`}
               {chapter !== null && " New Backstage chapter unlocked."}
@@ -704,6 +710,7 @@ export function SessionOverlay({
                 </p>
               </div>
               <div className="session-results-review">
+                {results.solo && <SoloReport report={results.solo} onDifficulty={onDifficulty} busy={busy} />}
                 {results.tour && <ReturnReport tour={results.tour} career={career} busy={busy} onLoadSong={onLoadSong} />}
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
                   <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />

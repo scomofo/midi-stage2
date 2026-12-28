@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, Check, Download, Link2, Lock, Play, UsersRound, X } from "lucide-react";
 import { BAND_ORDER, type BandBonds } from "@/lib/midi-stage/band-bonds";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
+import { SOLO_GOALS } from "@/lib/midi-stage/solo";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { paintMovePreview } from "@/lib/midi-stage/tour-band";
 import type { Instrument, Song } from "@/lib/midi-stage/types";
@@ -117,6 +118,7 @@ function Profile({ id, band, songs, calm, tour, saveFailed, onPartner }: Omit<Pr
         <strong>{moveGoal}</strong>
         <p>{tracks.length < 5 ? "Meet the goal on different songs. Earn at least one star per full set."
           : "You’ve filled all five slots. Your signed card is ready."}</p>
+        <p><strong>Partner assist · </strong>{SOLO_GOALS[id]} {member.name} can restore up to 10% charge.</p>
         <p role="status">{saveFailed ? "Changes last for this visit only. Your browser couldn’t save them."
           : !tour ? "Turn on Tour scenery to see the band on stage."
           : still ? "Motion is off. You can view a still pose here."

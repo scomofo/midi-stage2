@@ -47,6 +47,7 @@ try {
     };
   });
   const boost = page.getByRole('button', { name: 'Activate Overdrive', exact: true });
+  const solo = page.getByRole('button', { name: 'Take solo', exact: true });
   const meter = page.getByRole('meter', { name: 'Overdrive charge', exact: true });
   const transport = page.getByRole('group', { name: 'Playback controls', exact: true });
   const settle = () => page.waitForTimeout(180);
@@ -89,18 +90,23 @@ try {
   await page.waitForFunction(() => window.hudProbe.live?.status === 'playing');
   await charge(40);
   assert.equal(await boost.isDisabled(), true, 'count-in cannot activate');
+  assert.equal(await solo.isDisabled(), true);
+  await page.keyboard.press('q');
+  assert.equal(Number(await meter.getAttribute('value')), 40);
   await page.locator('h2').first().click();
   await page.keyboard.press('Shift+Enter');
   assert.equal(await active(), false, 'shortcut cannot activate during count-in');
   await page.evaluate(() => { window.hudProbe.time = 0.1; });
   await charge(29.9);
   assert.equal(await boost.isDisabled(), true, 'charge below 30 cannot activate');
+  assert.equal(await solo.isDisabled(), true);
   await charge(30);
   assert.equal(await boost.isEnabled(), true, '30 percent enables activation');
   assert.equal(await boost.getAttribute('aria-keyshortcuts'), 'Shift+Enter');
   await page.keyboard.press('Shift+Enter');
   await settle();
   assert.equal(await active(), true, 'shortcut activates boost');
+  assert.equal(await solo.isDisabled(), true, 'boost excludes solo');
   assert.equal(await stings(), 1);
   assert.equal(await page.evaluate(() => window.hudProbe.live.status), 'playing', 'shortcut does not pause');
   const boostedMultiplier = await page.evaluate(() => [...window.hudProbe.live.judges.values()][0].multiplier);
@@ -183,11 +189,88 @@ try {
   await page.waitForFunction(() => window.hudProbe.live?.demo && window.hudProbe.live.status === 'playing');
   await charge(100);
   assert.equal(await boost.isDisabled(), true, 'autoplay cannot activate boost');
+  assert.equal(await solo.count(), 0);
   await page.keyboard.press('Shift+Enter');
   assert.equal(await active(), false);
   await page.evaluate(() => { window.hudProbe.time = window.hudProbe.live.song.duration + 1; });
   await page.locator('[data-session-overlay="results"]').waitFor();
   assert.deepEqual(await readCareer(), secondCareer, 'autoplay cannot award performance credit');
+
+  // Earn the meter through the real keyboard path. The ninth hit opens
+  // the choice. The solo includes attacks 10–14 and their sustain tails.
+  const clock = time => page.evaluate(t => { window.hudProbe.time = t; }, time);
+  // Advance the test clock and dispatch each note in the same browser task.
+  // A slow paint between Playwright calls must not age a scripted attack.
+  const playKey = (time, key, type) => page.evaluate(([time, key, type]) => {
+    const { live } = window.hudProbe;
+    window.hudProbe.time = time;
+    document.activeElement.dispatchEvent(new KeyboardEvent(type, {
+      code: 'Key' + key.toUpperCase(), key, bubbles: true, cancelable: true,
+    }));
+    return live.status;
+  }, [time, key, type]);
+  const results = page.locator('[data-session-overlay="results"]');
+  await page.getByRole('button', { name: 'Reset set', exact: true }).click();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  // Enter in the stage finder can switch the session to focus mode.
+  const showSetlist = page.getByRole('button', { name: 'Show setlist', exact: true });
+  if (await showSetlist.isVisible()) await showSetlist.click();
+  const setlist = page.getByRole('complementary', { name: 'Setlist and lineup' });
+  await setlist.getByRole('button', { name: /^First Rehearsal/ }).click();
+  await page.getByRole('combobox', { name: /DIFFICULTY/ }).selectOption('standard');
+  await clock(-1);
+  await transport.getByRole('button', { name: 'Start set', exact: true }).click();
+  await page.waitForFunction(() => window.hudProbe.live?.status === 'playing' &&
+    window.hudProbe.live.song.id === 'first-rehearsal' && !window.hudProbe.live.demo);
+  const notes = await page.evaluate(() => window.hudProbe.live.judges.get('keys').notes.map(n =>
+    ({ time: n.time, duration: n.duration })));
+  assert.equal(notes.length, 16);
+  for (const [index, n] of notes.entries()) {
+    const key = index % 2 ? 's' : 'a';
+    assert.equal(await playKey(n.time, key, 'keydown'), 'playing');
+    if (index === 8) {
+      await clock(n.time + .3);
+      await page.locator('.stage-solo-button:enabled').waitFor();
+      await page.keyboard.press('q');
+      await page.locator('.stage-overdrive[data-solo="playing"]').waitFor();
+      assert.equal(Number(await meter.getAttribute('value')), 1.5);
+      await page.keyboard.press('q');
+      assert.equal(await boost.isDisabled(), true);
+    }
+    if (index === 13) {
+      await page.waitForFunction(() => window.hudProbe.live.solo?.view.next === 'hold');
+      assert.equal(await page.evaluate(() => window.hudProbe.live.solo.view.done), 4);
+      if (output) await page.screenshot({ path: output + '/solo-last-hold.png' });
+    }
+    assert.equal(await playKey(n.time + n.duration, key, 'keyup'), 'playing');
+    if (index === 10) {
+      await transport.getByRole('button', { name: 'Pause' }).click();
+      await page.waitForFunction(() => window.hudProbe.live.status === 'paused');
+      await page.keyboard.press('q');
+      assert.equal(await solo.isDisabled(), true);
+      await transport.getByRole('button', { name: 'Resume' }).click();
+      await page.waitForFunction(() => window.hudProbe.live.status === 'playing');
+    }
+    if (index === 13) await page.locator('.stage-overdrive[data-solo="won"]').waitFor();
+  }
+  const [base, duration] = await page.evaluate(() => [
+    window.hudProbe.live.judges.get('keys').stats.score, window.hudProbe.live.song.duration]);
+  await clock(duration + 1);
+  await results.locator('.session-solo-report[data-won="true"]').waitFor();
+  const earned = await readCareer();
+  assert.equal(earned.totalScore, secondCareer.totalScore + base + 1000);
+  assert.equal(earned.songStars['first-rehearsal'], 5);
+  await results.getByRole('button', { name: 'Watch performance', exact: true }).click();
+  await page.getByRole('button', { name: 'Pause replay' }).waitFor();
+  await page.getByRole('button', { name: 'Jump to solo' }).click();
+  await page.waitForFunction(() => Number(document.querySelector('[aria-label="Replay position"]')?.value) >= 10);
+  await page.getByRole('button', { name: 'Close replay' }).click();
+  assert.deepEqual(await readCareer(), earned, 'replay must not spend charge or award points');
+  await results.getByRole('button', { name: 'Try Expert solo' }).click();
+  await page.locator('[data-session-overlay="ready"]').waitFor();
+  assert.equal(await page.getByRole('combobox', { name: /DIFFICULTY/ }).inputValue(), 'expert');
+  assert.equal(await solo.isDisabled(), true);
+  console.log('Solo passed. Earned charge, sustain, pause, bonus, replay and difficulty progression.');
   assert.deepEqual(errors, []);
   console.log('Performance HUD: charge threshold, count-in, shortcut, pause/resume, focus ownership, desktop/laptop layout, keyboard button activation, completion, reset, autoplay and career credit passed.');
 } finally {

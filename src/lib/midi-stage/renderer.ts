@@ -15,6 +15,8 @@ import { highwayReadability } from "./highway-readability.ts";
 import { HIGH_CONTRAST } from "./highway-contrast";
 import { laneLettering } from "./highway-type";
 import { paintTimingGauge, timingGauge } from "./timing-gauge";
+import type { SoloFrame } from "./solo";
+import { paintSoloBanner, paintSoloRim, soloPlacement, soloPortrait } from "./solo-art";
 import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
 import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
@@ -88,6 +90,7 @@ export type DrawState = {
   strikes?: Strikes;
   recovery?: Recovery;
   signature?: Signature;
+  solo?: SoloFrame;
   replayHolds?: readonly { id: Instrument; pitch: number; end: number }[];
   applause?: Applause;
   feature?: Feature;
@@ -358,6 +361,7 @@ export class StageRenderer {
     if (tour) paintTourLabel(ctx, w, h, state);
     const geom = this.paintHighways(state);
     this.paintCallouts(state, geom);
+    if (state.solo) paintSoloBanner(ctx, state.solo.view, soloPlacement(w, h, tour, geom.size, false), soloPortrait());
   }
 
   // Only the scenery goes through this surface. Never lower the resolution
@@ -411,13 +415,15 @@ export class StageRenderer {
     this.lastStage = undefined;
     // Unlike play mode, a parked replay has no moving notes. Leave the
     // canvas alone until the artwork, viewport, venue or lighting changes.
+    const portrait = state.solo && soloPortrait();
     const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id, state.crowdView,
-      state.players.filter(p => p.enabled).length, !!this.bandAtlas.image]) : "";
+      state.players.filter(p => p.enabled).length, !!this.bandAtlas.image, state.solo?.view, !!portrait]) : "";
     if (still && still === this.stillReplay) return;
     this.stillReplay = still;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     if (quiet || quality === "full") this.paintFilm(state);
     else this.paintScaled(state, quality, true);
+    if (state.solo) paintSoloBanner(ctx, state.solo.view, soloPlacement(w, h, tour, state.players.length, true), portrait);
   }
 
   private paintFilm(state: DrawState) {
@@ -1319,6 +1325,7 @@ export class StageRenderer {
     active.forEach((p, pi) => {
       const judge = state.judges.get(p.id);
       if (!judge) return;
+      const marks = state.solo?.id === p.id ? state.solo.marked : undefined;
       const lanes = judge.lanes;
       const laneCount = lanes.length;
       if (!laneCount) return;
@@ -1859,6 +1866,14 @@ export class StageRenderer {
           ctx.shadowBlur = 8 * state.feel.trails;
         }
         const width = readability.sustainScale;
+        if (marks?.has(n)) {
+          // A pair of gold rails keeps held targets distinct right to the
+          // tail cap without covering the lane colour or contrast stripe.
+          const edge = (isHeld ? .2 : .14) * width;
+          const gap = Math.min(.008, laneCount / bw);
+          ribbon(edge + gap * 4.5, "#ffcc59");
+          ribbon(edge + gap, "#101326");
+        }
         if (contrast && n.state !== 2) {
           // Two bright rails and a dark channel distinguish tails from heads.
           // Held tails widen even with motion and trail effects switched off.
@@ -1926,6 +1941,7 @@ export class StageRenderer {
 
         const alpha = n.state === 2 ? 0.22 : isPop ? 0.95 * (1 - popK) : contrast ? 1 : 0.95;
         const grow = (quiet || !isPop ? 1 : 1 + popK * 0.12) * readability.attackScale;
+        const mark = marks?.get(n);
         if (strings && n.guitarPosition) {
           // Authored fret numbers are the target; zero is an open string.
           // Keep the face upright so perspective never distorts the number.
@@ -1963,6 +1979,7 @@ export class StageRenderer {
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(fret, pos.x, pos.y, Math.max(4, faceW - 3));
+          if (mark) paintSoloRim(ctx, pos.x, pos.y, faceW, faceH, lw, mark === "perfect" && n.state === 0);
           ctx.restore();
           return;
         }
@@ -1987,6 +2004,7 @@ export class StageRenderer {
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.drawImage(art, pos.x - drawW / 2, pos.y - drawH / 2, drawW, drawH);
+        if (mark) paintSoloRim(ctx, pos.x, pos.y, faceW, drawH * 48 / 104, lw, mark === "perfect" && n.state === 0);
         ctx.restore();
       };
 

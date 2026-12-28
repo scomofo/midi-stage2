@@ -106,6 +106,7 @@ is shared by gamepads and kept separate from the keyboard and MIDI inputs.
 | Strum while holding the frets | ↑ or ↓ | ↑ or ↓ |
 | Start, pause, resume or play again | Menu | Options |
 | Activate Overdrive at 30% | View | Share |
+| Take a solo during play at 30% | R3 | R3 |
 | Previous or next song before a set | L3 or R3 | L3 or R3 |
 
 Use keyboard or mouse for setup and menus. The first connected standard
@@ -171,6 +172,37 @@ browser profile for imports, personal best scores, replays and settings.
 Older offline builds save in the browser. Keep a backup of the old HTML
 and open the new build at the same path in the same profile to access
 that save where the browser supports it.
+
+### Take a solo
+
+Play **First Rehearsal** on Keys at Standard difficulty. Hold each note
+through its tail. After nine Perfect hits, press **Q** or click **Take
+solo**. On a controller, press the right stick **R3**. Keep playing the
+ordinary notes. Hit the gold notes and aim for Perfect on every star.
+Complete each marked hold. Every tone in a chord must qualify.
+
+| Difficulty | Marked targets | What to play | Bonus |
+| --- | ---: | --- | ---: |
+| Chill | 4 | Good or better | +600 |
+| Standard | 5 | Good or better, then Perfect on the last target | +1,000 |
+| Expert | 6 | Great or better, with Perfect on 2, 4 and 6 | +1,600 |
+
+Each call costs 30 percentage points of charge. A missed target, a
+broken marked hold, an extra hit on your part or a missed timing goal
+ends the solo. You keep normal note points. For a multiplier boost
+instead, choose **Boost** or press **Shift + Enter**. Only Boost counts
+toward Overdrive goals.
+
+Choose a stage partner in **World Tour → Meet the band**. Win a solo
+and meet your partner's goal to restore up to 10 percentage points of
+charge. Mira asks for four Perfect targets. Dex wants a streak of at
+least 12 at the finish. Sol listens for two completed holds. Jules
+wants you to make the call below 45% charge.
+
+Choose **Watch performance → Solo** to revisit a call. When you land
+one, the results screen offers the next difficulty for the same song.
+The [performance guide](docs/performance-hud.md#solo-calls) covers shared
+meters, imported charts and replay.
 
 ### Watch tour highlights
 

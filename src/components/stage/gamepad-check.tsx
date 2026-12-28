@@ -94,7 +94,8 @@ export function GamepadCheck({ device, players, assignment, lanes, locked, strin
               {lanes.map((name, index) => <span key={index}><kbd>{assignment.labels[index]}</kbd>{name}</span>)}
             </div>
             <p>{assignment.guitar ? "Hold frets and strum with ↑ or ↓. " : ""}
-              {labels[9]} starts or pauses a set. {labels[8]} activates Overdrive. Press L3 or R3 to change songs before a set.</p>
+              {labels[9]} starts or pauses a set. {labels[8]} activates Overdrive. Press L3 or R3 to change songs before a set.
+              During play, R3 spends 30% charge to take a solo.</p>
             {lanes.length > 8 && <p>Use the keyboard or MIDI for chords that need opposite D-pad buttons.</p>}
           </>}
           {locked && <p>Reset the set to change parts.</p>}

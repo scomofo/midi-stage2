@@ -18,7 +18,7 @@ shows their own streak and multiplier.
 
 ## Using Overdrive
 
-Successful notes build charge. At 30%, select **Activate** or press
+Perfect and Great hits build charge. At 30%, select **Boost** or press
 **Shift + Enter** during human play. The meter shows the highest charge among
 players. Activation doubles each eligible part's current multiplier. The
 display shows the resulting value, so a part at 1× goes to 2×.
@@ -28,6 +28,32 @@ are disabled. Overdrive cannot start during count-in, autoplay, pause or an
 existing boost. The shortcut ignores repeated presses and respects focused
 forms and dialogs. **Enter** keeps its transport and focused-control behavior.
 On a gamepad, use **View** or **Share** for Overdrive.
+
+## Solo calls
+
+**Q**, **R3** or **Take solo** spends 30 percentage points on the
+highest-charged part. Lineup order breaks ties. The portrait and part
+name identify who is calling and who is playing. Other players keep
+their charge. Their hits and mistakes cannot break your solo.
+
+The next [four, five or six attacks](../README.md#take-a-solo) are
+marked in gold. A chord is one attack. Each of its notes has to meet the
+target grade, including octave doubles that have their own playable lane.
+The game leaves at least 450 ms of lead time at the selected tempo.
+If the part has too few targets left, the button stays disabled and you
+keep your charge. Imported charts use their actual attack times.
+
+The two choices cannot run together. Pause freezes the phrase and
+restarting clears it. A two-second response follows each attempt.
+The game adds the bonus once, after the last required hold. Normal note
+judgment determines accuracy, stars and streak. The solo bonus is part
+of your personal best, career points and concert total. A stage partner
+can restore charge up to the 100% meter limit.
+
+Solos are available in scored performances, including concerts. Practice
+and autoplay skip them. House Lights Live keeps its riff guide. In the
+replay, each gold diamond marks a call. **Solo** jumps to the next one
+and wraps to the first, including in a multi-song concert.
 
 ## Long songs and idle previews
 

@@ -100,6 +100,7 @@ import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { OvationTracker } from "@/lib/midi-stage/ovation";
 import { BandCues } from "@/lib/midi-stage/band-cues";
+import { SoloRun, soloSignature, type SoloView } from "@/lib/midi-stage/solo";
 import { bestKey, TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
@@ -170,6 +171,7 @@ type Bag = {
   performance: ConcertPerformance;
   ovations: OvationTracker;
   bandCues?: BandCues;
+  solo?: SoloRun;
   audience?: SetCrowd;
   recorder?: TakeRecorder;
   energy: number;
@@ -207,6 +209,15 @@ function crowdParticipates(b: Bag) {
 function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], time: number, combo?: number) {
   if (b.status !== "playing" || b.demo) return;
   b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, time, b.speed, combo);
+}
+
+function updateSolo(b: Bag, time: number, extra?: Instrument) {
+  if (!b.solo?.playing) return;
+  const result = b.solo.update(time, extra);
+  if (result?.status !== "won") return;
+  b.bloom = Math.max(b.bloom, .7 * b.feel.bloom);
+  b.audio.crowdCheer(1.25, .72);
+  b.recorder?.cheer(time, 1.25, .72);
 }
 
 function loadBest(key: string) {
@@ -335,6 +346,7 @@ export function StageApp() {
     trauma: 0,
     overdriveMeter: 0,
     overdriveActive: false,
+    solo: undefined as SoloView | undefined,
     nextStrum: "",
     guitarTarget: "",
     guitarShape: [] as GuitarPosition[],
@@ -514,6 +526,8 @@ export function StageApp() {
     b.performance = new ConcertPerformance();
     b.ovations = new OvationTracker();
     b.bandCues = undefined;
+    b.solo = b.demo || b.practice || b.fullSong.id === LIVE_ID ? undefined :
+      new SoloRun(b.difficulty, b.speed, showRef.current?.bill.partner ?? careerDataRef.current.band?.partner);
     b.recorder = undefined;
     b.judges.clear();
     for (const p of b.players.filter((p) => p.enabled)) {
@@ -561,6 +575,7 @@ export function StageApp() {
     const landed = grade === "perfect" || grade === "great" || grade === "good";
     if (b.status === "playing") {
       b.recorder?.judge(p.id, time, result, combo);
+      updateSolo(b, time, grade === "extra" ? p.id : undefined);
       if (landed) recordCrowdReaction(b, "streak", time, combo);
       b.bandCues?.judge(time, grade, combo);
       const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
@@ -1137,10 +1152,16 @@ export function StageApp() {
     }
   }, [publishShow]);
 
+  const triggerSolo = useCallback(() => {
+    const b = bag.current;
+    if (!b?.solo || b.status !== "playing" || b.demo || b.practice) return;
+    b.solo.call(b.judges, b.audio.songAt());
+  }, []);
+
   const triggerOverdrive = useCallback(() => {
     const b = bag.current;
     if (!b || b.fullSong.id === LIVE_ID || b.status !== "playing" || b.demo || b.audio.songAt() < 0) return;
-    if ([...b.judges.values()].some((judge) => judge.overdriveActive)) return;
+    if (b.solo?.playing || [...b.judges.values()].some((judge) => judge.overdriveActive)) return;
     let triggered = false;
     for (const j of b.judges.values()) {
       if (j.triggerOverdrive()) triggered = true;
@@ -1245,6 +1266,8 @@ export function StageApp() {
       weight += f.weight;
       n += f.perfect + f.great + f.good + f.miss + f.extra;
     }
+    b.solo?.update(b.song.duration, undefined, true);
+    score += b.solo?.points ?? 0;
     const accuracy = n ? (100 * weight) / n : 0;
     const key = bestKey(b.song, b.difficulty, b.speed, b.players);
     const previousBest = b.practice ? 0 : loadBest(key);
@@ -1280,10 +1303,11 @@ export function StageApp() {
     }
 
     const take = b.recorder?.finish(key, b.song, venueAtStart.current, b.speed, score,
-      songMixesRef.current[b.song.id] ?? defaultStemMix(), b.bandCues?.partner, b.audience?.opening);
+      songMixesRef.current[b.song.id] ?? defaultStemMix(), b.bandCues?.partner, b.audience?.opening, b.solo?.moments);
     b.recorder = undefined;
     const completed: SessionResults = {
       take,
+      solo: b.solo?.report(),
       score,
       accuracy,
       perfect,
@@ -1648,6 +1672,7 @@ export function StageApp() {
     }
     if (b.demo || results || (b.status === "paused" && !mapped.guitar)) return;
     if (down & (1 << VIEW)) triggerOverdrive();
+    else if (down & (1 << 11)) triggerSolo();
     playButtons(mapped, down, 0, (lane) => {
       if (lane >= (b.judges.get(player.id)?.lanes.length ?? 0)) return;
       if (b.status === "playing") gamepadUsed.current = true;
@@ -1704,6 +1729,7 @@ export function StageApp() {
             if (b.demo) j.advanceDemo(t, p.id);
             j.tick(t);
           }
+          updateSolo(b, t);
           if (t >= b.song.duration + 0.35 * b.speed) {
             finish(b);
             t = b.position;
@@ -1752,6 +1778,7 @@ export function StageApp() {
 
       // Keep the idle venue off the main thread while we're measuring taps.
       // The transport is stopped, and Soundcheck paints its own beat counter.
+      const solo = b.status === "playing" || b.status === "paused" ? b.solo?.frame(t) : undefined;
       if (!timingCapture.current) b.renderer.draw({
         frameStamp: stamp,
         controller: controller.current,
@@ -1775,7 +1802,8 @@ export function StageApp() {
         crowdReaction: b.crowdReaction,
         strikes: b.performance.strikes,
         recovery: b.performance.recovery,
-        signature: b.bandCues?.sample(t, b.speed),
+        solo,
+        signature: soloSignature(solo, t, b.speed) ?? b.bandCues?.sample(t, b.speed),
         applause: b.performance.sample(t, b.speed, crowdParticipates(b) && t >= 0 &&
           (b.status === "playing" || b.status === "paused")),
         ovation: crowdParticipates(b) && (b.status === "playing" || b.status === "paused")
@@ -1796,7 +1824,7 @@ export function StageApp() {
       if (stamp - lastHud > 80) {
         lastHud = stamp;
         shell?.style.setProperty("--energy", b.energy.toFixed(2));
-        let score = 0;
+        let score = b.solo?.points ?? 0;
         let combo = 0;
         let multiplier = 1;
         let maxCombo = 0, perfect = 0, miss = 0, holdBreaks = 0, holds = 0, missedHolds = 0;
@@ -1860,6 +1888,7 @@ export function StageApp() {
           trauma: b.trauma,
           overdriveMeter: maxOverdriveMeter,
           overdriveActive: anyOverdriveActive,
+          solo: b.solo?.preview(b.judges, sessionTime),
           guitarShape,
           guitarAttackCue: guitarJudge && b.song.guitarMode === "strings"
             ? getGuitarAttackCue(nextGuitarShape?.time ?? null, sessionTime, b.song.bpm, guitarJudge.windows[2]!, b.song.tempoMap) : null,
@@ -1959,6 +1988,11 @@ export function StageApp() {
         if (!e.repeat) triggerOverdrive();
         return;
       }
+      if (e.code === "KeyQ" && b.status === "playing" && b.solo) {
+        e.preventDefault();
+        if (!e.repeat) triggerSolo();
+        return;
+      }
       if ((e.code === "Enter" || e.code === "Space") && el.closest("button, a")) return;
       const activePlayers = b.players.filter((p) => p.enabled);
       if (b.song.guitarMode === "fret-strum" && ["ArrowDown", "ArrowUp", "Space"].includes(e.code)) {
@@ -2005,7 +2039,7 @@ export function StageApp() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onUp);
     };
-  }, [pauseSession, startSession, resetReady, triggerOverdrive, careerOpen, feelOpen, libraryOpen, menu, soundcheckOpen, finderOpen, readingImport, savingImport]);
+  }, [pauseSession, startSession, resetReady, triggerOverdrive, triggerSolo, careerOpen, feelOpen, libraryOpen, menu, soundcheckOpen, finderOpen, readingImport, savingImport]);
 
   useEffect(() => {
     if (!toast) return;
@@ -3053,6 +3087,7 @@ export function StageApp() {
               <RiffGuide riff={liveTrack ? decodeRiff(song.variation ?? null) ?? HOUSE_RIFF : houseRiff} section={currentSectionName} elapsed={elapsed}
                 bpm={song.bpm} running={status === "playing" && !countIn} />
             ) : <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
+              solo={results || practice ? undefined : hud.solo} onSolo={triggerSolo}
               padButton={assignment ? PAD_LABELS[gamepad.settings.layout][VIEW] : undefined}
               status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
               onActivate={triggerOverdrive} />}
@@ -3121,6 +3156,7 @@ export function StageApp() {
                 onBackstage={openBackstage}
                 onHighlights={openHighlights}
                 calm={feel.preset === "calm"}
+                onDifficulty={setDifficulty}
                 onBand={openBand}
                 activeVenueId={activeVenueId}
                 encoreUnavailable={unavailable}

@@ -139,6 +139,22 @@ body:has(.replay-viewer[open]) { overflow: hidden; }
   margin-left: auto;
 }
 .replay-highlight svg, .replay-highlight span { color: var(--color-tungsten); }
+.replay-solo-mark {
+  position: absolute;
+  top: 10%;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
+  transform: translateX(-50%) rotate(45deg);
+  background: var(--color-tungsten);
+  box-shadow: 0 0 0 1px var(--color-bg);
+}
+.replay-viewer .replay-highlight + .replay-highlight { margin-left: 0; }
+.replay-buttons:has(.replay-solo) .replay-state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1200px) {
+  .replay-buttons:has(.replay-solo) .replay-highlight { padding-inline: 10px; gap: 6px; }
+  .replay-buttons:has(.replay-solo) .replay-highlight span { display: none; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .replay-crowd + .replay-highlight { margin-left: 0; }
   .replay-crowd svg, .replay-crowd span { color: var(--color-accent); }

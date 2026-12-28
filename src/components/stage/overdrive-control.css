@@ -60,3 +60,71 @@
   .stage-overdrive button { grid-column: 2; grid-row: 1 / 3; min-width: 100px; padding-inline: 12px; }
   .stage-overdrive kbd { display: none; }
 }
+
+/* One meter pays for either move. Use the same height for every state so
+   opening a solo or reaching a hold cannot move the strike line. */
+@media (min-width: 1024px) {
+  .stage-shell .tour-meters .stage-overdrive[data-solo] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto clamp(110px, 24%, 154px) clamp(136px, 31%, 198px);
+    grid-template-rows: 18px 7px 15px;
+    gap: 2px 8px;
+    padding: 5px 12px;
+  }
+  .stage-overdrive[data-solo] .stage-overdrive-copy,
+  .stage-overdrive[data-solo] .stage-overdrive-charge { display: contents; }
+  .stage-overdrive[data-solo] .stage-overdrive-copy strong { grid-area: 1 / 1; }
+  .stage-overdrive[data-solo] .stage-overdrive-copy > span {
+    grid-area: 3 / 1 / 4 / 3;
+    margin: 0;
+    font: 600 var(--text-label)/1.15 var(--font-sans);
+  }
+  .stage-overdrive[data-solo] .stage-overdrive-copy > span::first-letter { text-transform: uppercase; }
+  .stage-overdrive[data-solo][data-active=true] .stage-overdrive-copy > span {
+    font: 600 .875rem/1 var(--font-display);
+  }
+  .stage-overdrive[data-solo] .stage-overdrive-charge > span { grid-area: 1 / 2; }
+  .tour-meters .stage-overdrive[data-solo] meter { grid-area: 2 / 1 / 3 / 3; height: 7px; }
+  .tour-meters .stage-overdrive[data-solo] button {
+    grid-area: 1 / 3 / 4 / 4;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 4px;
+    align-content: center;
+    padding: 3px 8px;
+    text-align: left;
+    font: 700 1rem/1.1 var(--font-display);
+    text-transform: uppercase;
+    min-width: 0;
+  }
+  .tour-meters .stage-overdrive[data-solo] .stage-solo-button {
+    grid-column: 4;
+    --color-accent: var(--color-tungsten);
+  }
+  .stage-overdrive[data-solo] button:disabled,
+  .tour-meters .stage-overdrive[data-solo] .stage-solo-button:disabled { opacity: 1; color: var(--color-muted); }
+  .stage-overdrive[data-solo] button small {
+    grid-column: 1 / -1;
+    font: 500 var(--text-label)/1.12 var(--font-sans);
+    text-transform: none;
+  }
+  .stage-overdrive[data-solo] button kbd {
+    padding: 1px 4px;
+    border: 1px solid color-mix(in oklab, currentColor 50%, transparent);
+    border-radius: var(--radius-xs);
+    font-size: var(--text-label);
+    line-height: 1.1;
+    text-transform: none;
+  }
+  .stage-overdrive .stage-solo-button b { margin-left: 5px; color: var(--color-tungsten); }
+  .tour-meters .stage-overdrive:is([data-solo=playing], [data-solo=won]) .stage-solo-button:disabled,
+  .stage-overdrive .stage-solo-button:enabled {
+    color: var(--color-tungsten);
+    background: color-mix(in oklab, var(--color-tungsten) 12%, var(--color-surface));
+    box-shadow: inset 0 0 0 1px var(--color-tungsten);
+  }
+  .stage-overdrive[data-solo=lost] .stage-solo-button small { color: var(--color-miss); }
+  .stage-overdrive .stage-solo-button:enabled:hover {
+    background: color-mix(in oklab, var(--color-tungsten) 24%, var(--color-surface));
+  }
+}

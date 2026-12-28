@@ -1,4 +1,5 @@
 import { BandCues } from "./band-cues";
+import { soloFrame, soloSignature } from "./solo";
 import { SetCrowd } from "./live-performance";
 import { nextCrowdReaction, preceding, type CrowdReaction } from "./concert-cues";
 import { ConcertPerformance } from "./concert-direction";
@@ -88,11 +89,14 @@ export class ReplayTimeline {
     const applause = this.performance.sample(t, speed);
     const last = events[this.event - 1];
     const cues = this.take.ovations;
+    const solos = this.take.solos;
+    const solo = solos && soloFrame(solos[preceding(solos, t)], t, speed);
     return {
       ovation: cues && activeOvation(cues[preceding(cues, t)], t, speed),
       t, now: t / speed, strikes: this.performance.strikes, applause, crowdReaction: this.wave,
       recovery: this.performance.recovery,
-      signature: this.band.sample(t, speed),
+      solo,
+      signature: soloSignature(solo, t, speed) ?? this.band.sample(t, speed),
       concertEnergy: this.crowd?.energy,
       combo: last?.combo ?? 0, energy: 0.32 + applause.level * 0.55,
       bloom: last?.points ? Math.max(0, 0.32 - 4.6 * (t - last.time) / speed) : 0,

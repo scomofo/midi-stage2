@@ -80,6 +80,10 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
   const venue = VENUES.find(v => v.id === chapters[0].take.venue) ?? VENUES[0];
   const highlight = chapter.start + useMemo(() => highlightTime(take), [take]) / chapter.rate;
   const bars = useMemo(() => activity(cut), [cut]);
+  const solos = useMemo(() => chapters.flatMap(c => (c.take.solos ?? [])
+    .filter((moment, i, all) => moment.view.status === "playing" && all[i - 1]?.view.status !== "playing")
+    .map(moment => c.start + moment.time / c.rate)), [chapters]);
+  const nextSolo = solos.find(start => start > time + .1 * speed) ?? solos[0];
   const responses = useMemo(() => {
     if (feel.tour === false || feel.preset === "calm" || feel.crowd < .03) return [];
     return chapters.flatMap(c => (c.take.ovations ?? []).map(cue => ({
@@ -126,6 +130,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       renderer.drawReplay({ ...base, ...frame, song: cue.chapter.song, speed: cue.chapter.take.speed,
         frameStamp: stamp,
         crowdView: pitCamera.current,
+        solo: cue.bridge || state === "ended" ? undefined : frame.solo,
         status: running ? "playing" : "paused", reduced: motion.matches,
         applause: crowd && !motion.matches ? frame.applause : undefined,
         ovation: crowd >= .03 && !motion.matches && feel.tour !== false && !cue.bridge ? frame.ovation : undefined,
@@ -289,6 +294,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
             {chapters.slice(1).map(c => <span key={c.index} className="replay-cut" style={{ left: `${100 * c.start / duration}%` }} />)}
           </div>
           <i aria-hidden="true" className="replay-mark" style={{ left: `${highlight / duration * 100}%` }} />
+          {solos.map(start => <i key={start} className="replay-solo-mark" aria-hidden="true"
+            style={{ left: `${start / duration * 100}%` }} />)}
           {responses.map(cue => <i key={cue.contact} aria-hidden="true" className="replay-clap-mark"
             style={{ left: `${cue.contact / duration * 100}%` }} />)}
           <input type="range" min={0} max={duration} step="any" value={time} aria-label="Replay position"
@@ -313,6 +320,10 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           <span className="replay-clock">{elapsed} <b>/</b> {total}</span>
           <span className="replay-state" role="status">{phase === "loading" ? "Loading…" : phase === "paused" ? "Paused"
             : film && playing ? bridge ? "Between songs" : section : ""}</span>
+          {nextSolo !== undefined && <button type="button" className="replay-highlight replay-solo" aria-label="Jump to solo"
+            onClick={() => transport.current?.seek(nextSolo, true)}>
+            <Star size={16} aria-hidden="true" />Solo <span>{formatTime(nextSolo / speed)}</span>
+          </button>}
           {response && <button type="button" className="replay-highlight replay-crowd" aria-label="Jump to crowd response"
             onClick={() => transport.current?.seek(response.start, true)}>
             <Users size={16} aria-hidden="true" />Crowd response <span>{formatTime(response.contact / speed)}</span>

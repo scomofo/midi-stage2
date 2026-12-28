@@ -1,4 +1,5 @@
 import type { Take } from "./performance-take";
+import { validSoloMoment } from "./solo";
 import { INSTRUMENTS } from "./types";
 import { parseStemMix } from "./stem-mix";
 import type { Song } from "./types";
@@ -45,6 +46,7 @@ export function validTake(t: Take, key: string, song: Song, speed: number, score
     (t.arrangementVersion === undefined || t.arrangementVersion === song.arrangementVersion) &&
     t.score === score && (score > 0 || silent) && typeof t.venue === "string" &&
     (t.partner === undefined || INSTRUMENTS.includes(t.partner)) &&
+    (t.solos === undefined || (sorted(t.solos) && t.solos.every(validSoloMoment))) &&
     (t.crowd === undefined || (!!t.crowd && Number.isFinite(t.crowd.energy) && t.crowd.energy >= 0 &&
       t.crowd.energy <= 1 && Number.isSafeInteger(t.crowd.targets) && t.crowd.targets > 0)) &&
     sorted(t.events) && (silent || t.events.length > 0) && t.events.every(e => INSTRUMENTS.includes(e.id) && pitch(e.pitch) &&

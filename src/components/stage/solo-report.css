@@ -1,0 +1,45 @@
+.session-solo-report {
+  --cue: var(--color-tungsten);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #12202a;
+  color: var(--color-fg);
+  font-size: .92rem;
+  text-align: left;
+  border: 1px solid #514639;
+  margin-bottom: 1rem;
+}
+.session-solo-report[data-won="false"] { --cue: #ffc0a3; }
+.session-solo-report :is(header, div, button) {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .65rem .8rem;
+}
+.session-solo-report header {
+  background: var(--cue);
+  color: #0c141d;
+  font: italic 700 1.38rem/1 var(--font-display);
+  text-transform: uppercase;
+}
+.session-solo-report header b { margin-left: auto; }
+.session-solo-report .band-portrait { width: 3rem; height: 3rem; flex: none; }
+.session-solo-report p strong { color: var(--cue); margin-right: .18rem; }
+.session-solo-report .solo-assists { color: var(--color-accent); padding: 0 .8rem .65rem; font-size: var(--text-meta); }
+.session-solo-report button {
+  width: 100%;
+  text-align: left;
+  color: var(--color-fg);
+  background: #0d161d;
+  font-size: var(--text-meta);
+  border-top: 1px dashed #4a655f;
+  justify-content: space-between;
+}
+.session-solo-report button strong {
+  display: block;
+  font-size: .95rem;
+  color: var(--color-accent);
+}
+.session-solo-report button svg { flex-shrink: 0; color: var(--color-accent); }
+.session-solo-report button:hover { background: #233b40; }
+.session-solo-report button:focus-visible { outline-offset: -3px; }

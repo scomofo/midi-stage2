@@ -14,6 +14,7 @@
 | 8 | Adaptive graphics and input timing | Implemented and tested in desktop Chromium, hardware timing checks pending |
 | 9 | Frame stability, controller polling and device timing | Implemented for desktop, physical playtest pending |
 | 10 | Opening titles, concert transitions, results and tour highlights | Implemented for desktop, player feedback pending |
+| 11 | Solo phrases, difficulty progression and stage partner assists | Implemented for desktop, physical playtest pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -169,3 +170,16 @@ a first stadium clear and again after earning platinum.
 - Revisit the highlights through World Tour after a reload. Confirm the
   original stadium score survives a better later performance. Check a
   legacy career without passes, a removed import and a long song title.
+
+## 11. Solo play
+
+Follow [Take a solo](../README.md#take-a-solo). Compare the same passage
+using Boost and Take solo at the same charge. Ask players which choice
+they made and how they recognized the notes that needed a Perfect.
+
+- Try a keyboard sustain, a drum fill, a strummed chord, a MIDI import
+  with tempo changes and a one-lane imported recording.
+- Check the last hold on Standard, the three accents on Expert and the
+  partner assist. Repeat with two performers and different meter levels.
+- Miss an accent and check the advice. Then land the solo, try the next
+  difficulty and revisit the moment in the saved replay.

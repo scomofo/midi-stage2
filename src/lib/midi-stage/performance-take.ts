@@ -2,6 +2,7 @@ import type { Grade, Instrument, JudgeResult, Player, Song } from "./types";
 import type { ReplayCheer, ReplayNote } from "./replay-audio";
 import type { StemMix } from "./stem-mix";
 import type { Ovation } from "./ovation";
+import type { SoloMoment } from "./solo";
 
 export type Cue = {
   time: number;
@@ -30,6 +31,7 @@ export type Take = {
   notes: ReplayNote[];
   cheers: ReplayCheer[];
   ovations?: Ovation[];
+  solos?: SoloMoment[];
   boosts: { time: number; end: number }[];
 };
 
@@ -93,7 +95,8 @@ export class TakeRecorder {
     if (boost && !Number.isFinite(boost.end)) boost.end = time;
   }
 
-  finish(key: string, song: Song, venue: string, speed: number, score: number, mix: StemMix, partner?: Instrument, crowd?: Take["crowd"]): Take | null {
+  finish(key: string, song: Song, venue: string, speed: number, score: number, mix: StemMix, partner?: Instrument,
+    crowd?: Take["crowd"], solos?: SoloMoment[]): Take | null {
     // A silent part is still a chapter of a concert. Its backing and the
     // audience's response belong to this show, even with no notes to replay.
     if (this.overflow || (!crowd && (!score || !this.notes.length))) return null;
@@ -106,6 +109,7 @@ export class TakeRecorder {
     // the song clock even when a late miss arrives during that grace period.
     return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix, ...(partner && { partner }),
       ...(song.arrangementVersion && { arrangementVersion: song.arrangementVersion }),
+      ...(solos?.length && { solos }),
       ...(crowd && { crowd }), ...(this.ovations.length > 0 && { ovations: this.ovations }),
       events: this.events, notes: this.notes, cheers: this.cheers, boosts: this.boosts };
   }
