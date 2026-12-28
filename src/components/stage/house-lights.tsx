@@ -5,6 +5,7 @@ import { useStageMidi } from "./use-stage-midi";
 import { useGamepad } from "./use-gamepad";
 import { MENU, PAD_LABELS } from "@/lib/midi-stage/gamepad";
 import { HouseSession, openingFrame, type HouseFrame } from "@/lib/midi-stage/house-session";
+import type { InputTime } from "@/lib/midi-stage/input-clock";
 import { rememberHouseTake } from "@/lib/midi-stage/house-encore";
 import {
   BREAK,
@@ -252,8 +253,8 @@ export function HouseLights({
   const [initialized, setInitialized] = useState(false);
   const session = useRef<HouseSession | null>(null);
   const pads = useRef<(HTMLButtonElement | null)[]>([]);
-  const tap = useCallback((key: HouseKey) => {
-    if (!session.current?.tap(key)) return;
+  const tap = useCallback((key: HouseKey, event?: InputTime) => {
+    if (!session.current?.tap(key, event)) return;
     const pad = pads.current[key];
     if (!pad) return;
     pad.getAnimations().forEach((animation) => animation.cancel());
@@ -262,9 +263,9 @@ export function HouseLights({
 
   const midi = useStageMidi(
     {
-      onNoteOn(note) {
+      onNoteOn(note, _velocity, _token, _source, event) {
         const key = midiKey(note);
-        if (key) tap(key);
+        if (key) tap(key, event);
       },
       onNoteOff() {},
       onDisconnect() {
@@ -291,7 +292,7 @@ export function HouseLights({
       if (e.code === "Escape") pause();
       if (e.code === "KeyA" || e.code === "KeyS") {
         e.preventDefault();
-        tap(e.code === "KeyA" ? 1 : 2);
+        tap(e.code === "KeyA" ? 1 : 2, e);
       }
     };
     window.addEventListener("keydown", keys);
@@ -449,10 +450,10 @@ export function HouseLights({
                     }}
                     disabled={!initialized || (!idle && !playable)}
                     onPointerDown={(e) => {
-                      if (e.button === 0) tap(key);
+                      if (e.button === 0) tap(key, e);
                     }}
                     onClick={(e) => {
-                      if (e.detail === 0) tap(key);
+                      if (e.detail === 0) tap(key, e);
                     }}
                   >
                     {labels[key]}

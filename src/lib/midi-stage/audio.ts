@@ -9,6 +9,7 @@ import { handclapBuffer } from "./handclap";
 import { BandTone, stagePan } from "./band-tone";
 import { StageMix } from "./stage-mix";
 import { kitHit, renderKit } from "./stage-kit";
+import { inputStamp, type InputTime } from "./input-clock";
 
 type Voice = { source: AudioScheduledSourceNode; gain: GainNode; stopped: boolean; stop: () => void };
 
@@ -36,6 +37,7 @@ export class AudioEngine {
   origin = 0;
   speed = 1;
   running = false;
+  private acceptingInputSince = 0;
   events: Event[] = [];
   cursor = 0;
   timer: ReturnType<typeof setInterval> | null = null;
@@ -174,6 +176,13 @@ export class AudioEngine {
 
   songAt(stamp = performance.now()) {
     return (this.contextAt(stamp) - this.origin) * this.speed;
+  }
+
+  // Project the original contact into audible song time exactly once.
+  // Device offsets belong to Judge. The monitor still plays immediately.
+  inputAt(event?: InputTime) {
+    const stamp = inputStamp(event, this.acceptingInputSince);
+    return stamp === null ? null : this.songAt(stamp);
   }
 
   track(source: AudioScheduledSourceNode, gain: GainNode, start = 0,
@@ -641,6 +650,7 @@ export class AudioEngine {
     if (opts.replayEvents) for (const event of opts.replayEvents) this.events.push(event);
     this.events.sort((a, b) => a.time - b.time);
     this.cursor = 0;
+    this.acceptingInputSince = performance.now();
     this.running = true;
     this.schedule();
     this.timer = setInterval(() => this.schedule(), 25);

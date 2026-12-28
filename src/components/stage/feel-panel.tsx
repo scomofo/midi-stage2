@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
+import type { PlaySample } from "@/lib/midi-stage/stage-quality";
 import { Button } from "@/components/ui/button";
 import {
   FEEL_COPY,
@@ -12,6 +13,7 @@ import {
   matchFeelPreset,
   type Feel,
   type FeelPreset,
+  type GraphicsQuality,
   withPreset,
 } from "@/lib/midi-stage/feel";
 import { cn } from "@/lib/utils";
@@ -19,6 +21,11 @@ import { ShowPoster } from "./show-poster";
 import "./feel-panel.css";
 
 const PRESETS: FeelPreset[] = ["calm", "house", "arena"];
+const QUALITY = {
+  auto: { label: "Auto", hint: "Reduces background detail if the frame rate drops." },
+  full: { label: "Full", hint: "Keeps the stage and crowd at full detail." },
+  performance: { label: "Performance", hint: "Simplifies the background to prioritise notes and input." },
+} satisfies Record<GraphicsQuality, { label: string; hint: string }>;
 
 function SliderRow({
   label,
@@ -110,6 +117,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function FeelPanel({
   venueId,
+  recent,
   feel,
   reduced,
   tapping,
@@ -120,6 +128,7 @@ export function FeelPanel({
   onClose,
 }: {
   venueId?: string;
+  recent?: PlaySample;
   feel: Feel;
   reduced: boolean;
   tapping: boolean;
@@ -133,6 +142,8 @@ export function FeelPanel({
     const next = { ...feel, ...partial };
     onChange({ ...next, preset: matchFeelPreset(next) });
   }
+
+  const quality = feel.quality ?? "auto";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -188,6 +199,26 @@ export function FeelPanel({
             Your system asked for less motion. Sparks and shake stay off.
           </p>
         ) : null}
+
+        <div className="room-quality" role="radiogroup" aria-labelledby="room-quality-title" aria-describedby="room-quality-help">
+          <strong id="room-quality-title">Graphics quality</strong>
+          <div className="room-quality-options">
+            {(Object.keys(QUALITY) as GraphicsQuality[]).map((value) => (
+              <label key={value}>
+                <input type="radio" name="room-quality" value={value} checked={quality === value}
+                  onChange={() => onChange({ ...feel, quality: value })} />
+                {QUALITY[value].label}
+              </label>
+            ))}
+          </div>
+          <p id="room-quality-help" aria-live="polite">{QUALITY[quality].hint}</p>
+          {recent && <div className="room-performance" title="Game frames per second during the last full second of play">
+            <span>Recent play</span>
+            <span>{recent.detail === "still" ? "Still stage" : recent.mode === "auto"
+              ? `Auto · ${recent.detail}` : QUALITY[recent.mode].label}</span>
+            <strong>{recent.fps} FPS</strong>
+          </div>}
+        </div>
 
         <label className="room-scenery">
           <span>

@@ -1,6 +1,7 @@
 import { createTourArt } from "./tour-art";
 import { createApron, createFootprints, paintApron, projectPlane } from "./stage-depth";
 import { VenueRim } from "./venue-rim";
+import { PlayRate, StageBudget, stageSize, type StageQuality } from "./stage-quality";
 import type { Signature } from "./band-cues";
 import type { Ovation } from "./ovation";
 import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
@@ -62,6 +63,8 @@ type Geom = {
 };
 
 export type DrawState = {
+  /** Browser animation callback time in ms. Omit for seeks and stills. */
+  frameStamp?: number;
   tour?: boolean;
   practice?: boolean;
   /** A viewer-selected wide lens, used only in concert films. */
@@ -194,6 +197,16 @@ export class StageRenderer {
   private rim = new VenueRim();
   private stillStage: { key: string; image: HTMLCanvasElement } | null = null;
   private stillReplay = "";
+  private budget = new StageBudget();
+  private playRate = new PlayRate();
+  private stageLayer?: CanvasRenderingContext2D;
+  private lastStage?: {
+    song: Song; feel: Feel; stamp: number; t: number; speed: number;
+    boost: boolean; tour: boolean; venue?: string; decoded: boolean;
+  };
+
+  get stageQuality() { return this.budget.quality; }
+  get recentPlay() { return this.playRate.recent; }
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
 
@@ -244,7 +257,11 @@ export class StageRenderer {
     this.canvas.height = Math.round(this.h * this.dpr);
     this.clubArt = null;
     this.sceneryKey = "";
+    this.stillStage = null;
     this.stillReplay = "";
+    this.stageLayer = this.lastStage = undefined;
+    this.budget.reset();
+    this.playRate.reset();
   }
 
   private scenery(state: DrawState) {
@@ -283,6 +300,8 @@ export class StageRenderer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const quiet = state.reduced || state.feel.preset === "calm";
+    const quality = this.budget.sample(state.feel.quality, !quiet && state.status === "playing" ? state.frameStamp : undefined);
+    this.playRate.record(state.status === "playing" ? state.frameStamp : undefined, state.feel.quality ?? "auto", quiet ? "still" : quality);
     // Keep every layer, including the classic room and its adjustable heads,
     // immune to hit-driven camera and lighting changes in quiet modes.
     if (quiet) state = { ...state, reduced: true, bloom: 0, trauma: 0, energy: 0.32 };
@@ -298,12 +317,16 @@ export class StageRenderer {
       state.feel, state.players.filter(p => p.enabled).map(p => p.id),
       !!this.bandAtlas.image, !!state.overdriveActive,
     ]) : null;
-    if (stillKey && this.stillStage?.key === stillKey) {
+    if (!quiet && quality !== "full") {
+      this.stillStage = null;
+      this.paintScaled(state, quality, false);
+    } else if (stillKey && this.stillStage?.key === stillKey) {
       ctx.save();
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.drawImage(this.stillStage.image, 0, 0);
       ctx.restore();
     } else {
+      this.lastStage = undefined;
       this.paintStage(state, backdrop, quiet, tour);
       if (stillKey) {
         const image = this.stillStage?.image ?? document.createElement("canvas");
@@ -320,6 +343,46 @@ export class StageRenderer {
     this.paintCallouts(state, geom);
   }
 
+  // Only the scenery goes through this surface. Never lower the resolution
+  // or update rate of the note lanes, hit feedback, labels or pointer map.
+  private paintScaled(state: DrawState, quality: StageQuality, film: boolean) {
+    const { w, h, dpr, ctx } = this;
+    const { width, height } = stageSize(quality, w, h, dpr);
+    const layer = this.stageLayer ??= document.createElement("canvas").getContext("2d")!;
+    const surface = layer.canvas;
+    if (surface.width !== width || surface.height !== height) {
+      surface.width = width;
+      surface.height = height;
+      this.lastStage = undefined;
+    }
+    const { t, frameStamp: stamp, speed, song, feel } = state;
+    const tour = state.tour !== false;
+    const venue = state.activeVenue?.id;
+    const decoded = !!this.bandAtlas.image;
+    const boost = !!state.overdriveActive;
+    const previous = this.lastStage;
+    // At 60 Hz, Performance paints the room every other frame. On slow
+    // desktops never skip two consecutive 30 Hz frames. Direct redraws,
+    // cuts, seeks and a freshly decoded band must show immediately.
+    const throttle = !film && quality === "performance" && state.status === "playing" && stamp !== undefined;
+    const reuse = throttle && previous && previous.song === song && previous.feel === feel &&
+      previous.speed === speed && previous.venue === venue && previous.tour === tour &&
+      previous.decoded === decoded && previous.boost === boost && stamp > previous.stamp &&
+      stamp - previous.stamp < 32 && t >= previous.t && t - previous.t < .034 * speed;
+    if (!reuse) {
+      this.ctx = layer;
+      try {
+        layer.setTransform(width / w, 0, 0, height / h, 0, 0);
+        if (film) this.paintFilm(state);
+        else this.paintStage(state, this.scenery(state), false, tour);
+      } finally {
+        this.ctx = ctx;
+      }
+      this.lastStage = throttle ? { song, feel, stamp, t, speed, boost, tour, venue, decoded } : undefined;
+    }
+    ctx.drawImage(surface, 0, 0, w, h);
+  }
+
   /** A separate projection for the concert film. Never enter the highway,
    * hit-testing or feedback passes, even when a controller is connected. */
   drawReplay(state: DrawState) {
@@ -327,18 +390,28 @@ export class StageRenderer {
     if (!w || !h) return;
     const quiet = state.reduced || state.feel.preset === "calm";
     const tour = state.tour !== false;
+    const quality = this.budget.sample(state.feel.quality, !quiet && state.status === "playing" ? state.frameStamp : undefined);
+    this.lastStage = undefined;
     // Unlike play mode, a parked replay has no moving notes. Leave the
     // canvas alone until the artwork, viewport, venue or lighting changes.
     const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id, state.crowdView,
       state.players.filter(p => p.enabled).length, !!this.bandAtlas.image]) : "";
     if (still && still === this.stillReplay) return;
     this.stillReplay = still;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (quiet || quality === "full") this.paintFilm(state);
+    else this.paintScaled(state, quality, true);
+  }
+
+  private paintFilm(state: DrawState) {
+    const { w, h, ctx } = this;
+    const quiet = state.reduced || state.feel.preset === "calm";
+    const tour = state.tour !== false;
     const frame = replayFrame(w, h, state);
     state = quiet
       ? { ...state, reduced: true, bloom: 0, combo: 0, energy: 0.32, feature: undefined, overdriveActive: false }
       : { ...state, feature: frame.feature };
     this.cue = concertCue(state.song, state.t, quiet, state.music);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.save();
     ctx.translate(frame.x, frame.y);
     ctx.scale(frame.zoom, frame.zoom);

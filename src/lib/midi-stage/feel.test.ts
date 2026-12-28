@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { loadFeel, parseFeel, saveFeel, withPreset } from "./feel";
+import { loadFeel, matchFeelPreset, parseFeel, saveFeel, withPreset } from "./feel";
 import { HIGH_CONTRAST } from "./highway-contrast";
 
 test("high contrast requires an explicit opt-in, including in older saved rooms and takes", () => {
@@ -14,7 +14,23 @@ test("high contrast requires an explicit opt-in, including in older saved rooms 
   assert.equal(room.preset, "house");
 });
 
-test("contrast persists locally and survives changing the lighting preset", (t) => {
+test("graphics quality defaults to automatic for new, legacy and malformed rooms", () => {
+  assert.equal(withPreset("house").quality, "auto");
+  for (const quality of [undefined, null, "", false, 0, "Full", "fast", ["full"], { name: "performance" }]) {
+    assert.equal(parseFeel(JSON.parse(JSON.stringify({ quality }))).quality, "auto");
+  }
+});
+
+test("changing graphics quality preserves the lighting mix", () => {
+  for (const quality of ["auto", "full", "performance"] as const) {
+    const next = { ...withPreset("arena"), quality };
+    assert.equal(matchFeelPreset(next), "arena");
+    assert.equal(parseFeel(next).quality, quality);
+    assert.equal(parseFeel({ ...next, lights: 0.52 }).preset, "custom");
+  }
+});
+
+test("contrast and quality persist locally and survive changing the lighting preset", (t) => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
   const values = new Map<string, string>();
   Object.defineProperty(globalThis, "localStorage", {
@@ -26,7 +42,7 @@ test("contrast persists locally and survives changing the lighting preset", (t) 
     else Reflect.deleteProperty(globalThis, "localStorage");
   });
   assert.ok(!loadFeel().highContrast);
-  const preferences = { highContrast: true, camera: false, tour: false, gradeSounds: true };
+  const preferences = { highContrast: true, camera: false, tour: false, gradeSounds: true, quality: "performance" } as const;
   saveFeel({ ...withPreset("arena"), ...preferences });
   for (const preset of ["calm", "house", "arena"] as const) {
     const room = withPreset(preset, loadFeel());

@@ -117,13 +117,14 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       setPhase(next);
       reveal();
     }
-    function draw() {
+    function draw(stamp?: number) {
       if (!valid) return;
       const cue = cutAt(cut, position);
       const frame = timelines[cue.chapter.index].sample(cue.time);
       if (cue.bridge) frame.concertEnergy = cue.bridge.energy;
       const running = state === "playing";
       renderer.drawReplay({ ...base, ...frame, song: cue.chapter.song, speed: cue.chapter.take.speed,
+        frameStamp: stamp,
         crowdView: pitCamera.current,
         status: running ? "playing" : "paused", reduced: motion.matches,
         applause: crowd && !motion.matches ? frame.applause : undefined,
@@ -135,7 +136,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       position = audio.position();
       if (position >= duration) change("ended");
       else raf = requestAnimationFrame(tick);
-      draw();
+      draw(stamp);
       if (stamp - lastPaint >= 80 || position >= duration) {
         lastPaint = stamp;
         setTime(position);
@@ -202,16 +203,17 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
     const visibility = () => { if (document.hidden) interrupt(); };
     window.addEventListener("blur", interrupt);
     document.addEventListener("visibilitychange", visibility);
-    motion.addEventListener("change", draw);
+    const motionChange = () => draw();
+    motion.addEventListener("change", motionChange);
     resize();
-    void getPerformerAtlas().ready.then(draw);
+    void getPerformerAtlas().ready.then(() => draw());
     void play(0);
     return () => {
       valid = false;
       transport.current = null;
       window.removeEventListener("blur", interrupt);
       document.removeEventListener("visibilitychange", visibility);
-      motion.removeEventListener("change", draw);
+      motion.removeEventListener("change", motionChange);
       observer.disconnect();
       cancelAnimationFrame(raf);
       audio.dispose();

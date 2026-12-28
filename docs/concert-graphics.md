@@ -18,6 +18,28 @@ Stadium, the featured musician also appears on a live video wall when the
 lights are on and the stage is at least 960 by 410 pixels. Turn the camera
 off for a wide shot without close-ups. Shake and punch have separate controls.
 
+## Graphics quality and timing
+
+The stage and note lanes share logical coordinates. In Full the artist and
+crowd layers paint directly to the display. In Auto the game samples the
+browser’s animation callbacks during active playback. It ignores single
+stalls, stopped previews, manual seeks and gaps longer than 250 ms. Sustained
+slow frames move through two levels of lower stage detail. Recovery takes
+about four seconds of smooth frames per level.
+
+Balanced limits stage textures to 1152 × 720 and Performance to 800 × 500,
+preserving the aspect ratio. In Performance a recent live background may
+be reused for up to 32 ms. The renderer still draws the notes, indicators
+and judgments at display resolution on every frame. Pause, venue changes,
+rewinds, boosts and newly loaded band artwork bypass that reuse. Replay keeps
+its own measurements. Calm and reduced motion reuse the parked full-size art.
+
+Trusted keyboard, MIDI and pointer events use the same output clock as
+the chart. The game discards stale attacks queued before start or resume
+or over 250 ms ago. Releases still clear held inputs. Controller polling
+and events without a compatible timestamp use dispatch time. Calibration
+applies once. A miss already recorded by the judge stays final.
+
 ## How the stage works
 
 The desktop design keeps the notes, targets and feedback readable while the

@@ -1,4 +1,5 @@
 import { createHouseBand } from "./house-band";
+import { inputStamp, type InputTime } from "./input-clock";
 import {
   BREAK,
   EIGHTH,
@@ -35,6 +36,7 @@ export class HouseSession {
   private ctx: AudioContext | null = null;
   private band: ReturnType<typeof createHouseBand> | null = null;
   private origin = 0;
+  private acceptingInputSince = 0;
   private next = 0;
   private raf = 0;
   private operation = 0;
@@ -85,14 +87,18 @@ export class HouseSession {
     return Math.max(first, (ctx.currentTime - latency - this.origin) / EIGHTH);
   }
 
-  tap(key: HouseKey) {
+  tap(key: HouseKey, event?: InputTime) {
     if (this.state.status === "starting" || this.state.status === "paused") return false;
     try {
       const ctx = this.audio();
       if (this.state.status === "playing") {
-        const pos = this.position(ctx);
+        const now = performance.now();
+        const stamp = inputStamp(event, this.acceptingInputSince, now);
+        if (stamp === null) return false;
+        const current = this.position(ctx);
+        const pos = current - (now - stamp) / (1000 * EIGHTH);
         if (!canPlay(this.state.take, pos)) return false;
-        this.update({ take: strike(this.state.take, pos, key), step: Math.floor(pos) });
+        this.update({ take: strike(this.state.take, pos, key), step: Math.floor(current) });
       } else if (ctx.state !== "running") {
         this.unlock();
       }
@@ -115,6 +121,7 @@ export class HouseSession {
       this.update({ status: "starting", error: false });
       await resume;
       if (ticket !== this.operation) return;
+      this.acceptingInputSince = performance.now();
       if (take) {
         this.band?.stop();
         this.band = createHouseBand(ctx);

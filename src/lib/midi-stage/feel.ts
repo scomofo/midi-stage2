@@ -1,4 +1,5 @@
 export type FeelPreset = "calm" | "house" | "arena";
+export type GraphicsQuality = "auto" | "full" | "performance";
 export type GoboPattern = "open" | "breakup" | "window" | "blinds" | "dots";
 export type GoboMotion = "still" | "drift" | "spin" | "pulse" | "sweep";
 export type HeadCue = "park" | "fan" | "circle" | "cross" | "chase";
@@ -32,6 +33,7 @@ export const HEAD_COPY: Record<HeadCue, { label: string; line: string }> = {
 };
 
 export type Feel = {
+  quality?: GraphicsQuality;
   tour?: boolean;
   camera?: boolean;
   gradeSounds?: boolean;
@@ -125,6 +127,10 @@ export function parseHeadCue(value: unknown, fallback: HeadCue = "fan"): HeadCue
   return HEAD_CUES.includes(value as HeadCue) ? (value as HeadCue) : fallback;
 }
 
+function parseQuality(value: unknown): GraphicsQuality {
+  return value === "full" || value === "performance" ? value : "auto";
+}
+
 export function matchFeelPreset(feel: Omit<Feel, "preset">): FeelPreset | "custom" {
   for (const name of Object.keys(FEEL_PRESETS) as FeelPreset[]) {
     const p = FEEL_PRESETS[name];
@@ -144,8 +150,8 @@ export function matchFeelPreset(feel: Omit<Feel, "preset">): FeelPreset | "custo
 }
 
 export function withPreset(name: FeelPreset, previous?: Feel): Feel {
-  const next = { preset: name, ...FEEL_PRESETS[name] };
-  // A lighting preset shouldn't change how someone reads or hears the chart.
+  const next = { preset: name, ...FEEL_PRESETS[name], quality: parseQuality(previous?.quality) };
+  // Keep device and accessibility preferences independent of the lighting mix.
   if (!previous) return next;
   return {
     ...next,
@@ -171,6 +177,7 @@ export function parseFeel(parsed: Partial<Feel>): Feel {
   const house = FEEL_PRESETS.house;
   const next: Feel = {
     ...withPreset("house"),
+    quality: parseQuality(parsed.quality),
     tour: parsed.tour !== false,
     camera: parsed.camera !== false,
     gradeSounds: parsed.gradeSounds === true,

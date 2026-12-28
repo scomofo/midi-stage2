@@ -74,7 +74,7 @@ export function useStageMidi(
       if (bindings.current.has(id)) continue;
       const listener = (event: MIDIMessageEvent) => {
         if (!mounted.current || input.state !== "connected") return;
-        const note = notes.current.message(id, event.data, callbacksRef.current);
+        const note = notes.current.message(id, event.data, callbacksRef.current, event);
         if (note) {
           setState((previous) => ({
             ...previous,

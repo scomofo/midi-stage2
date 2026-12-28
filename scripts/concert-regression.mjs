@@ -172,6 +172,51 @@ async function checkCanvas() {
   const audience = layer('paintCrowd', {});
   if (equal(audience, layer('paintCrowd', { applause: undefined }))) throw Error('Applause never reached the crowd');
   if (!equal(audience, layer('paintCrowd', { status: 'paused', now: 123 }))) throw Error('Crowd drifted on pause');
+  // Force a slow presentation clock independently of song time. Every
+  // callback still has to redraw the native note lanes, even on a reused
+  // stage frame. The checks above already established their hit locations.
+  const size = [canvas.width, canvas.height].join();
+  const automatic = { ...scene.feel, quality: 'auto' };
+  const performanceMode = { ...scene.feel, quality: 'performance' };
+  let rooms = 0, highways = 0;
+  renderer.paintBand = function (...args) {
+    rooms++;
+    return paintBand.apply(this, args);
+  };
+  renderer.paintHighways = function (state) {
+    if (this.ctx !== ctx || !ctx.getTransform().isIdentity) throw Error('Downsampled note highway');
+    highways++;
+    return paintHighways.call(this, state);
+  };
+  const paint = (stamp, feel, t = 5 + stamp / 1000, changes = {}) => {
+    renderer.draw({ ...scene, frameStamp: stamp, t, feel, ...changes });
+    const points = [];
+    for (const [id, judge] of scene.judges) {
+      for (let lane = 0; lane < judge.lanes.length; lane++) {
+        const { x, y } = renderer.geom.get(id).point(lane + .5, 1);
+        const hit = renderer.hitTest(x, y);
+        if (hit?.player.id !== id || hit.lane !== lane) throw Error('Stage quality changed a lane');
+        points.push([x, y]);
+      }
+    }
+    if (targets !== JSON.stringify(points) || [canvas.width, canvas.height].join() !== size) {
+      throw Error('Stage quality changed the projection');
+    }
+  };
+  for (let i = 0; i <= 10; i++) paint(i * 40, automatic);
+  if (renderer.stageQuality !== 'performance' || !(renderer.stageLayer.canvas.width < canvas.width)) {
+    throw Error('Sustained slow frames did not reduce stage resolution');
+  }
+  paint(500, performanceMode);
+  if (rooms !== 12 || highways !== 12) throw Error('Missing room or lane on a slow frame');
+  paint(516, performanceMode);
+  if (rooms !== 12 || highways !== 13) throw Error('Cached frame stopped the highway');
+  paint(521, performanceMode, 4);
+  paint(525, performanceMode, 4.004, { overdriveActive: true });
+  paint(527, performanceMode, 4.006, { status: 'paused' });
+  if (rooms !== 15) throw Error('Stage missed a seek, boost or pause');
+  paint(530, { ...scene.feel, quality: 'full' });
+  if (renderer.stageQuality !== 'full' || rooms !== 16 || highways !== 17) throw Error('Full quality did not return');
   canvas.remove();
 }
 
@@ -199,6 +244,9 @@ try {
   await page.locator('.pad').first().waitFor();
   await room.click();
   assert.ok(await camera.isChecked(), 'concert camera defaults on');
+  const quality = page.getByRole('radiogroup', { name: 'Graphics quality' });
+  assert.ok(await quality.getByRole('radio', { name: 'Auto' }).isChecked());
+  await quality.getByRole('radio', { name: 'Performance' }).check();
   await camera.uncheck();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('midi-stage-feel'))?.camera === false);
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -208,6 +256,8 @@ try {
   assert.equal(await page.evaluate(() => window.concert.frame.feel.camera), false);
   await room.click();
   assert.ok(!await camera.isChecked(), 'camera preference must survive reload');
+  assert.ok(await quality.getByRole('radio', { name: 'Performance' }).isChecked(), 'quality must survive reload');
+  await quality.getByRole('radio', { name: 'Auto' }).check();
   await camera.check();
   await page.waitForFunction(() => window.concert.frame.feel.camera === true);
   if (output) await page.screenshot({ path: join(output, 'concert-room.png') });

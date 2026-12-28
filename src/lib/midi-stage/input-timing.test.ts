@@ -22,12 +22,29 @@ function setup(notes: Note[], options: {
     parts: [{ id: type, type, name: type, channel: 1, notes }],
   };
   const events: JudgeResult[] = [];
+  const times: number[] = [];
   const chart = makeChart(song, player);
-  const judge = new Judge(chart, { difficulty, speed, maxInputDelayMs, drums: false, onJudge: e => events.push(e) });
-  return { chart, judge, events };
+  const judge = new Judge(chart, {
+    difficulty, speed, maxInputDelayMs, drums: false,
+    onJudge: (e, time) => { events.push(e); times.push(time); },
+  });
+  return { chart, judge, events, times };
 }
 
 describe("calibrated attacks", () => {
+  it("records actual attack, hold break and extra times without applying calibration twice", () => {
+    for (const speed of [0.5, 1, 1.25]) for (const offset of [-30, 50]) {
+      const { judge, events, times } = setup([note(1, 60, 1)], { speed, maxInputDelayMs: Math.max(0, offset) });
+      const attack = 1 + offset * speed / 1000;
+      const release = attack + 0.5;
+      assert.equal(judge.hit(attack, 0, "midi", 60, offset)?.grade, "perfect");
+      judge.release("midi", release);
+      judge.hit(2.5, 0, "midi", 60, offset);
+      assert.deepEqual(events.map(e => e.grade), ["perfect", "release", "extra"]);
+      assert.deepEqual(times, [attack, release, 2.5]);
+    }
+  });
+
   it("keeps late MIDI targets pending without widening the keyboard window", () => {
     const { judge } = setup([note(1)], { maxInputDelayMs: 150 });
     judge.tick(1.12);

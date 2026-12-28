@@ -11,6 +11,7 @@
 | 5 | Final controller, accessibility and performance checks | Desktop changes implemented, physical controller playtest pending |
 | 6 | Concert art, musician animation and lighting | Implemented across five venues, desktop playtest pending |
 | 7 | Audience movement, crowd camera and concert finales | Implemented in live sets and replays, desktop playtest pending |
+| 8 | Adaptive graphics and input timing | Implemented and tested in desktop Chromium, hardware timing checks pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -119,3 +120,17 @@ closing sequence, then seek back to an earned clap and watch it again.
   lanes during the stadium light formation, with Calm on and off.
 - Check the crowd on desktop hardware with headphones. Watch for late palms,
   gestures crossing the band’s faces or visible pauses while changing views.
+
+## 8. Performance and responsiveness
+
+Start with [Graphics quality](../README.md#tune-the-game-for-your-desktop)
+on Auto. Play the same four-part section and replay its finale on Full and
+Performance. Use the same screen size, controller and volume throughout.
+
+- Check **Recent play** after a busy passage. Confirm that the note lanes
+  remain sharp and that pointer, keyboard and MIDI hit the same targets.
+- Measure the time from a physical key strike to speaker output on a laptop
+  and a high-refresh desktop. Compare the built-in speakers, wired headphones
+  and Bluetooth separately. Calibrate each setup before comparing scores.
+- Check frame times during a long import, including a tempo change, a pause,
+  a seek and an arena finale. Look for isolated long frames as well as averages.

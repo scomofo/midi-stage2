@@ -309,7 +309,9 @@ export class Judge {
   windows: number[];
   speed: number;
   drums: boolean;
-  onJudge: (r: JudgeResult) => void;
+  // Carry the original song time through synchronous callbacks. Reading the
+  // audio clock again here would stamp a queued release at dispatch time.
+  onJudge: (r: JudgeResult, time: number) => void;
   cursor = 0;
   // A missed attack never enters activeHolds, but still counts against tour mastery.
   missedHolds = 0;
@@ -348,7 +350,7 @@ export class Judge {
     speed: number;
     drums: boolean;
     maxInputDelayMs?: number;
-    onJudge: (r: JudgeResult) => void;
+    onJudge: Judge["onJudge"];
   }) {
     this.notes = chart.notes.map((n) => ({ ...n, state: 0, hold: null }));
     this.lanes = chart.lanes;
@@ -474,7 +476,7 @@ export class Judge {
         if (this.isHold(n)) this.missedHolds++;
         if (this.pendingCombo?.attacks[0]?.note === n) this.reconcileCombo();
         else this.breakCombo();
-        this.onJudge({ grade: "miss", note: n, delta: 0 });
+        this.onJudge({ grade: "miss", note: n, delta: 0 }, t);
       }
     }
     for (const n of [...this.activeHolds]) {
@@ -531,7 +533,7 @@ export class Judge {
     if (!closest) {
       this.stats.extra++;
       this.breakCombo();
-      this.onJudge({ grade: "extra", lane, delta: 0 });
+      this.onJudge({ grade: "extra", lane, delta: 0 }, rawTime);
       return null;
     }
     const grade: Grade = best <= this.windows[0]! + 1e-8 ? "perfect" : best <= this.windows[1]! + 1e-8 ? "great" : "good";
@@ -564,7 +566,7 @@ export class Judge {
       if (!this.held.has(token)) this.held.set(token, new Set());
       this.held.get(token)!.add(closest);
     }
-    this.onJudge({ grade, note: closest, delta: ((t - closest.time) / this.speed) * 1000, score: gained });
+    this.onJudge({ grade, note: closest, delta: ((t - closest.time) / this.speed) * 1000, score: gained }, rawTime);
     return closest;
   }
 
@@ -587,7 +589,7 @@ export class Judge {
     if (closest) return this.hit(rawTime, closest.lane, token, pitch, offsetMs);
     this.stats.extra++;
     this.breakCombo();
-    this.onJudge({ grade: "extra", delta: 0 });
+    this.onJudge({ grade: "extra", delta: 0 }, rawTime);
     return null;
   }
 
@@ -626,7 +628,7 @@ export class Judge {
       || group.some((note) => note.state !== 0 || this.lanes[note.lane]?.guitarString !== undefined)) {
       this.stats.extra++;
       this.breakCombo();
-      this.onJudge({ grade: "extra", lane: frets.find(validLane), delta: 0 });
+      this.onJudge({ grade: "extra", lane: frets.find(validLane), delta: 0 }, rawTime);
       return [];
     }
 
@@ -653,7 +655,7 @@ export class Judge {
     } else {
       this.stats.holdBreaks++;
       this.breakCombo();
-      this.onJudge({ grade: "release", note: n, delta: 0 });
+      this.onJudge({ grade: "release", note: n, delta: 0 }, time);
     }
   }
 

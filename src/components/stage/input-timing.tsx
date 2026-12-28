@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, ChevronDown, Timer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AudioEngine } from "@/lib/midi-stage/audio";
+import { inputStamp, type InputTime } from "@/lib/midi-stage/input-clock";
 import {
   analyzeTaps, BEAT_SECONDS, COUNT_IN, KEYBOARD_ID, GAMEPAD_ID, MAX_OFFSET_MS, midiProfileId, TAP_COUNT,
   type InputOffsets, type TapAnalysis,
@@ -10,7 +11,7 @@ import type { MidiInputInfo } from "./use-stage-midi";
 import "./input-timing.css";
 
 export type TimingCapture = {
-  tap: (id: string) => void;
+  tap: (id: string, event?: InputTime) => void;
   cancel: () => void;
 };
 
@@ -63,6 +64,7 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
   async function start() {
     if (capture.current || muted) return;
     const taps: number[] = [];
+    const started = performance.now();
     const voices: { stop: () => void }[] = [];
     let frame = 0;
     let firstBeat = Infinity;
@@ -83,9 +85,11 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
     }
     const test: TimingCapture = {
       cancel,
-      tap(id) {
+      tap(id, event) {
         if (id !== profile || !Number.isFinite(firstBeat)) return;
-        const now = audio.contextAt();
+        const stamp = inputStamp(event, started);
+        if (stamp === null) return;
+        const now = audio.contextAt(stamp);
         if (now < firstBeat - BEAT_SECONDS / 2 || taps.length >= 128) return;
         taps.push(now);
         setAnalysis(analyzeTaps(firstBeat, taps));

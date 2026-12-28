@@ -4,9 +4,9 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · Finish a scored set with Tour scenery
-on. Choose **Watch performance**, press **C** for **Crowd view** and select
-**Finale** to see the [last four beats](docs/concert-graphics.md) from the pit.
+[Development roadmap](docs/roadmap.md) · The new **Graphics quality** setting
+in **The room** keeps the highway sharp while adapting the concert to your
+desktop. Finish a scored set and press **C** during replay for **Crowd view**.
 
 ## Play House Lights
 
@@ -41,6 +41,27 @@ or in a new tab, click **Connect MIDI** again.
 ![Open Stage at sunset in Sunburst Amphitheater](screenshots/world-tour-sunburst.jpg)
 
 See the [desktop playtest guide](docs/first-show.md) for the two reply modes and checks.
+
+## Tune the game for your desktop
+
+In Studio, open **The room → Graphics quality**. The setting stays on this
+device when you change between Calm, House and Arena.
+
+| Choice | When to use it |
+| --- | --- |
+| Auto | Start here. The game lowers stage detail after repeated slow frames and restores it gradually. |
+| Full | Keep maximum detail for the band, lights and audience. |
+| Performance | Use a smaller background image and update the live stage less often to leave time for playing. |
+
+Play for a few seconds and open **The room**. **Recent play** shows the
+game loop’s frame rate during the last complete second of play and the
+stage detail at the end of that interval. Try the same passage again on
+Performance. The lanes, hit targets and timing windows stay the same.
+For a stationary background use Calm or your system’s reduced motion.
+
+Keyboard, pointer and MIDI input use the browser’s event time when available.
+Use **Calibrate timing** for a consistent device offset. A high frame rate
+alone cannot tell you how quickly the speakers respond.
 
 ## Play with a controller
 

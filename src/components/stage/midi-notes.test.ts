@@ -24,6 +24,21 @@ function setup() {
 }
 
 describe("MIDI held notes", () => {
+  it("preserves message timestamps on attacks, retriggers, releases and panic", () => {
+    const notes = new MidiNotes();
+    const events: [string, number | undefined][] = [];
+    const send = (timeStamp: number, ...data: number[]) => notes.message("a", Uint8Array.from(data), {
+      onNoteOn: (_n, _v, _token, _source, event) => events.push(["on", event?.timeStamp]),
+      onNoteOff: (_token, event) => events.push(["off", event?.timeStamp]),
+    }, { isTrusted: true, timeStamp });
+    send(10, 0x90, 60, 80);
+    send(20, 0x90, 60, 90);
+    send(30, 0x90, 60, 0);
+    send(40, 0x90, 62, 110);
+    send(50, 0xb0, 123, 0);
+    assert.deepEqual(events, [["on", 10], ["off", 20], ["on", 20], ["off", 30], ["on", 40], ["off", 50]]);
+  });
+
   it("passes opaque input identity and one-based channels to each strike", () => {
     const { sources, send } = setup();
     send('keys:"usb":1', 0x90, 60, 100);

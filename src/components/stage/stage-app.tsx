@@ -56,6 +56,7 @@ import { SongLibraryPanel } from "@/components/stage/song-library-panel";
 import { addLibraryEntry, chartIdentity, loadSongLibrary, MAX_CHART_IMPORT_BYTES, prepareChartImport, songFromSavedChart, updateSongLibrary, visibleSongLibrary, withSongLibraryLock, type SavedChart } from "@/lib/midi-stage/song-library";
 import { SoundcheckPanel } from "@/components/stage/soundcheck-panel";
 import { InputTiming, type TimingCapture } from "@/components/stage/input-timing";
+import type { InputTime } from "@/lib/midi-stage/input-clock";
 import { GAMEPAD_ID, KEYBOARD_ID, midiProfileId, loadInputOffsets, saveInputOffsets, type InputOffsets } from "@/lib/midi-stage/input-calibration";
 import { MENU, VIEW, PAD_LABELS, padAssignment, playButtons, type PadAssignment } from "@/lib/midi-stage/gamepad";
 import { GamepadCheck } from "./gamepad-check";
@@ -135,6 +136,13 @@ function restoredCatalog(difficulty: Difficulty, riff: Riff, career: CareerData,
     ...records.filter(s => career.bSideSongIds?.includes(s.id)), ...imports.map(songFromSavedChart)];
 }
 
+type Attack = {
+  velocity?: number;
+  inputPitch?: number;
+  profileId?: string;
+  event?: InputTime;
+};
+
 type Bag = {
   audio: AudioEngine;
   renderer: StageRenderer | null;
@@ -182,6 +190,13 @@ type Bag = {
   feelLane: number;
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
+
+// Always stop the voice and close its sustain on release, even if an
+// obsolete event would no longer be usable as a new strike.
+function releaseTime(b: Bag, event?: InputTime) {
+  if (b.status !== "playing") return b.position;
+  return b.audio.inputAt(event) ?? b.audio.songAt();
+}
 
 function crowdParticipates(b: Bag) {
   return !b.demo && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd >= .03;
@@ -513,13 +528,13 @@ export function StageApp() {
           difficulty: b.difficulty,
           speed: b.speed,
           drums: p.type === "drums",
-          onJudge: (r) => onJudge(b, p, r),
+          onJudge: (r, time) => onJudge(b, p, r, time),
         }),
       );
     }
   }
 
-  function onJudge(b: Bag, p: Player, result: JudgeResult) {
+  function onJudge(b: Bag, p: Player, result: JudgeResult, time: number) {
     const { grade, delta, note, score = 0 } = result;
     b.audience?.react(grade);
     const lane = note?.lane ?? result.lane;
@@ -541,7 +556,6 @@ export function StageApp() {
     const combo = judge?.stats.combo ?? 0;
     const landed = grade === "perfect" || grade === "great" || grade === "good";
     if (b.status === "playing") {
-      const time = landed && note?.hitAt !== undefined ? note.hitAt : b.audio.songAt();
       b.recorder?.judge(p.id, time, result, combo);
       if (landed) recordCrowdReaction(b, "streak", time, combo);
       b.bandCues?.judge(time, grade, combo);
@@ -567,10 +581,10 @@ export function StageApp() {
           text: `${combo} STREAK`,
         });
       }
-      if (combo >= 25 && !b.demo && b.status === "playing" && b.audio.songAt() >= 0) {
+      if (combo >= 25 && !b.demo && b.status === "playing" && time >= 0) {
         const level = Math.log2(combo / 25);
         b.audio.crowdCheer(0.75 + level * 0.2, 0.32 + level * 0.11);
-        b.recorder?.cheer(b.audio.songAt(), 0.75 + level * 0.2, 0.32 + level * 0.11);
+        b.recorder?.cheer(time, 0.75 + level * 0.2, 0.32 + level * 0.11);
       }
     }
     if (landed) {
@@ -601,11 +615,14 @@ export function StageApp() {
     }
   }
 
-  function hit(b: Bag, p: Player, lane: number, token: string, velocity = 105, inputPitch?: number, profileId?: string) {
+  function hit(b: Bag, p: Player, lane: number, token: string, attack: Attack = {}) {
+    const { velocity = 105, inputPitch, profileId, event } = attack;
     if (timingCapture.current || watching.current) return;
     const keyboard = token.startsWith("key:") || token.startsWith("pad-key:");
     const profile = profileId ?? (keyboard ? KEYBOARD_ID : undefined);
     const offsetMs = profile ? timingRef.current.offsets[profile] ?? 0 : 0;
+    const t = b.status === "playing" ? b.audio.inputAt(event) : b.position;
+    if (t === null) return;
     if (b.song.guitarMode === "fret-strum" && p.id === "guitar") {
       if (!token.startsWith("midi:")) holdFret(b, lane, token);
       return;
@@ -614,7 +631,6 @@ export function StageApp() {
     if (b.song.guitarMode === "strings" && p.id === "guitar") {
       if (!judge || inputPitch == null || !token.startsWith("midi:") || b.demo
         || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
-      const t = b.status === "playing" ? b.audio.songAt() : b.position;
       const adjusted = t - offsetMs * b.speed / 1000;
       const scoring = b.status === "playing" && adjusted >= -judge.windows[2]!;
       const matched = scoring
@@ -648,7 +664,6 @@ export function StageApp() {
     b.padFlash.set(`${p.id}:${lane}`, now + 0.16);
     b.pressed.set(`${p.id}:${lane}`, now + 0.18);
     b.flashes.push({ player: p.id, lane, until: now + 0.1, kind: "press" });
-    const t = b.status === "playing" ? b.audio.songAt() : b.position;
     let matched = null;
     const scoring = b.status === "playing" && t - offsetMs * b.speed / 1000 >= -judge.windows[2]! && !b.demo;
     if (scoring) {
@@ -676,12 +691,12 @@ export function StageApp() {
     setSelectedFrets([...new Set(b.fretInputs.values())].sort());
   }
 
-  const releaseFret = useCallback((b: Bag, token: string) => {
+  const releaseFret = useCallback((b: Bag, token: string, event?: InputTime) => {
     const lane = b.fretInputs.get(token);
     if (lane === undefined) return;
     b.fretInputs.delete(token);
     if (![...b.fretInputs.values()].includes(lane)) {
-      const t = b.status === "playing" ? b.audio.songAt() : b.position;
+      const t = releaseTime(b, event);
       b.judges.get("guitar")?.release(`strum:guitar:${lane}`, t);
       b.recorder?.release(`strum:guitar:${lane}`, t);
       b.audio.release(`strum:guitar:${lane}`);
@@ -690,23 +705,24 @@ export function StageApp() {
     setSelectedFrets([...new Set(b.fretInputs.values())].sort());
   }, []);
 
-  const release = useCallback((b: Bag, p: Player, token: string) => {
-    if (b.song.guitarMode === "fret-strum" && p.id === "guitar") { releaseFret(b, token); return; }
-    const t = b.status === "playing" ? b.audio.songAt() : b.position;
+  const release = useCallback((b: Bag, p: Player, token: string, event?: InputTime) => {
+    if (b.song.guitarMode === "fret-strum" && p.id === "guitar") { releaseFret(b, token, event); return; }
+    const t = releaseTime(b, event);
     b.judges.get(p.id)?.release(token, t);
     b.recorder?.release(token, t);
     b.audio.release(token);
   }, [releaseFret]);
 
-  function strumGuitar(direction: "up" | "down", keyboard = false, gamepad = false) {
+  function strumGuitar(direction: "up" | "down", profile?: string, event?: InputTime) {
     if (timingCapture.current) return;
     const b = bag.current;
     const judge = b?.judges.get("guitar");
     if (!b || !judge || b.song.guitarMode !== "fret-strum" || b.demo || b.status === "paused"
       || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
     const frets = [...new Set(b.fretInputs.values())].sort();
-    const t = b.status === "playing" ? b.audio.songAt() : b.position;
-    const offsetMs = keyboard || gamepad ? timingRef.current.offsets[gamepad ? GAMEPAD_ID : KEYBOARD_ID] ?? 0 : 0;
+    const t = b.status === "playing" ? b.audio.inputAt(event) : b.position;
+    if (t === null) return;
+    const offsetMs = profile ? timingRef.current.offsets[profile] ?? 0 : 0;
     const scoring = b.status === "playing" && t - offsetMs * b.speed / 1000 >= -judge.windows[2]!;
     const notes = scoring ? judge.strum(t, frets, (lane) => `strum:guitar:${lane}`, offsetMs) : [];
     if (scoring) {
@@ -726,22 +742,22 @@ export function StageApp() {
     }
   }
 
-  function playPiano(midi: number) {
+  function playPiano(midi: number, event?: InputTime) {
     const b = bag.current;
     if (!b) return;
     const p = b.players.find((x) => x.id === "keys" && x.enabled);
     if (!p) return;
     const judge = b.judges.get("keys");
     const lane = judge?.lanes.findIndex((l) => l.pc === ((midi % 12) + 12) % 12) ?? -1;
-    if (lane >= 0) hit(b, p, lane, `piano:${midi}`, 105, midi);
+    if (lane >= 0) hit(b, p, lane, `piano:${midi}`, { inputPitch: midi, event });
   }
 
-  function releasePiano(midi: number) {
+  function releasePiano(midi: number, event?: InputTime) {
     const b = bag.current;
     if (!b) return;
     const p = b.players.find((x) => x.id === "keys" && x.enabled);
     if (!p) return;
-    release(b, p, `piano:${midi}`);
+    release(b, p, `piano:${midi}`, event);
   }
 
   function onCanvasPointerDown(e: PointerEvent<HTMLCanvasElement>) {
@@ -755,7 +771,7 @@ export function StageApp() {
     e.currentTarget.setPointerCapture?.(e.pointerId);
     const token = `canvas:${found.player.id}:${found.lane}:${e.pointerId}`;
     b.canvasPtrs.set(e.pointerId, { player: found.player, lane: found.lane, token });
-    hit(b, found.player, found.lane, token);
+    hit(b, found.player, found.lane, token, { event: e });
   }
 
   function onCanvasPointerUp(e: PointerEvent<HTMLCanvasElement>) {
@@ -764,7 +780,7 @@ export function StageApp() {
     const held = b.canvasPtrs.get(e.pointerId);
     if (!held) return;
     b.canvasPtrs.delete(e.pointerId);
-    release(b, held.player, held.token);
+    release(b, held.player, held.token, e);
   }
 
   function onCanvasPointerMove(e: PointerEvent<HTMLCanvasElement>) {
@@ -882,6 +898,7 @@ export function StageApp() {
     const recorded = lastFilm.feel;
     setScreening({ ...lastFilm, feel: {
       ...(feel.preset === "calm" ? feel : recorded),
+      quality: feel.quality ?? "auto",
       tour: recorded.tour !== false && feel.tour !== false,
       camera: recorded.camera !== false && feel.camera !== false,
       lights: Math.min(feel.lights, recorded.lights),
@@ -1615,10 +1632,10 @@ export function StageApp() {
     playButtons(mapped, down, 0, (lane) => {
       if (lane >= (b.judges.get(player.id)?.lanes.length ?? 0)) return;
       if (b.status === "playing") gamepadUsed.current = true;
-      hit(b, player, lane, `gamepad:${player.id}:${lane}`, 105, undefined, GAMEPAD_ID);
+      hit(b, player, lane, `gamepad:${player.id}:${lane}`, { profileId: GAMEPAD_ID });
     }, direction => {
       if (b.status === "playing") gamepadUsed.current = true;
-      strumGuitar(direction, false, true);
+      strumGuitar(direction, GAMEPAD_ID);
     });
   }
 
@@ -1714,6 +1731,7 @@ export function StageApp() {
       // Keep the idle venue off the main thread while we're measuring taps.
       // The transport is stopped, and Soundcheck paints its own beat counter.
       if (!timingCapture.current) b.renderer.draw({
+        frameStamp: stamp,
         controller: controller.current,
         practice: !!b.practice,
         song: b.song,
@@ -1909,7 +1927,7 @@ export function StageApp() {
       if (timingCapture.current) {
         if (e.code === "Space" && !el.closest("button, a")) {
           e.preventDefault();
-          if (!e.repeat) timingCapture.current.tap(KEYBOARD_ID);
+          if (!e.repeat) timingCapture.current.tap(KEYBOARD_ID, e);
         }
         return;
       }
@@ -1922,13 +1940,13 @@ export function StageApp() {
       const activePlayers = b.players.filter((p) => p.enabled);
       if (b.song.guitarMode === "fret-strum" && ["ArrowDown", "ArrowUp", "Space"].includes(e.code)) {
         e.preventDefault();
-        if (!e.repeat) strumGuitar(e.code === "ArrowUp" ? "up" : "down", true);
+        if (!e.repeat) strumGuitar(e.code === "ArrowUp" ? "up" : "down", KEYBOARD_ID, e);
         return;
       }
       if (e.code === "Space" && b.song.matching === "rhythm" && activePlayers.length === 1) {
         e.preventDefault();
         const p = activePlayers[0]!;
-        if (!e.repeat) hit(b, p, 0, `key:${p.id}:Space`);
+        if (!e.repeat) hit(b, p, 0, `key:${p.id}:Space`, { event: e });
         return;
       }
       if (e.repeat) return;
@@ -1947,7 +1965,7 @@ export function StageApp() {
         const lane = KEYS[p.id].indexOf(e.code);
         if (lane >= 0) {
           e.preventDefault();
-          hit(b, p, lane, `key:${p.id}:${e.code}`);
+          hit(b, p, lane, `key:${p.id}:${e.code}`, { event: e });
         }
       }
     };
@@ -1955,7 +1973,7 @@ export function StageApp() {
       const b = bag.current;
       if (!b || watching.current) return;
       for (const p of b.players.filter((p) => p.enabled)) {
-        if (KEYS[p.id].includes(e.code) || e.code === "Space") release(b, p, `key:${p.id}:${e.code}`);
+        if (KEYS[p.id].includes(e.code) || e.code === "Space") release(b, p, `key:${p.id}:${e.code}`, e);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1979,13 +1997,13 @@ export function StageApp() {
   }, [unlockedToast]);
 
   const midi = useStageMidi({
-    onNoteOn: (note, velocity, token, source) => {
+    onNoteOn: (note, velocity, token, source, event) => {
       const b = bag.current;
       if (watching.current) { knocks.current?.(velocity); return; }
       if (!b) return;
       const profile = midiProfileId(source.inputId);
       if (timingCapture.current) {
-        timingCapture.current.tap(profile);
+        timingCapture.current.tap(profile, event);
         return;
       }
       if (b.song.guitarMode === "fret-strum") return;
@@ -1996,7 +2014,7 @@ export function StageApp() {
         if (b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen || b.demo) return;
         const ownedToken = `${token}:${p.id}`;
         midiOwners.current.set(token, { playerId: p.id, token: ownedToken });
-        hit(b, p, 0, ownedToken, velocity, note, profile);
+        hit(b, p, 0, ownedToken, { velocity, inputPitch: note, profileId: profile, event });
         return;
       }
       const anyLane = judge?.lanes.findIndex((lane) => lane.any) ?? -1;
@@ -2006,14 +2024,14 @@ export function StageApp() {
       if (lane < 0 || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
       const ownedToken = `${token}:${p.id}`;
       midiOwners.current.set(token, { playerId: p.id, token: ownedToken });
-      hit(b, p, lane, ownedToken, velocity, note, profile);
+      hit(b, p, lane, ownedToken, { velocity, inputPitch: note, profileId: profile, event });
     },
-    onNoteOff: (token) => {
+    onNoteOff: (token, event) => {
       const owner = midiOwners.current.get(token);
       midiOwners.current.delete(token);
       const b = bag.current;
       const p = b?.players.find((player) => player.id === owner?.playerId);
-      if (b && p && owner) release(b, p, owner.token);
+      if (b && p && owner) release(b, p, owner.token, event);
     },
     onDisconnect: () => pauseSession(bag.current && hasScoredGuitar(bag.current.song, bag.current.players)
       ? "Guitar MIDI disconnected. Reconnect in Soundcheck, or reset and choose Play along without scoring."
@@ -3127,8 +3145,8 @@ export function StageApp() {
             disabled={!ready || Boolean(bag.current?.demo)}
             paused={status === "paused" || status === "starting"}
             onFretDown={(lane, token) => { if (bag.current) holdFret(bag.current, lane, token); }}
-            onFretUp={(token) => { if (bag.current) releaseFret(bag.current, token); }}
-            onStrum={strumGuitar}
+            onFretUp={(token, event) => { if (bag.current) releaseFret(bag.current, token, event); }}
+            onStrum={(direction, keyboard, event) => strumGuitar(direction, keyboard ? KEYBOARD_ID : undefined, event)}
           /> : null}
 
           {song.harmony && enabled.some((p) => p.id === "keys") ? (
@@ -3255,28 +3273,28 @@ export function StageApp() {
                         onPointerDown={(e) => {
                           e.preventDefault();
                           (e.currentTarget as HTMLButtonElement).setPointerCapture?.(e.pointerId);
-                          if (bag.current) hit(bag.current, p, i, `touch:${p.id}:${i}:${e.pointerId}`);
+                          if (bag.current) hit(bag.current, p, i, `touch:${p.id}:${i}:${e.pointerId}`, { event: e });
                         }}
-                        onPointerUp={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`)}
-                        onPointerCancel={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`)}
-                        onLostPointerCapture={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`)}
+                        onPointerUp={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`, e)}
+                        onPointerCancel={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`, e)}
+                        onLostPointerCapture={(e) => bag.current && release(bag.current, p, `touch:${p.id}:${i}:${e.pointerId}`, e)}
                         onKeyDown={(e) => {
                           if (e.key !== "Enter" && e.key !== " ") return;
                           e.preventDefault();
                           e.stopPropagation();
-                          if (!e.repeat && bag.current) hit(bag.current, p, i, `pad-key:${p.id}:${i}`);
+                          if (!e.repeat && bag.current) hit(bag.current, p, i, `pad-key:${p.id}:${i}`, { event: e });
                         }}
                         onKeyUp={(e) => {
                           if (e.key !== "Enter" && e.key !== " ") return;
                           e.preventDefault();
                           e.stopPropagation();
-                          if (bag.current) release(bag.current, p, `pad-key:${p.id}:${i}`);
+                          if (bag.current) release(bag.current, p, `pad-key:${p.id}:${i}`, e);
                         }}
                         onBlur={() => { if (bag.current) release(bag.current, p, `pad-key:${p.id}:${i}`); }}
                         onClick={(e) => {
                           if (e.detail === 0 && bag.current) {
-                            hit(bag.current, p, i, `pad-click:${p.id}:${i}`);
-                            release(bag.current, p, `pad-click:${p.id}:${i}`);
+                            hit(bag.current, p, i, `pad-click:${p.id}:${i}`, { event: e });
+                            release(bag.current, p, `pad-click:${p.id}:${i}`, e);
                           }
                         }}
                       >
@@ -3432,6 +3450,7 @@ export function StageApp() {
             <FeelPanel
               venueId={careerData.selectedVenueId}
               feel={feel}
+              recent={bag.current?.renderer?.recentPlay}
               reduced={bag.current?.reduced ?? false}
               tapping={feelTap}
               live={{ bloom: hud.bloom, trauma: hud.trauma }}

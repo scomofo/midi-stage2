@@ -8,6 +8,7 @@ import {
   type PointerEvent,
 } from "react";
 import { cn } from "@/lib/utils";
+import type { InputTime } from "@/lib/midi-stage/input-clock";
 import "./piano-guide.css";
 
 const START = 48;
@@ -49,8 +50,8 @@ function Key({
   tabStop: boolean;
   onFocus: () => void;
   state?: "expected" | "sounding" | "wrong" | "soon";
-  onPlay?: (midi: number) => void;
-  onRelease?: (midi: number) => void;
+  onPlay?: (midi: number, event: InputTime) => void;
+  onRelease?: (midi: number, event?: InputTime) => void;
 }) {
   const descriptionId = useId();
   const held = useRef(new Set<string>());
@@ -68,19 +69,19 @@ function Key({
     };
   }, [interactive, midi]);
 
-  const press = (token: string) => {
+  const press = (token: string, event: InputTime) => {
     if (!interactive || held.current.has(token)) return;
     const wasHeld = held.current.size > 0;
     held.current.add(token);
-    if (!wasHeld) onPlay?.(midi);
+    if (!wasHeld) onPlay?.(midi, event);
   };
 
-  const release = (token: string) => {
-    if (held.current.delete(token) && !held.current.size) onRelease?.(midi);
+  const release = (token: string, event: InputTime) => {
+    if (held.current.delete(token) && !held.current.size) onRelease?.(midi, event);
   };
 
   const releasePointer = (event: PointerEvent<HTMLButtonElement>) => {
-    release(`pointer:${event.pointerId}`);
+    release(`pointer:${event.pointerId}`, event);
   };
 
   const handleKey = (event: KeyboardEvent<HTMLButtonElement>, down: boolean) => {
@@ -88,8 +89,8 @@ function Key({
     event.preventDefault();
     event.stopPropagation();
     const token = `key:${event.key}`;
-    if (!down) release(token);
-    else if (!event.repeat) press(token);
+    if (!down) release(token, event);
+    else if (!event.repeat) press(token, event);
   };
 
   return (
@@ -107,7 +108,7 @@ function Key({
         if (!interactive || e.button !== 0) return;
         e.preventDefault();
         e.currentTarget.setPointerCapture?.(e.pointerId);
-        press(`pointer:${e.pointerId}`);
+        press(`pointer:${e.pointerId}`, e);
       }}
       onPointerUp={releasePointer}
       onPointerCancel={releasePointer}
@@ -122,8 +123,8 @@ function Key({
         // Assistive technology can activate a button without pointer/key events.
         // Key handlers prevent the browser's synthetic keyboard click above.
         if (interactive && event.detail === 0 && !held.current.size) {
-          onPlay?.(midi);
-          onRelease?.(midi);
+          onPlay?.(midi, event);
+          onRelease?.(midi, event);
         }
       }}
     >
@@ -172,8 +173,8 @@ export function PianoGuide({
   wrong: Set<number>;
   approaching?: Set<number>;
   interactive?: boolean;
-  onPlay?: (midi: number) => void;
-  onRelease?: (midi: number) => void;
+  onPlay?: (midi: number, event: InputTime) => void;
+  onRelease?: (midi: number, event?: InputTime) => void;
 }) {
   const [activePitch, setActivePitch] = useState(START);
   const helpId = useId();

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, type CSSProperties, type Keyboar
 import { ArrowDown, ArrowUp, Guitar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LANE_COLORS } from "@/lib/midi-stage/engine";
+import type { InputTime } from "@/lib/midi-stage/input-clock";
 import "./guitar-controller.css";
 
 const FRET_KEYS = ["Z", "X", "C", "V", "B"] as const;
@@ -12,8 +13,8 @@ export type GuitarControllerProps = {
   disabled: boolean;
   paused?: boolean;
   onFretDown: (lane: number, token: string) => void;
-  onFretUp: (token: string) => void;
-  onStrum: (direction: "up" | "down", keyboard?: boolean) => void;
+  onFretUp: (token: string, event?: InputTime) => void;
+  onStrum: (direction: "up" | "down", keyboard: boolean, event: InputTime) => void;
 };
 
 function buttonKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
@@ -69,19 +70,19 @@ export function GuitarController({
     onFretDown(lane, token);
   }
 
-  function release(token: string) {
-    if (ownedTokens.current.delete(token)) onFretUp(token);
+  function release(token: string, event: InputTime) {
+    if (ownedTokens.current.delete(token)) onFretUp(token, event);
   }
 
   function releasePointer(lane: number, event: PointerEvent<HTMLButtonElement>) {
     event.stopPropagation();
-    release(`guitar-touch:${lane}:${event.pointerId}`);
+    release(`guitar-touch:${lane}:${event.pointerId}`, event);
   }
 
-  function toggleFret(lane: number) {
+  function toggleFret(lane: number, event: InputTime) {
     if (disabled) return;
     const token = `guitar-toggle:${lane}`;
-    if (ownedTokens.current.has(token) && selected.includes(lane)) release(token);
+    if (ownedTokens.current.has(token) && selected.includes(lane)) release(token, event);
     else {
       // A parent reset may have cleared the selection since this latch was set.
       ownedTokens.current.delete(token);
@@ -125,7 +126,7 @@ export function GuitarController({
                 event.stopPropagation();
                 // Pointer holds already released on pointerup. Only keyboard or
                 // assistive activation latches a fret for a later strum.
-                if (event.detail === 0) toggleFret(lane);
+                if (event.detail === 0) toggleFret(lane, event);
               }}
             >
               <kbd aria-hidden="true">{key}</kbd>
@@ -154,11 +155,11 @@ export function GuitarController({
                 // held. Strike on contact, and keep native keyboard activation.
                 event.preventDefault();
                 event.stopPropagation();
-                onStrum(direction);
+                onStrum(direction, false, event);
               }}
               onClick={(event) => {
                 event.stopPropagation();
-                if (event.detail === 0 && !disabled && !paused) onStrum(direction, true);
+                if (event.detail === 0 && !disabled && !paused) onStrum(direction, true, event);
               }}
             >
               <Arrow size={20} aria-hidden="true" />
