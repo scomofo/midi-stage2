@@ -17,14 +17,15 @@ export type CutChapter = {
 
 type ReplayCut = {
   chapters: CutChapter[];
-  soundtrack: Pick<ReplayAudioOptions, "song" | "notes" | "cheers" | "speed" | "stemMix" | "stomps">;
+  soundtrack: Pick<ReplayAudioOptions, "song" | "notes" | "cheers" | "speed" | "stemMix" | "stomps" | "claps">;
 };
 
 // Ordinary saved takes retain their original chart clock and backing loader.
 export function singleCut(song: Song, take: Take): ReplayCut {
   return {
     chapters: [{ song, take, start: 0, end: song.duration, rate: 1, index: 0 }],
-    soundtrack: { song, notes: take.notes, cheers: take.cheers, speed: take.speed, stemMix: take.mix },
+    soundtrack: { song, notes: take.notes, cheers: take.cheers, speed: take.speed, stemMix: take.mix,
+      claps: take.ovations?.flatMap(cue => cue.beats) },
   };
 }
 
@@ -47,6 +48,7 @@ export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">): 
   const parts = emptyParts();
   const notes: ReplayNote[] = [];
   const cheers: ReplayCheer[] = [];
+  const claps: number[] = [];
   const stomps: { time: number; room: string; velocity: number }[] = [];
   let duration = 0;
   const chapters = film.chapters.map(({ song, take }, index) => {
@@ -59,6 +61,9 @@ export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">): 
       appendNotes(target.notes, part.notes, chapter);
     }
     appendNotes(notes, take.notes, chapter);
+    for (const cue of take.ovations ?? []) {
+      for (const beat of cue.beats) claps.push(start + beat / rate);
+    }
     for (const cue of take.cheers) {
       if (cue.time >= 0 && cue.time < song.duration) cheers.push({ ...cue, time: start + cue.time / rate });
     }
@@ -73,7 +78,7 @@ export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">): 
     return chapter;
   });
   const song: Song = { ...chapters[0].song, id: "concert-film", duration, parts, beats: [], sections: [] };
-  return { chapters, soundtrack: { song, speed: 1, notes, cheers, stomps } };
+  return { chapters, soundtrack: { song, speed: 1, notes, cheers, stomps, claps } };
 }
 
 // A seek to a chapter boundary belongs to the new song. While the audience

@@ -48,6 +48,18 @@ function session(t: TestContext, options: Partial<ReplayAudioOptions> = {}) {
 }
 
 describe("replay soundtrack", () => {
+  it("preserves the fourth clap accent and schedules only contacts after the seek", async t => {
+    const { engine, replay, clock } = session(t, { speed: .5, claps: [1, 1.5, 2, 2.5] });
+    const claps = t.mock.method(engine, "crowdClap", () => {});
+    await replay.play(1.75);
+    assert.deepEqual(engine.events.filter(e => e.clap != null).map(e => e.clap), [2, 3]);
+    clock.currentTime = 10.6;
+    engine.schedule();
+    clock.currentTime = 11.6;
+    engine.schedule();
+    assert.deepEqual(claps.mock.calls.map(c => c.arguments), [[2, 10.62], [3, 11.62]]);
+  });
+
   it("uses the current tempo for count-in, keeps mapped clicks and resumes inside a sustained backing note", async t => {
     const mapped = { ...song, tempoMap: [{ time: 0, bpm: 120 }, { time: 1, bpm: 60 }, { time: 2, bpm: 150 }],
       beats: [0, .5, 1, 2, 2.4, 2.8].map(time => ({ time, bar: time === 2.4 })) };

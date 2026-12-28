@@ -172,6 +172,7 @@ export function paintTourLabel(ctx: Context, w: number, h: number, state: DrawSt
   if (index < 0 || state.players.filter(player => player.enabled).length !== 1 || w < 1000) return;
   const tint = tourColors(venue.id)[0];
   const size = Math.min(1, w / 1440, h / 558);
+  const response = state.feel.callouts && state.ovation;
   ctx.save();
   ctx.translate(w * 0.029, h * 0.635);
   ctx.scale(size, size);
@@ -187,12 +188,17 @@ export function paintTourLabel(ctx: Context, w: number, h: number, state: DrawSt
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#c3cbd6";
   ctx.font = '600 14px "IBM Plex Mono", monospace';
-  ctx.fillText(`WORLD TOUR   /   VENUE 0${index + 1}`, 17, -16);
+  ctx.fillText(response ? "RIGHT ON TIME" : `WORLD TOUR   /   VENUE 0${index + 1}`, 17, -16);
   ctx.font = '700 23px "IBM Plex Sans", sans-serif';
   ctx.fillStyle = "#faf4e6";
-  ctx.fillText(venue.name, 16, 15);
+  ctx.fillText(response ? "Crowd claps along" : venue.name, 16, 15);
   ctx.font = '600 14px "IBM Plex Mono", monospace';
   ctx.fillStyle = tint;
-  ctx.fillText(`CAPACITY   ${venue.capacity.toUpperCase()}`, 17, 45);
+  if (response) {
+    response.beats.forEach((beat, i) => {
+      ctx.fillStyle = state.t >= beat ? tint : "#505768";
+      ctx.fillRect(18 + 44 * i, 41, 38, 7);
+    });
+  } else ctx.fillText(`CAPACITY   ${venue.capacity.toUpperCase()}`, 17, 45);
   ctx.restore();
 }

@@ -1,12 +1,17 @@
 import { crowdWave, type ConcertCue } from "./concert-cues";
+import { clapMotion } from "./ovation";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
 type Context = CanvasRenderingContext2D;
-type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction" | "concertEnergy">;
+type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction" | "concertEnergy" | "ovation" | "recovery">;
 const dark = "#070914";
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
+function ease(n: number) {
+  const t = clamp(n);
+  return t * t * (3 - 2 * t);
+}
 const width = 64, height = 80, headY = 30;
 
 // Keep roughly the same number of articulated fans in the pit. The distant
@@ -42,11 +47,21 @@ const hands = [
   "M-3 2 L-8 -5 L-7 -10 L-6 -22 L6 -22 L7 -4 L3 2 Z",
 ];
 
+// Hand-painted placards. The two marks match the streak and Overdrive
+// rewards. Keep the folded corners and strips of tape at every venue.
+const signs = [
+  "M0 -18 L5 -6 L19 -5 L8 4 L11 17 L0 10 L-12 17 L-8 4 L-19 -5 L-5 -6 Z",
+  "M-1 -18 H14 L4 -4 H14 L-12 19 L-4 4 H-14 Z",
+];
+const haloX = profiles.length * width;
+const signX = haloX + hands.length * 24;
+const signWidth = 100;
+
 // Cache both banks in one small texture. No per-person path construction,
 // lighting gradients, image downloads or browser globals during SSR.
 function makeAtlas(id: string, fullWidth: boolean) {
   const atlas = document.createElement("canvas");
-  atlas.width = 2 * (profiles.length * width + hands.length * 24);
+  atlas.width = 2 * (signX + signs.length * signWidth);
   atlas.height = 2 * 2 * height;
   const brush = atlas.getContext("2d")!;
   brush.scale(2, 2);
@@ -98,6 +113,34 @@ function makeAtlas(id: string, fullWidth: boolean) {
       brush.translate(24, 0);
     }
     brush.restore();
+    brush.save();
+    brush.translate(signX + signWidth / 2, height / 2);
+    brush.lineJoin = "round";
+    for (const mark of signs) {
+      const paper = new Path2D("M-42 -24 L40 -26 L43 20 L37 26 L-40 25 Z");
+      brush.lineWidth = 5;
+      brush.strokeStyle = dark;
+      brush.stroke(paper);
+      brush.fillStyle = tint;
+      brush.fill(paper);
+      brush.fillStyle = dark;
+      brush.fill(new Path2D("M-37 -19 L35 -20 L37 17 L33 21 L-35 20 Z"));
+      brush.fillStyle = tint;
+      brush.fill(new Path2D("M-32 -14 L-19 -11 L-23 -8 Z M-32 5 L-22 1 L-21 6 Z M20 9 L23 5 L32 14 Z M22 -5 L30 -11 L32 -8 Z"));
+      brush.fillStyle = "#fff4da";
+      brush.fill(new Path2D(mark));
+      brush.fillStyle = "#fff4dadb";
+      brush.fill(new Path2D("M-43 -16 L-30 -28 L-26 -24 L-40 -11 Z M27 23 L40 12 L44 17 L31 28 Z"));
+      brush.translate(signWidth, 0);
+    }
+    brush.restore();
+    // The lower half of the first hand cell holds a wristband reflection.
+    const glow = brush.createRadialGradient(haloX + 12, 56, 0, haloX + 12, 56, 12);
+    glow.addColorStop(0, "#fffbe7");
+    glow.addColorStop(.36, tint + "aa");
+    glow.addColorStop(1, tint + "00");
+    brush.fillStyle = glow;
+    brush.fillRect(haloX, 44, 24, 24);
     brush.translate(0, height);
   }
   return { atlas, id, fullWidth, stands: makeStands(id, fullWidth) };
@@ -172,7 +215,7 @@ function makeStands(id: string, fullWidth: boolean) {
 
 export function phoneLight(cue: ReturnType<typeof audienceCue>, x: number) {
   const shimmer = cue.still ? 0 : .08 * Math.sin(cue.beat * Math.PI / 4 - x / 65);
-  return clamp(.22 + shimmer + cue.level * .33 + audienceWave(cue, 0, x) * .8);
+  return clamp(.22 + shimmer + cue.level * .33 + audienceWave(cue, 0, x) * .8 + cue.clap * .42 + cue.reply * .32);
 }
 
 function paintStands(ctx: Context, canvas: HTMLCanvasElement, cue: ReturnType<typeof audienceCue>,
@@ -207,17 +250,40 @@ const fans = Array.from({ length: 4 }, (_, row) => Array.from({ length: 44 }, (_
 // Sample once per side. Real input lifts the nearest spectators first.
 // Keeping the beat and the ripple on the song clock freezes both on pause.
 export function audienceCue(state: Scene, beat: number, side: number) {
-  const still = state.reduced || state.feel.preset === "calm" || state.t < 0 ||
+  const still = state.reduced || state.feel.preset === "calm" || state.feel.crowd < .03 || state.t < 0 || !(state.speed > 0) ||
     (state.status !== "playing" && state.status !== "paused");
   const live = !still && !state.demo;
   const reaction = live ? state.crowdReaction : null;
   const applause = live ? state.applause : null;
+  // Both banks meet the sound on the same frame, including when a player
+  // earns applause just before a tempo change. Raise hands before contact.
+  const ovation = live ? state.ovation : undefined;
+  const last = ovation?.beats.at(-1);
+  const armsUp = ovation && last !== undefined ? ease(Math.min(
+    (state.t - ovation.time) / (.2 * state.speed),
+    1 + (last - state.t) / (.35 * state.speed),
+  )) : 0;
+  // Friends on the returning musician's side jump first. Give the opposite
+  // bank a moment to answer. This short reply never restarts on a seek.
+  const comeback = live ? state.recovery : undefined;
+  let reply = 0;
+  if (comeback) {
+    const first = comeback.id === "drums" || comeback.id === "keys" ? 0 : 1;
+    const age = (state.t - comeback.time) / state.speed - (side === first ? 0 : .29);
+    reply = ease(Math.min(age / .23, (.82 - age) / .59));
+  }
   // A full house keeps hands and phones up between phrases. Leave enough
   // headroom for each local player's streak and Overdrive wave.
   const carry = live ? .52 * clamp(state.concertEnergy ?? 0) : 0;
+  const elapsed = reaction ? (state.t - reaction.time) / state.speed : 0;
+  // Let a player read the design at full height before the fan lowers it.
+  const signAge = elapsed - side * .12;
+  const signEnd = reaction?.kind === "overdrive" ? 1.88 : 1.42;
   return {
-    side, still, beat: still ? 0 : beat, reaction,
-    elapsed: reaction ? (state.t - reaction.time) / state.speed : 0,
+    side, still, beat: still ? 0 : beat, reaction, reply, armsUp,
+    clap: armsUp ? clapMotion(ovation, state.t, state.speed) : 0,
+    signLift: reaction ? ease(Math.min(signAge / .32, (signEnd - signAge) / .42)) : 0,
+    elapsed,
     level: carry + (1 - carry) * (applause?.level ?? 0),
     lift: applause ? applause.lift * (.65 + (side ? .35 : -.35) * applause.side) : 0,
   };
@@ -229,15 +295,18 @@ export function audienceWave(cue: ReturnType<typeof audienceCue>, row: number, x
   return crowdWave(cue.reaction, cue.elapsed, row * .13 + x / 2320 + cue.side * .06);
 }
 
+type Prop = "baton" | "flag" | "streak" | "overdrive";
+
 // A baton follows the angle of the wrist. The pennant curls farther at
 // the free end of the cloth than at the pole.
-function handheld(ctx: Context, tint: string, flag: boolean, sway: number) {
-  const length = flag ? 65 : 38;
+function handheld(ctx: Context, tint: string, prop: Prop, sway: number, atlas: HTMLCanvasElement, side: number) {
+  const flag = prop === "flag";
+  const length = prop === "baton" ? 38 : flag ? 65 : 83;
   ctx.lineWidth = flag ? 2.2 : 5;
   ctx.beginPath();
   ctx.moveTo(0, 1);
   ctx.lineTo(0, -length);
-  if (!flag) {
+  if (prop === "baton") {
     ctx.strokeStyle = tint + "3b";
     ctx.lineWidth = 12;
     ctx.stroke();
@@ -245,7 +314,11 @@ function handheld(ctx: Context, tint: string, flag: boolean, sway: number) {
   }
   ctx.strokeStyle = tint;
   ctx.stroke();
-  if (flag) {
+  if (prop === "streak" || prop === "overdrive") {
+    const left = signX + (prop === "overdrive" ? signWidth : 0);
+    ctx.drawImage(atlas, left * 2, side * height * 2, signWidth * 2, height * 2,
+      -signWidth / 2, -length - height / 2, signWidth, height);
+  } else if (flag) {
     ctx.save();
     ctx.translate(0, -length);
     const tip = 4 + sway * 6;
@@ -279,8 +352,8 @@ function handheld(ctx: Context, tint: string, flag: boolean, sway: number) {
 // Solve a two-link arm from shoulder to wrist. The elbow folds outward as
 // hands come together overhead. Keep the phone upright through the sway.
 function raise(ctx: Context, atlas: HTMLCanvasElement, side: number, tint: string, direction: number,
-  hand: number, reach: number, sway: number, clap: number, prop?: "flag" | "baton") {
-  const x = 34 + (hand === 2 ? -31 + 19 * clap : -12 + direction * sway * 14) * reach;
+  hand: number, reach: number, sway: number, gap: number, gleam: number, prop?: Prop) {
+  const x = 34 + (hand === 2 ? -31 + 19 * gap : -12 + direction * sway * 14) * reach;
   const y = 33 - 62 * reach;
   const dx = x - 15, dy = y - 22;
   const bend = Math.sqrt(Math.max(0, 28 ** 2 / (dx * dx + dy * dy) - .25));
@@ -298,10 +371,16 @@ function raise(ctx: Context, atlas: HTMLCanvasElement, side: number, tint: strin
   ctx.stroke();
   ctx.translate(x, y);
   ctx.rotate(hand === 2 ? -.07 : sway * direction * (hand === 3 ? .09 : .29));
-  if (prop) handheld(ctx, tint, prop === "flag", sway);
+  if (prop) handheld(ctx, tint, prop, sway, atlas, side);
   else ctx.drawImage(atlas, 2 * (profiles.length * width + hand * 24), side * height * 2, 48, 72, -12, -headY, 24, 36);
   ctx.fillStyle = tint;
   ctx.fillRect(-4, 2, 8, 2.6);
+  if (gleam > 0) {
+    ctx.globalAlpha *= gleam;
+    ctx.drawImage(atlas, 2 * haloX, (side * height + 44) * 2, 48, 48, -12, -9, 24, 24);
+    ctx.fillStyle = "#fffbe8";
+    ctx.fillRect(-4, 2, 8, 2.6);
+  }
   ctx.restore();
 }
 
@@ -324,46 +403,60 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
     ctx.save();
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     const bank = audienceCue(state, cue.beatPosition, side);
-    const { beat, still, level, lift } = bank;
+    const { beat, still, level, lift, reply, armsUp, clap } = bank;
+    const gleam = state.feel.lights * Math.max(clap, reply * .58);
     if (stands) paintStands(ctx, stands, bank, gesture, fullWidth);
     // In the concert film the pit spans the whole stage. Only the first
     // rows reach the bottom of this crop, so skip the hidden spectators.
     for (let row = 0; row < (fullWidth ? 3 : fans.length); row++) {
       const count = Math.max(4, Math.round(population * (fullWidth ? 1.45 : 1) / (1 + .54 * row)));
+      const signSeat = Math.floor(count * (fullWidth ? .19 : .27));
       for (let i = 0; i < count; i++) {
         const p = fans[row][i + side * 22];
         const s = p.size;
         const x = (i + p.x) * (fullWidth ? 720 : 515 - row * 62) / count;
         // Keep every moving wrist inside its wing, even in the front row.
         const flag = gesture === "flags" && row === 1 && (i === (count > 4 ? 1 : 0) || (fullWidth && i === 8));
-        const wing = fullWidth || x + (flag ? 125 : 60) * s < 340;
+        const holder = row === 0 && i === signSeat;
+        const wing = fullWidth || x + (flag || holder ? 125 : 60) * s < 340;
         const wave = wing ? audienceWave(bank, row, x) * crowd : 0;
         const roll = wing && level ? level * (.5 + .5 * Math.cos(tau * (beat / 8 - row * .07 - x / 900 - side * .25))) ** 4 : 0;
-        const response = wing ? clamp(wave + .52 * roll + .28 * lift) : 0;
+        const response = wing ? clamp(wave + .52 * roll + .28 * lift + .75 * reply + .22 * armsUp + .3 * clap) : 0;
         const sway = still ? 0 : Math.sin(beat * Math.PI / 2 + p.phase);
         const nod = still ? 0 : Math.cos(beat * tau * p.tempo + p.phase * .42);
         const bounce = nod * s * (1.3 + cue.lift + response * 2) + response * 26;
         const y = 538 + (id === "garage" ? 40 : 0) + row * 86 + p.y + x * .045 - bounce;
         const drift = x + sway * s * (1.7 + 2.3 * response);
-        const baton = gesture === "batons" && (p.hand === 1 || (row === 0 && i % 4 === 0));
+        // Leave a pair of free hands in front of every bank, even when
+        // props are up and a wide concert shot crops the nearest rows.
+        const clapper = row === 0 && (i === signSeat + 1 || i % 5 === 1);
+        const baton = gesture === "batons" && !clapper && (p.hand === 1 || (row === 0 && i % 4 === 0));
         const base = flag ? .18 : baton ? .16 : (gesture === "friends" ? .28 : .37) - p.threshold * 1.35;
-        const raised = wing ? clamp(base + .72 * level + .62 * wave) : 0;
+        const participation = clamp(base + .72 * level + .62 * wave + .65 * reply);
+        const raised = !wing ? 0 : holder ? bank.signLift : Math.max(participation, armsUp);
         if (raised > .04) {
           const reach = Math.min(1, raised * 2.6);
           ctx.save();
           ctx.translate(drift, y);
           ctx.scale(s, s);
           let hand = p.hand;
-          if (flag || baton) hand = 0;
-          else if (gesture === "applause" && i % 3) hand = 2;
+          if (holder || flag || baton) hand = 0;
+          else if (clapper || (gesture === "applause" && i % 3)) hand = 2;
           else if (gesture === "phones" && i % 3 === 0) hand = 3;
+          else if (hand === 0 || (i + row) % 3 === 2) hand = 2;
           if (hand === 2) {
-            const clap = Math.max(0, Math.abs(Math.cos(beat * Math.PI * .5 + p.phase * .045)) - .14);
-            raise(ctx, atlas, side, colors[side], -1, 2, reach, sway, clap);
-            raise(ctx, atlas, side, colors[side], 1, 2, reach, sway, clap);
+            // Replace the idle backbeat, even in the rows nearest the
+            // camera. Closed palms meet exactly at each recorded clap.
+            const idle = Math.max(0, Math.abs(Math.cos(beat * Math.PI * .5 + p.phase * .045)) - .14);
+            const gap = idle * (1 - armsUp) + armsUp * (1 - clap);
+            raise(ctx, atlas, side, colors[side], -1, 2, reach, sway, gap, gleam);
+            raise(ctx, atlas, side, colors[side], 1, 2, reach, sway, gap, gleam);
+          } else if (holder) {
+            ctx.globalAlpha *= ease(raised * 1.6);
+            raise(ctx, atlas, side, colors[side], 1, 0, raised, sway * .58, 0, gleam, bank.reaction?.kind);
           } else {
-            const pump = .84 + .09 * nod + .07 * response;
-            raise(ctx, atlas, side, colors[side], flag && i < 2 ? 1 : p.direction, hand, reach * pump, sway, 0,
+            const pump = (.84 + .09 * nod + .07 * response) * (1 - armsUp) + (.72 + .28 * clap) * armsUp;
+            raise(ctx, atlas, side, colors[side], flag && i < 2 ? 1 : p.direction, hand, reach * pump, sway, 0, gleam,
               flag ? "flag" : baton ? "baton" : undefined);
           }
           ctx.restore();
@@ -374,7 +467,7 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
         if (bottom < 900) {
           const waist = (p.profile % 2 ? 24 : 28) * s;
           ctx.fillStyle = dark;
-          ctx.fillRect(drift - waist, bottom - 1, 2 * waist, 46 * s);
+          ctx.fillRect(drift - waist, bottom - 1, 2 * waist, 901 - bottom);
         }
         const visible = Math.min(height, headY + (900 - y) / s);
         ctx.drawImage(atlas, p.profile * width * 2, side * height * 2, width * 2, visible * 2,

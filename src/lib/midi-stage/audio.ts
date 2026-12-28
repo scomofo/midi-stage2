@@ -5,6 +5,7 @@ import type { MusicEnergy } from "./concert-cues";
 import { defaultStemMix, stemGain, type StemMix } from "./stem-mix";
 import { PitchStretch } from "./pitch-stretch";
 import { knockBuffer } from "./door-knock";
+import { handclapBuffer } from "./handclap";
 import { BandTone, stagePan } from "./band-tone";
 import { StageMix } from "./stage-mix";
 import { kitHit, renderKit } from "./stage-kit";
@@ -15,6 +16,7 @@ type Event = {
   time: number;
   cheer?: { duration: number; intensity: number };
   stomp?: { room: string; velocity: number };
+  clap?: number;
   click?: boolean;
   accent?: boolean;
   type?: Instrument;
@@ -52,6 +54,7 @@ export class AudioEngine {
   private audience?: AudioBuffer;
   private audienceRequested = false;
   private stomp?: { room: string; buffer: AudioBuffer };
+  private readonly hands: AudioBuffer[] = [];
   private activeCrowd: { voice: Voice; until: number; strength: number } | null = null;
   private stemGains = new Map<Instrument, GainNode>();
   private stemTracks: Instrument[] = [];
@@ -371,6 +374,30 @@ export class AudioEngine {
     src.start(start);
   }
 
+  // Only four contacts per response. Schedule the entire reply against
+  // the transport so a slow frame cannot shift the audible beat.
+  clapAlong(beats: readonly number[], seek = 0) {
+    if (!this.running) return;
+    beats.forEach((time, i) => {
+      if (time >= seek) this.crowdClap(i, this.origin + time / this.speed);
+    });
+  }
+
+  crowdClap(index: number, at: number) {
+    const ctx = this.ctx, bus = this.buses.crowd;
+    if (!ctx || ctx.state !== "running" || !bus || !this.crowdLevel || !this.volume ||
+        !Number.isFinite(at) || at < ctx.currentTime - .07) return;
+    const src = ctx.createBufferSource();
+    const variant = index % 2;
+    src.buffer = this.hands[variant] ??= handclapBuffer(ctx, variant);
+    const gain = ctx.createGain();
+    gain.gain.value = index === 3 ? .65 : .52;
+    src.connect(gain);
+    gain.connect(bus);
+    this.track(src, gain, at);
+    src.start(at);
+  }
+
   crowdCheer(duration: number, intensity: number, at?: number) {
     const bus = this.buses.crowd;
     if (!this.ctx || this.ctx.state !== "running" || !this.noise || !bus || this.crowdLevel === 0 || this.volume === 0
@@ -628,6 +655,7 @@ export class AudioEngine {
       const at = this.origin + e.time / this.speed;
       if (at < this.ctx.currentTime - 0.07) continue;
       if (e.cheer) this.crowdCheer(e.cheer.duration, e.cheer.intensity, at);
+      else if (e.clap != null) this.crowdClap(e.clap, at);
       else if (e.stomp) this.crowdStomp(e.stomp.room, e.stomp.velocity, at);
       else if (e.click) this.click(at, e.accent);
       else if (e.type != null && e.pitch != null) {

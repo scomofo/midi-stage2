@@ -1,6 +1,12 @@
 export const TIMING_CENTER_MS = 20;
 export const MIN_TIMING_HITS = 8;
 
+// Subtraction on the song clock can put an exact 20 ms hit just past the edge.
+export function timingBand(offset: number) {
+  const edge = TIMING_CENTER_MS + 1e-5;
+  return offset < -edge ? "early" : offset > edge ? "late" : "centered";
+}
+
 export type TimingSummary = {
   count: number;
   early: number;
@@ -18,11 +24,10 @@ export function summarizeTiming(offsets: readonly number[]): TimingSummary {
   let early = 0;
   let centered = 0;
   let late = 0;
-  // Subtracting song-clock values can put an exact 20 ms hit just over the edge.
-  const edge = TIMING_CENTER_MS + 1e-5;
   for (const offset of samples) {
-    if (offset < -edge) early++;
-    else if (offset > edge) late++;
+    const band = timingBand(offset);
+    if (band === "early") early++;
+    else if (band === "late") late++;
     else centered++;
   }
 

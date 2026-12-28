@@ -639,6 +639,9 @@ export function SessionOverlay({
                   </Button>
                   {bestTake && bestTake !== results.take &&
                     <Button variant="ghost" size="sm" type="button" disabled={busy} onClick={() => onWatch(bestTake)}>Watch best take</Button>}
+                  {results.take.ovations?.length ? <span className="session-footnote">
+                    The crowd joined in at {formatTime(results.take.ovations[0]!.beats[0]! / results.speed)}.
+                  </span> : null}
                   <span role="status">{results.takeSaved ? "Best take saved on this device."
                     : results.takeSaved === false || !results.bestSaved ? "Replay available here until you leave these results."
                     : bestTake === results.take ? "Saving your best take…" : "Watch this take before leaving the results."}</span>

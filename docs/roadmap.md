@@ -6,8 +6,8 @@
 | 1a | Poster typography from House Lights to replay | Implemented, awaiting player feedback |
 | 1b | Menu controls, icons, focus and motion | Implemented, awaiting player feedback |
 | 2 | More accurate highways for imported songs | Implemented, awaiting player feedback |
-| 3 | Band performance, crowd reactions and feedback on player timing | Next |
-| 4 | Career progression and reasons to revisit venues | Planned |
+| 3 | Band performance, crowd reactions and feedback on player timing | Implemented, awaiting player feedback |
+| 4 | Career progression and reasons to revisit venues | Next |
 | 5 | Final controller, accessibility and performance checks | Planned |
 
 ## 1a and 1b. Desktop playtest
@@ -42,3 +42,14 @@ The next playtest should include a live drummer, a quiet intro and a dense
 mix. Track which attacks players correct and whether the count-in helps them
 find the first beat. The audio importer still estimates a single count-in
 tempo. The MIDI importer follows an explicit tempo map.
+
+## 3. Live performance
+
+The band cues entrances and responds to the player who earned the audience's
+four claps. A live gauge shows timing beside the grade. Replays remember
+the moment and offer a shortcut back to it. See [concert graphics](concert-graphics.md#reading-the-highway).
+
+Playtest **First Rehearsal** and an imported track with the crowd on, then
+try **Calm**. Look for players correcting early or late hits on their own.
+Check whether they can follow the next note during a streak or a crowd
+response. Watch the saved take and compare the four claps after a seek.

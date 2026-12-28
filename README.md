@@ -4,8 +4,8 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · Imported MIDI can now change tempo.
-You can also hear and edit the rhythm highway generated from a recording.
+[Development roadmap](docs/roadmap.md) · The band now moves together on strong
+entrances. The crowd can clap along to your playing, including on imported songs.
 
 ## Play House Lights
 
@@ -201,7 +201,11 @@ The setlist, stage finder and section practice all include your earned tracks.
 
 **Focus stage** gives the band and highways the full width of the window.
 Play **Open Stage** to see the camera move from keys to guitar and drums.
-Hit a clean phrase and the crowd joins in. The strike line stays put.
+For an easier start, choose **First Rehearsal** with Keys. Alternate A and S.
+Hold each until its tail passes. The diamond shows your last hit and the
+short marks show the previous five. Land four consecutive attacks within
+20 ms of their targets to get the audience clapping. After the set, choose
+**Watch performance → Crowd response** to see the moment again.
 Switch off **The room → Concert camera** to keep a wide view of the band.
 Choose **The room → Calm** for a still stage, or switch off **Tour scenery**
 to play in the original club. See [World Tour graphics](docs/concert-graphics.md)

@@ -1,5 +1,6 @@
 import { SIGNATURE_DURATION } from "./band-cues";
-import { tempoAt } from "./tempo-clock.ts";
+import { preceding } from "./concert-cues";
+import { beatsBetween, tempoAt } from "./tempo-clock.ts";
 import type { Strike } from "./concert-direction";
 import { clamp, lowerBound } from "./engine";
 import { PlayingHand } from "./playing-hand";
@@ -9,7 +10,7 @@ import type { Instrument, Note } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
   "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds" | "signature" |
-  "crowdReaction" | "recovery">;
+  "crowdReaction" | "recovery" | "ovation">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
 // playback seconds, so a slower practice tempo spaces the strokes farther apart.
@@ -29,6 +30,99 @@ function authoredFret(notes: Note[] | undefined, time: number | undefined, pitch
 const phase = { keys: 0.4, drums: 1.5, guitar: 2.8, bass: 4.4 };
 const sway = { keys: 0.031, drums: 0.025, guitar: 0.069, bass: 0.057 };
 const approach = 0.105;
+
+type Arrival = { time: number; force: number };
+const arrivals = new WeakMap<Frame["song"], Arrival[]>();
+
+// Index score accents once per arrangement or practice slice. The band
+// takes a breath for a real entrance, never for an empty bar of count-off.
+// Preserve section cues ahead of nearby bar lines on densely marked imports.
+function scoreAccents(song: Frame["song"]) {
+  const cached = arrivals.get(song);
+  if (cached) return cached;
+  const accents: Arrival[] = [];
+  let section = 0;
+  function mark(time: number, change: boolean) {
+    if (time < 0 || time >= song.duration || time - (accents.at(-1)?.time ?? -Infinity) < 1.9) return;
+    if (!change && (song.sections[section]?.time ?? Infinity) - time < 1.9) return;
+    let voices = 0;
+    let anchor = time;
+    for (const part of song.parts) {
+      const note = part.notes[lowerBound(part.notes, time - 0.06)];
+      if (!note || note.time > time + 0.14) continue;
+      // A tap lane has an estimated count-in. Stay on its real attacks.
+      if (song.matching === "rhythm") anchor = note.time;
+      voices++;
+    }
+    if (voices && anchor - (accents.at(-1)?.time ?? -Infinity) >= 1.9) {
+      accents.push({ time: anchor, force: change ? 1 : Math.min(0.8, 0.34 + voices * 0.12) });
+    }
+  }
+  for (const beat of song.beats) {
+    if (!beat.bar) continue;
+    while (song.sections[section]?.time <= beat.time) mark(song.sections[section++].time, true);
+    mark(beat.time, false);
+  }
+  for (; section < song.sections.length; section++) mark(song.sections[section].time, true);
+  arrivals.set(song, accents);
+  return accents;
+}
+
+// Pick one cue for all four rigs. Bound the motion at extreme tempos,
+// while keeping the entrance itself on the exact authored downbeat.
+export function bandAccent(state: Frame) {
+  if (state.reduced || state.feel.preset === "calm" || state.t < 0 || !(state.speed > 0)
+    || (state.status !== "playing" && state.status !== "paused")) return null;
+  const accents = scoreAccents(state.song);
+  const cue = accents[preceding(accents, state.t + 0.65 * state.speed)];
+  if (!cue) return null;
+  const age = (state.t - cue.time) / state.speed;
+  if (age > 0.82) return null;
+  const beats = Math.abs(beatsBetween(state.song, cue.time, state.t));
+  const phase = Math.sign(age) * clamp(beats, Math.abs(age) / 0.72, Math.abs(age) / 0.36);
+  if (phase < -0.9 || phase > 1.12) return null;
+  return { phase, force: cue.force * ease(state.t / (0.1 * state.speed)) };
+}
+
+const stageOrder = { keys: 0, drums: 1, guitar: 2, bass: 3 };
+const shoulder = { keys: 0.054, drums: 0.035, guitar: 0.14, bass: 0.114 };
+
+// Dex cues the others with his head. The strings wind back, drop together
+// and lift their necks on the rebound. Keep the planted rigs at zero dip.
+function downbeat(state: Frame, id: Instrument, accent: ReturnType<typeof bandAccent>) {
+  let lean = 0, nod = 0, dip = 0;
+  const strings = id === "guitar" || id === "bass";
+  if (accent) {
+    const { phase: p, force } = accent;
+    const prepare = ease((p + (id === "drums" ? 0.9 : 0.56)) / (id === "drums" ? 0.52 : 0.33))
+      * ease(-p / 0.23);
+    const drop = ease((p + 0.22) / 0.29) * ease((0.53 - p) / 0.46);
+    const release = ease((p - 0.14) / 0.43) * ease((1.12 - p) / 0.55);
+    const lag = id === "drums" ? 0 : id === "bass" ? 0.13 : 0.08;
+    const snap = ease((p + 0.18 - lag) / 0.25) * ease((0.47 - p + lag) / 0.4);
+    lean = force * shoulder[id] * (drop - 0.46 * prepare - 0.7 * release);
+    nod = force * (0.24 * snap - (id === "drums" ? 0.32 : 0.16) * prepare - 0.14 * release);
+    if (strings) dip = (id === "bass" ? 22 : 12) * force * drop;
+  }
+  // The player takes the first clap. On the second, the band leans in
+  // towards their side of the stage. Follow the recorded clap positions.
+  const cue = state.ovation;
+  if (cue && !state.demo && state.t >= cue.time) {
+    const lead = cue.id === id;
+    const i = lead ? 0 : 1;
+    const peak = cue.beats[i];
+    const start = Math.max(lead ? cue.time : cue.beats[0], peak - 0.24 * state.speed);
+    const end = Math.min(cue.beats[i + 1], peak + 0.47 * state.speed);
+    if (state.t >= start && state.t < end && peak > start) {
+      const answer = ease((state.t - start) / (peak - start)) * ease((end - state.t) / (end - peak));
+      const side = lead ? (stageOrder[id] < 2 ? 1 : -1) : Math.sign(stageOrder[cue.id] - stageOrder[id]);
+      lean = lean * (1 - answer) + side * shoulder[id] * answer;
+      nod = nod * (1 - answer) + (lead ? -0.28 : 0.26) * answer;
+      if (strings && !lead) dip = Math.max(dip, 15 * answer);
+    }
+  }
+  return { lean, nod, dip };
+}
 
 // A quick nod from the player who regained the beat, answered by the
 // rhythm section and then the rest of the band. Streaks and Overdrive
@@ -104,7 +198,7 @@ export function signaturePose(id: Instrument, cue: Frame["signature"], t: number
 
 /** The song clock freezes every joint on pause. The only wall-time gesture
  * is the key check before a song starts, when there is no running clock. */
-export function bandMotion(state: Frame, id: Instrument, beat: number) {
+export function bandMotion(state: Frame, id: Instrument, beat: number, accent = bandAccent(state)) {
   if (state.reduced || state.feel.preset === "calm" || state.t < 0) return null;
   const live = state.status === "playing" || state.status === "paused";
   const player = state.players.find(p => p.enabled && p.id === id);
@@ -243,10 +337,13 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
   const free = 1 - (move?.light ?? 0);
   const groove = live ? Math.sin((beat - 0.12) * Math.PI) : 0;
   const push = phrase * 0.7 + follow * 0.58 - held * 0.26 + groove * 0.31;
-  const lean = sway[id] * drive * push + response.lean * free + (move?.lean ?? 0);
+  const pose = live ? downbeat(state, id, accent) : { lean: 0, nod: 0, dip: 0 };
+  const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
+  const lean = clamp(sway[id] * drive * push + (response.lean + pose.lean) * free, -limit, limit) + (move?.lean ?? 0);
+  const dip = (move?.dip ?? 0) + pose.dip * free;
   const nod = clamp(drive * (pulse * 0.048 + follow * 0.107 - phrase * 0.038 - held * 0.041)
-    + response.nod * free + (move?.nod ?? 0), -0.41, 0.35);
-  return { lean, nod, left, right, snare, kick, tom, reboundL, reboundR, ringL, ringR, pick, swing,
+    + (response.nod + pose.nod) * free + (move?.nod ?? 0), -0.41, 0.35);
+  return { lean, nod, dip, left, right, snare, kick, tom, reboundL, reboundR, ringL, ringR, pick, swing,
     travelL: handL.travel(), travelR: handR.travel(), impact, held, follow, feature, move };
 }
 

@@ -31,7 +31,8 @@ class TestSource extends TestNode {
   playbackRate = parameter();
   onended: ((event: Event) => void) | null = null;
   stops: number[] = [];
-  start(_when: number, offset = 0) { this.offset = offset; }
+  started = 0;
+  start(when: number, offset = 0) { this.started = when; this.offset = offset; }
   stop(time: number) { this.stops.push(time); }
 }
 
@@ -78,6 +79,34 @@ function fixture() {
 }
 
 describe("crowd audio", () => {
+  it("queues only future claps at the scaled tempo, routes through the crowd bus and cancels on pause", () => {
+    const { engine, sources, context, crowd, gains } = fixture();
+    engine.running = true;
+    engine.speed = .5;
+    engine.origin = 4;
+    const beats = [2.5, 3.2, 3.5, 3.8];
+    engine.clapAlong(beats);
+    assert.equal(sources.length, 0);
+    engine.setCrowdLevel(.7);
+    engine.clapAlong(beats, 3);
+    assert.deepEqual(sources.map(s => s.started), [10.4, 11, 11.6]);
+    assert.ok(gains.every(g => g.destinations[0] === crowd));
+    assert.equal(sources[0]!.buffer, sources[2]!.buffer);
+    assert.notEqual(sources[0]!.buffer, sources[1]!.buffer);
+    const wave = sources[0]!.buffer!;
+    for (const channel of [0, 1]) {
+      const samples = wave.getChannelData(channel);
+      assert.ok(samples.some(sample => sample > .1));
+      assert.ok(samples.every(sample => Math.abs(sample) < 1));
+      assert.ok(Math.abs(samples.at(-1)!) < 1e-5);
+    }
+    assert.notDeepEqual(wave.getChannelData(0), wave.getChannelData(1));
+    engine.stop();
+    assert.ok(sources.every(source => source.stops[0] === context.currentTime + .05));
+    engine.clapAlong(beats, 3.4);
+    assert.equal(sources.length, 3);
+  });
+
   it("keeps rally taps on the crowd bus, changes rooms and cuts sound on pause", () => {
     const { engine, context, sources, crowd, gains } = fixture();
     engine.crowdStomp("garage", 82);

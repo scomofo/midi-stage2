@@ -1,4 +1,4 @@
-import { bandMotion, signaturePose, type BandMotion } from "./band-motion";
+import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
 import { preceding } from "./concert-cues";
@@ -6,6 +6,7 @@ import { makeDrumKit, playCymbals, playDrums } from "./drum-kit";
 import { makeFretHand, playFretHand } from "./fret-hand";
 import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
 import { LIVE_ID } from "./house-encore";
+import { clapMotion } from "./ovation";
 import { PERFORMER_CELLS } from "./performer-assets";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
@@ -63,8 +64,8 @@ const FIGURES = [
     neck: [307, 188],
     head: "M272 85H387V192L345 197Q343 205 332 203Q323 201 303 181L291 168H272Z",
     hairline: "M272 85H387V193L344 198L334 198L321 189L298 165Q290 158 287 165L272 168Z",
-    torso: "M125 70H669V369L374 394L372 429L280 439L250 483H196V505H125Z",
-    base: "M0 502H198V466H238L270 428L344 416L386 370L768 383V768H0Z",
+    torso: "M125 70H669V369L374 394L372 424L302 430Q232 520 182 433H125Z",
+    base: "M0 535H185L201 505L204 468H234Q256 463 270 444L298 422L344 416L386 370L768 383V768H0Z",
     arms: ["M177 329 Q192 303 210 314 Q216 326 223 331 Q228 340 237 346 Q250 371 246 380 Q244 385 239 385 Q235 392 222 390 L218 387 Q211 390 207 375 Q201 362 200 347Z"],
   },
 ] as const;
@@ -341,11 +342,37 @@ function riser(ctx: Context, tint: string, level: number) {
 
 type Figure = typeof FIGURES[number];
 
+// The lead runs from the moving jack to a point behind Sol's planted knee.
+// Keep the bend slack through his dip instead of splitting it at the hip.
+function bassCable(ctx: Context, motion: BandMotion) {
+  const x = 303 - 125 * Math.cos(motion.lean);
+  const y = 421 - 125 * Math.sin(motion.lean) + motion.dip;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.bezierCurveTo(x - 2, y + 28, 166 - motion.dip * 0.7, 506, 216, 509);
+  ctx.strokeStyle = "#131114";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = "#433429";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(210, 439);
+  ctx.lineTo(275, 417);
+  ctx.quadraticCurveTo(257, 481, 204, 486);
+  ctx.closePath();
+  ctx.fillStyle = "#161111";
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: Rig, motion: BandMotion | null) {
   const cell = atlas.naturalWidth / 2;
   const [col, row] = PERFORMER_CELLS[figure.id];
   ctx.save();
   if (motion && pose.texture) {
+    if (figure.id === "bass") bassCable(ctx, motion);
     ctx.clip(pose.base);
     if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
     ctx.clip(pose.body, "evenodd");
@@ -354,7 +381,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
   ctx.restore();
   if (motion && pose.texture) {
     ctx.save();
-    if (motion.move?.dip) ctx.translate(0, motion.move.dip);
+    if (motion.dip) ctx.translate(0, motion.dip);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     ctx.save();
     ctx.clip(pose.body, "evenodd");
@@ -393,7 +420,7 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     if (actor !== id && actor !== partner) continue;
     const move = signaturePose(actor, cue, t, 1, 100);
     const motion: BandMotion = {
-      move, lean: move?.lean ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
+      move, lean: move?.lean ?? 0, dip: move?.dip ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0,
@@ -462,6 +489,16 @@ function liveWall(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: R
   ctx.restore();
 }
 
+// Follow the performer even when camera cuts are disabled. The beam holds
+// between claps so fast phrases read as one sustained spotlight.
+export function ovationSpotlight(state: Pick<DrawState, "ovation" | "t" | "speed" | "status" | "reduced" | "feel">, id: Instrument) {
+  const { ovation: cue, t, speed, feel } = state;
+  if (state.reduced || feel.preset === "calm" || !feel.lights || !cue || cue.id !== id ||
+    !(speed > 0) || t < 0 || (state.status !== "playing" && state.status !== "paused")) return 0;
+  const fade = Math.max(0, Math.min(1, (t - cue.time) / (0.2 * speed), (cue.beats[3] + 0.35 * speed - t) / (0.35 * speed)));
+  return feel.lights * fade * fade * (3 - 2 * fade) * (1.12 + 0.32 * clapMotion(cue, t, speed));
+}
+
 export function paintTourBand(
   ctx: Context,
   w: number,
@@ -483,6 +520,7 @@ export function paintTourBand(
   const feature = moving ? state.feature?.amount ?? 0 : 0;
   const chorus = focus === "band";
   const pulse = moving ? Math.exp(-6 * (beat % 1)) : 0;
+  const accent = bandAccent(state);
   // Pull down the back wall during solos, leaving the lanes untouched.
   if (lights) {
     const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.41);
@@ -499,18 +537,18 @@ export function paintTourBand(
   for (let i = 0; i < FIGURES.length; i++) {
     const figure = FIGURES[i];
     const drums = figure.id === "drums";
-    const motion = bandMotion(state, figure.id, beat);
+    const motion = bandMotion(state, figure.id, beat, accent);
     const attack = motion?.impact ?? 0;
     const move = motion?.move?.light ?? 0;
     const featured = Math.max(motion?.feature ?? 0, move);
     const lead = focus === figure.id;
     const { center, floor, size } = bandMark(w, h, figure.id);
-    const accent = Math.max(attack, (motion?.held ?? 0) * 0.48);
+    const noteLight = Math.max(attack, (motion?.held ?? 0) * 0.48);
     const color = colors[i % 2];
     const tint = lead ? (figure.id === "keys" ? "#ffe097" : "#8beaff") : color;
     const base = lead ? 1 : solo || focus === "break" ? 0.12 : chorus ? 0.79 : 0.43;
     const wash = base * (1 - feature) + 0.24 * feature + 0.76 * featured;
-    const power = lights * (wash * (1 + pulse * 0.24) + accent * (lead ? 0.6 : 0.28));
+    const power = lights * (wash * (1 + pulse * 0.24) + noteLight * (lead ? 0.6 : 0.28));
     spotlight(ctx, w * figure.lamp / 1440, h * 32 / 790, center, floor, size * 0.38, tint, power);
     if (move && lights) {
       const lamp = center + (figure.lamp < 720 ? 1 : -1) * size * 0.66;
@@ -522,6 +560,11 @@ export function paintTourBand(
       spotlight(ctx, w * lamp / 1440, h * 26 / 790, center, floor, size * 0.39, "#fff7da", power * 0.82 * special);
     }
     const pose = rig[i];
+    const ovation = ovationSpotlight(state, figure.id);
+    if (ovation) {
+      const lamp = w * [375, 617, 823, 1065][i] / 1440;
+      spotlight(ctx, lamp, h * 0.033, center, floor, size * 0.44, "#ffcf83", ovation);
+    }
     if (videoWall && motion?.feature && (state.activeVenue?.id === "world-arena" || state.activeVenue?.id === "amphitheater")) {
       liveWall(ctx, atlas, figure, pose, motion, tint, w, h, lights);
     }
@@ -539,7 +582,7 @@ export function paintTourBand(
     }
     drawMusician(ctx, atlas, figure, pose, motion);
     if (drums) drumLogo(ctx, motion?.kick ?? 0, tint, lights);
-    if (solo && !lead) pool(ctx, "#060b1d", 384, 378, 510, 543, 0.54 * lights * (1 - featured));
+    if (solo && !lead) pool(ctx, "#060b1d", 384, 378, 510, 543, 0.54 * lights * (1 - Math.max(featured, Math.min(1, ovation))));
     if (special || chorus) {
       const amount = chorus ? power : power * special;
       pool(ctx, "#fff2ca", 336, 174, 151, 126, amount * 0.14);

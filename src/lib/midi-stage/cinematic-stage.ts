@@ -16,7 +16,7 @@ export function bandMark(w: number, h: number, id: Instrument) {
   };
 }
 
-type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive">;
+type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation">;
 
 /** Resolve from song position alone, so a seek has the same framing as a
  * continuous take. Reserve the apron for the front rows in ensemble shots.
@@ -24,7 +24,7 @@ type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel
 export function replayFrame(w: number, h: number, state: Scene) {
   const width = w * 1.36, height = h * 1.88;
   const moving = !state.reduced && state.feel.preset !== "calm" && state.feel.camera !== false
-    && state.tour !== false && !state.overdriveActive;
+    && state.tour !== false && !state.overdriveActive && !state.ovation;
   const shot = moving ? concertShot(state.song, state.t, state.speed, state.feel.preset === "arena") : null;
   const lead = shot?.feature;
   if (lead && lead.amount >= 0.62) {

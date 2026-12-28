@@ -232,6 +232,9 @@ export function FeelPanel({
           <div className="grid grid-cols-1 gap-3">
             <SliderRow label="LIGHTS" value={feel.lights} onChange={(lights) => patch({ lights })} />
             <SliderRow label="CROWD" value={feel.crowd} onChange={(crowd) => patch({ crowd })} />
+            {feel.tour !== false && feel.crowd >= .03 && feel.preset !== "calm" && (
+              <p className="text-sm text-muted motion-reduce:hidden">Land four notes in a row within 20 ms of the strike line to get the crowd clapping.</p>
+            )}
             <SliderRow label="TRAILS" value={feel.trails} onChange={(trails) => patch({ trails })} />
           </div>
           <div className="flex flex-col gap-2">
@@ -362,7 +365,7 @@ export function FeelPanel({
             />
             <ToggleRow
               label="Grade callouts"
-              hint="PERFECT / GREAT sitting over the highway."
+              hint="Show the grade and how early or late you played."
               on={feel.callouts}
               onToggle={() => {
                 patch({ callouts: !feel.callouts });

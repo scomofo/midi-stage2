@@ -72,7 +72,9 @@ A practice section starts with the same lighting cue as the full song.
   A keyboard chord can move both hands. A crash and kick can land together.
   Guitar strokes follow the picking guide. Played parts react to the actual
   hit time and accompaniment follows chart onsets. Use the highway for
-  precise finger positions.
+  precise finger positions. On strong entrances the drummer gives a cue,
+  the guitarist and bassist dip together and the keyboard player nods.
+  An earned spotlight follows the musician who brought the crowd in.
   Procedural performers appear while the atlas loads and
   remain available on a decode, network or dimension error or a 15-second timeout.
 - **Audience and Overdrive.** Clean playing brings up hands, clapping and
@@ -82,6 +84,16 @@ A practice section starts with the same lighting cue as the full song.
   stereo effect from `public/audio/tour-audience.mp3` without delaying the
   count-in. Phrases use its quieter claps and Overdrive uses the full roar.
   A synthesized cheer covers slow loads and browsers that cannot decode it.
+- **Crowd response.** Four consecutive attacks by one player within 20 ms
+  of their targets earn four claps. A chord counts once. A missed or extra
+  note, broken hold, off-centre attack or gap over three seconds resets
+  the run. All players share a cooldown of at least eight seconds. The
+  response needs space for four contacts before the song ends. Fans follow
+  the beat markers, skipping very fast subdivisions. On a one-lane audio
+  import they follow the corrected hits. The player leads the first clap
+  and the others lean in on the second. The replay opens to a wide shot.
+  Each mint diamond marks a first clap. Choose **Crowd response** to
+  hear the lead-in and jump between responses. Older takes still play.
 - **Quiet modes.** Calm and system reduced motion park the band, lights and
   audience, suppress sparks and camera movement, and preserve note travel,
   judgment cues and the boost label. Beat and section cues use song time so
@@ -92,8 +104,11 @@ A practice section starts with the same lighting cue as the full song.
 In a wide solo view, the venue sits left of the highway and grades appear on
 the right. Current and upcoming chords appear below the targets when harmony
 is available. With several players, each highway carries its own player label,
-streak and multiplier. A chord gets one grade per player, with streak milestones
-shown separately.
+streak and multiplier. **The room → Grade callouts** shows the latest grade
+beside a streak. The diamond shows the latest successful attack. Small
+vertical marks show up to five earlier hits. Left is early and right is late.
+The centre band matches the results screen at ±20 ms. The displayed time
+includes input calibration at every speed. Scoring windows are unchanged.
 
 Round drum heads, wide bass targets and faceted keys distinguish parts by shape.
 Drum symbols include a kick bar, a snare dot and cymbal slashes.

@@ -1,6 +1,7 @@
 import type { Grade, Instrument, JudgeResult, Player, Song } from "./types";
 import type { ReplayCheer, ReplayNote } from "./replay-audio";
 import type { StemMix } from "./stem-mix";
+import type { Ovation } from "./ovation";
 
 export type Cue = {
   time: number;
@@ -28,6 +29,7 @@ export type Take = {
   events: Cue[];
   notes: ReplayNote[];
   cheers: ReplayCheer[];
+  ovations?: Ovation[];
   boosts: { time: number; end: number }[];
 };
 
@@ -43,6 +45,7 @@ export class TakeRecorder {
   private readonly events: Cue[] = [];
   private readonly notes: ReplayNote[] = [];
   private readonly cheers: ReplayCheer[] = [];
+  private readonly ovations: Ovation[] = [];
   private readonly boosts: Take["boosts"] = [];
   private readonly held = new Map<string, ReplayNote>();
   private overflow = false;
@@ -76,6 +79,10 @@ export class TakeRecorder {
     if (time >= 0 && !this.overflow) this.cheers.push({ time, duration, intensity });
   }
 
+  ovation(cue: Ovation) {
+    if (!this.overflow) this.ovations.push(cue);
+  }
+
   boost(time: number) {
     this.boosts.push({ time, end: Infinity });
     this.cheer(time, 1.5, 0.78);
@@ -99,6 +106,7 @@ export class TakeRecorder {
     // the song clock even when a late miss arrives during that grace period.
     return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix, ...(partner && { partner }),
       ...(song.arrangementVersion && { arrangementVersion: song.arrangementVersion }),
-      ...(crowd && { crowd }), events: this.events, notes: this.notes, cheers: this.cheers, boosts: this.boosts };
+      ...(crowd && { crowd }), ...(this.ovations.length > 0 && { ovations: this.ovations }),
+      events: this.events, notes: this.notes, cheers: this.cheers, boosts: this.boosts };
   }
 }

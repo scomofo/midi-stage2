@@ -55,6 +55,10 @@ export function validTake(t: Take, key: string, song: Song, speed: number, score
       (n.instrument === undefined || INSTRUMENTS.includes(n.instrument)) &&
       n.velocity >= 0 && n.velocity <= 127 && Number.isFinite(n.velocity) && Number.isFinite(n.duration) && n.duration >= 0) &&
     sorted(t.cheers) && t.cheers.every(c => Number.isFinite(c.duration) && c.duration > 0 && Number.isFinite(c.intensity)) &&
+    (t.ovations === undefined || (sorted(t.ovations) && t.ovations.every((cue, i, all) =>
+      INSTRUMENTS.includes(cue.id) && cue.time >= 0 && (!i || cue.time > all[i - 1]!.beats[3]!) &&
+      Array.isArray(cue.beats) && cue.beats.length === 4 && Array.from(cue.beats).every((beat, j) =>
+        Number.isFinite(beat) && beat < song.duration && beat > (j ? cue.beats[j - 1]! : cue.time))))) &&
     sorted(t.boosts) && t.boosts.every(b => Number.isFinite(b.end) && b.end >= b.time);
 }
 

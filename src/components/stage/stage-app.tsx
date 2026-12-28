@@ -88,6 +88,7 @@ import { LiveBreak } from "./live-break";
 import { catalog, replayArrangement } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
+import { OvationTracker } from "@/lib/midi-stage/ovation";
 import { BandCues } from "@/lib/midi-stage/band-cues";
 import { bestKey, TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
@@ -147,6 +148,7 @@ type Bag = {
   callouts: Callout[];
   crowdReaction: CrowdReaction | null;
   performance: ConcertPerformance;
+  ovations: OvationTracker;
   bandCues?: BandCues;
   audience?: SetCrowd;
   recorder?: TakeRecorder;
@@ -169,6 +171,10 @@ type Bag = {
   feelLane: number;
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
+
+function crowdParticipates(b: Bag) {
+  return !b.demo && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd >= .03;
+}
 
 function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], time: number, combo?: number) {
   if (b.status !== "playing" || b.demo) return;
@@ -428,6 +434,7 @@ export function StageApp() {
       callouts: [],
       crowdReaction: null,
       performance: new ConcertPerformance(),
+      ovations: new OvationTracker(),
       energy: 0.35,
       trauma: 0,
       reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -469,6 +476,7 @@ export function StageApp() {
     b.crowdReaction = null;
     b.audience = undefined;
     b.performance = new ConcertPerformance();
+    b.ovations = new OvationTracker();
     b.bandCues = undefined;
     b.recorder = undefined;
     b.judges.clear();
@@ -521,9 +529,15 @@ export function StageApp() {
       if (landed) recordCrowdReaction(b, "streak", time, combo);
       b.bandCues?.judge(time, grade, combo);
       const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
-      if (cheer && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd > 0) {
-        b.audio.crowdCheer(0.88, 0.22 * cheer);
-        b.recorder?.cheer(time, 0.88, 0.22 * cheer);
+      if (crowdParticipates(b)) {
+        const cue = b.ovations.judge(b.song, p.id, time, b.speed, result);
+        if (cue) {
+          b.audio.clapAlong(cue.beats);
+          b.recorder?.ovation(cue);
+        } else if (cheer && !b.ovations.sample(time, b.speed)) {
+          b.audio.crowdCheer(0.88, 0.22 * cheer);
+          b.recorder?.cheer(time, 0.88, 0.22 * cheer);
+        }
       }
     }
     if (landed && [10, 25, 50, 100, 200].includes(combo)) {
@@ -1017,6 +1031,10 @@ export function StageApp() {
       });
       if (ticket !== startTicket.current || bag.current !== b || b.status !== "starting") return;
       b.status = "playing";
+      if (resuming && crowdParticipates(b)) {
+        const cue = b.ovations.sample(b.position, b.speed);
+        if (cue) b.audio.clapAlong(cue.beats, b.position);
+      }
       if (b.audience && !resuming) b.audio.crowdCheer(.95, .55 * b.audience.energy);
       setStatus("playing");
       // Save only after startup succeeds. Active tempo goals also retain the
@@ -1609,8 +1627,10 @@ export function StageApp() {
         strikes: b.performance.strikes,
         recovery: b.performance.recovery,
         signature: b.bandCues?.sample(t, b.speed),
-        applause: b.performance.sample(t, b.speed, !b.demo && !b.reduced && t >= 0 &&
-          (b.status === "playing" || b.status === "paused") && b.feel.preset !== "calm" && b.feel.tour !== false && b.feel.crowd > 0),
+        applause: b.performance.sample(t, b.speed, crowdParticipates(b) && t >= 0 &&
+          (b.status === "playing" || b.status === "paused")),
+        ovation: crowdParticipates(b) && (b.status === "playing" || b.status === "paused")
+          ? b.ovations.sample(t, b.speed) : undefined,
         pressed: b.pressed,
         reduced: b.reduced,
         feel: b.feel,

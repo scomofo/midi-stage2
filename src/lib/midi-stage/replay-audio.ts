@@ -20,6 +20,7 @@ export type ReplayAudioOptions = Backing & {
   speed: number;
   notes: readonly ReplayNote[];
   cheers?: readonly ReplayCheer[];
+  claps?: readonly number[];
   stomps?: readonly { time: number; room: string; velocity: number }[];
   volume: number;
   venueId?: string;
@@ -51,6 +52,9 @@ function eventsForSeek(opts: ReplayAudioOptions, seek: number, monitor: AudioNod
   for (const cue of opts.cheers ?? []) {
     if (cue.time >= seek && cue.time < end) events.push({ time: cue.time, cheer: cue });
   }
+  opts.claps?.forEach((time, index) => {
+    if (time >= seek && time < end) events.push({ time, clap: index % 4 });
+  });
   for (const tap of opts.stomps ?? []) {
     if (tap.time >= seek && tap.time < end) events.push({ time: tap.time, stomp: tap });
   }

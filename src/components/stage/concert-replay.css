@@ -117,6 +117,21 @@ body:has(.replay-viewer[open]) { overflow: hidden; }
   margin-left: auto;
 }
 .replay-highlight svg, .replay-highlight span { color: var(--color-tungsten); }
+@media (prefers-reduced-motion: no-preference) {
+  .replay-crowd + .replay-highlight { margin-left: 0; }
+  .replay-crowd svg, .replay-crowd span { color: var(--color-accent); }
+  .replay-clap-mark {
+    position: absolute;
+    top: 2px;
+    height: 7px;
+    width: 7px;
+    transform: translateX(-50%) rotate(45deg);
+    background: var(--color-accent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .replay-viewer .replay-crowd { display: none; }
+}
 .replay-track { position: relative; height: 50px; margin-bottom: 6px; }
 .replay-activity {
   position: absolute;

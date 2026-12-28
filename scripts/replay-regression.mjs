@@ -29,7 +29,7 @@ async function observeStudio() {
   const drawReplay = StageRenderer.prototype.drawReplay;
   StageRenderer.prototype.drawReplay = function (state) {
     drawReplay.call(this, state);
-    probe.frame = { t: state.t, status: state.status, keys: state.strikes?.keys };
+    probe.frame = { t: state.t, status: state.status, keys: state.strikes?.keys, ovation: state.ovation };
   };
   const highways = StageRenderer.prototype.paintHighways;
   StageRenderer.prototype.paintHighways = function (...args) {
@@ -56,7 +56,8 @@ async function observeStudio() {
     for (const note of judge.notes) {
       if (note.time < 30 || note.time >= 45) continue;
       const code = KEYS.keys[note.lane];
-      events.push({ type: 'keydown', time: note.time + 0.0625, code });
+      // Four centred chords, then let the rest of the chorus run late.
+      events.push({ type: 'keydown', time: note.time + (note.time < 35 ? 0 : 0.0625), code });
       events.push({ type: 'keyup', time: note.time + note.duration, code });
     }
     for (const { type, time, code } of events.sort((a, b) => a.time - b.time)) {
@@ -160,6 +161,17 @@ try {
   if (output) await page.screenshot({ path: join(output, 'replay-results.png') });
 
   await openPaused('Watch performance');
+  await button('Jump to crowd response').click();
+  await page.waitForFunction(() => window.replayCheck.frame.t >= 32.8);
+  await clickDuringPlayback('Pause replay');
+  await button('Resume replay').waitFor();
+  assert.equal((await seek(32.5)).ovation, undefined, 'three chords cannot earn four claps');
+  const earned = (await seek(34.375)).ovation;
+  assert.deepEqual(earned, { id: 'keys', time: 33.75, beats: [34.375, 35, 35.625, 36.25] });
+  if (output) await page.screenshot({ path: join(output, 'replay-clap.png') });
+  assert.equal((await seek(37)).ovation, undefined);
+  assert.deepEqual((await seek(34.375)).ovation, earned, 'rewinding restores the same crowd response');
+  await seek(1);
   const frozen = await frame();
   assert.ok(await viewer.evaluate(el => el.contains(document.activeElement)), 'Replay must own keyboard focus');
   await page.keyboard.press('Control+k');
@@ -202,6 +214,7 @@ try {
 
   await load();
   await openPaused('Watch best take');
+  assert.deepEqual((await seek(34.375)).ovation, earned, 'the saved performance retains crowd timing');
   await verifyChorus(played.hitAt);
   await button('Mute replay').click();
   await button('Unmute replay').click();

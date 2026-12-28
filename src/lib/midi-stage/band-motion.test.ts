@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bandMotion, signaturePose } from "./band-motion.ts";
+import { bandAccent, bandMotion, signaturePose } from "./band-motion.ts";
 import { ConcertPerformance } from "./concert-direction.ts";
 import { defaultPlayers, Judge, makeChart } from "./engine.ts";
 import { withPreset } from "./feel.ts";
@@ -210,6 +210,61 @@ describe("playing together", () => {
     assert.deepEqual(pose(1.33), response);
     assert.deepEqual(pose(2.51), lift);
     assert.deepEqual(bandMotion({ ...sample(2.51), status: "paused", now: 45 }, "bass", 5.02), lift);
+  });
+});
+
+describe("playing a phrase together", () => {
+  const stage = { ...frame("keys", 53), strikes: {}, song: {
+    ...song, sections: [{ time: 1, name: "Bridge" }],
+    beats: [{ time: 0, bar: true }, { time: 1, bar: true }, { time: 3, bar: true }],
+  } };
+  const pose = (t: number, id: Instrument) => bandMotion({ ...stage, t }, id, t * 2)!;
+
+  it("signals an entrance with the drummer, then drops and lifts both necks without playing a human part", () => {
+    const early = { ...stage, t: .68 };
+    const ghost = (id: Instrument) => bandMotion(early, id, 1.36, null)!;
+    assert.ok(pose(.68, "drums").nod < ghost("drums").nod - .09);
+    assert.deepEqual(pose(.68, "bass"), ghost("bass"));
+    assert.equal(pose(1, "keys").impact, 0);
+    for (const id of ["drums", "keys"] as const) assert.equal(pose(1.04, id).dip, 0);
+    for (const id of ["guitar", "bass"] as const) {
+      const drop = pose(1.04, id);
+      assert.ok(drop.dip > 10 && drop.lean > pose(1.31, id).lean);
+      assert.equal(drop.pick, 0);
+      assert.equal(pose(1.31, id).dip, 0);
+    }
+    assert.equal(bandAccent({ ...stage, t: 3 }), null, "a bar with no attacks gets no cue");
+    assert.equal(bandAccent({ ...stage, t: 1, status: "ready" }), null);
+    assert.equal(bandAccent({ ...stage, t: 1, reduced: true }), null);
+    assert.equal(bandAccent({ ...stage, t: 1, feel: withPreset("calm") }), null);
+  });
+
+  it("keeps time across a tempo change inside the pickup and follows real off-grid rhythm attacks", () => {
+    const chart = { ...stage.song, tempoMap: [{ time: 0, bpm: 120 }, { time: .875, bpm: 90 }] };
+    const at = (t: number) => bandAccent({ ...stage, t, song: chart })!;
+    assert.equal(at(.75).phase, -.4375);
+    assert.equal(at(1).phase, 0);
+    assert.equal(at(1.25).phase, .375);
+    const rhythm: Song = { ...chart, matching: "rhythm",
+      parts: [{ ...chart.parts[0], notes: [{ ...chart.parts[0].notes[0], time: 1.12 }] }] };
+    const shifted = bandAccent({ ...stage, t: 1.12, song: rhythm });
+    assert.deepEqual(shifted, { phase: 0, force: 1 });
+    assert.deepEqual(at(1), { phase: 0, force: 1 }, "a different chart with the same ID cannot change the pose");
+  });
+
+  it("acknowledges the featured musician on the first clap, then answers towards their side on the second", () => {
+    const answer = (id: Instrument, player: Instrument, t: number, paused = false) => bandMotion({
+      ...stage, t, ovation: { time: 1.8, id: player, beats: [2.1, 2.67, 3.02, 3.61] },
+      status: paused ? "paused" : "playing", now: paused ? 723 : 0,
+    }, id, t * 2)!;
+    assert.deepEqual(answer("bass", "keys", 1.76), pose(1.76, "bass"));
+    assert.ok(answer("keys", "keys", 2.1).nod < pose(2.1, "keys").nod - .2);
+    assert.deepEqual(answer("bass", "keys", 2.1), pose(2.1, "bass"));
+    const left = answer("guitar", "keys", 2.67);
+    assert.ok(left.lean < 0 && left.dip > 0 && left.nod > 0);
+    assert.ok(answer("guitar", "bass", 2.67).lean > 0);
+    assert.deepEqual(answer("guitar", "keys", 3.12), pose(3.12, "guitar"));
+    assert.deepEqual(answer("guitar", "keys", 2.67, true), left);
   });
 });
 

@@ -1,5 +1,6 @@
 import { createTourArt } from "./tour-art";
 import type { Signature } from "./band-cues";
+import type { Ovation } from "./ovation";
 import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
 import { concertLighting, paintIris } from "./concert-lighting";
 import { bandMark, replayFrame } from "./cinematic-stage";
@@ -9,6 +10,7 @@ import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
 import { laneLettering } from "./highway-type";
+import { paintTimingGauge, timingGauge } from "./timing-gauge";
 import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
 import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
@@ -72,6 +74,7 @@ export type DrawState = {
   bloom: number;
   combo: number;
   crowdReaction?: CrowdReaction | null;
+  ovation?: Ovation;
   strikes?: Strikes;
   recovery?: Recovery;
   signature?: Signature;
@@ -340,7 +343,9 @@ export class StageRenderer {
     paintIris(ctx, w, frame.height, lighting);
     if (!frame.close) {
       ctx.save();
-      ctx.translate(0, h * 0.29);
+      // The garage has no raised stands. Frame the clapping hands above
+      // the playback controls while keeping the band’s faces unobstructed.
+      ctx.translate(0, h * (state.activeVenue?.id === "garage" ? .175 : .225));
       paintTourAudience(ctx, w, h, state, this.cue, true);
       ctx.restore();
     }
@@ -366,7 +371,7 @@ export class StageRenderer {
     ctx.save();
     if (tour && !quiet && state.feel.camera !== false && (state.status === "playing" || state.status === "paused")) {
       const shot = concertShot(state.song, state.t, state.speed, state.feel.preset === "arena");
-      if (shot.feature) state = { ...state, feature: shot.feature };
+      if (shot.feature && !state.ovation) state = { ...state, feature: shot.feature };
       ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
       ctx.scale(shot.zoom, shot.zoom);
     }
@@ -1987,7 +1992,7 @@ export class StageRenderer {
 
   private paintCallouts(state: DrawState, geom: Map<Instrument, Geom>) {
     const { ctx, w, h } = this;
-    if (!state.feel.callouts) return;
+    if (!state.feel.callouts || !state.callouts.length) return;
     const wing = state.tour !== false && geom.size === 1 && w >= 1000;
     // Chords can emit several judgments in one frame. Keep one grade and one
     // milestone per player instead of stacking labels over incoming notes.
@@ -2003,8 +2008,9 @@ export class StageRenderer {
       if (!c && !milestone) continue;
       // A full-width solo highway leaves space in the right wing. On
       // smaller stages and in bands, each player gets their own apron.
-      const top = wing ? h * clamp(w / 1900, 0.54, 0.64) - 24 : g.hit + (h < 500 || geom.size > 2 ? 36 : 50);
-      const cardH = wing ? clamp(h * 0.125, 66, 86) : Math.min(54, h - 21 - top);
+      const twoRows = h >= 500 && (geom.size <= 2 || (player === "guitar" && state.song.guitarMode === "strings"));
+      const top = wing ? h * clamp(w / 1900, 0.54, 0.64) - 24 : g.hit + (twoRows ? 50 : 36);
+      const cardH = wing ? clamp(h * 0.14, 72, 90) : Math.min(60, h - 8 - top);
       // Reserve a gap even at the lower edge of the card, where the
       // projected rail comes closest on a short laptop screen.
       const distant = g.point(0, 0);
@@ -2013,70 +2019,46 @@ export class StageRenderer {
       const cardW = wing ? Math.min(290, w * 0.22, w - edge - 24) : Math.min(228, w / geom.size - 12);
       const cx = wing ? Math.max(w * 0.875, edge + 12 + cardW / 2) : g.cx;
       if (cardW < 32 || cardH < 24) continue;
-      const gradeAlpha = c ? clamp((c.until - state.now) / 0.24, 0, 1) : 0;
-      const milestoneAlpha = milestone ? clamp((milestone.until - state.now) / 0.3, 0, 1) : 0;
-      const success = c && (c.grade === "perfect" || c.grade === "great" || c.grade === "good") && Number.isFinite(c.delta);
-      const size = wing ? Math.min(31, cardW / 9) : Math.min(17, Math.max(10, cardW / 10), cardH * 0.32);
-      const detailSize = wing ? 13 : Math.min(10, Math.max(8, cardW / 20), cardH * 0.26);
+      const gradeAlpha = !c ? 0 : state.reduced ? 1 : clamp((c.until - state.now) / 0.18, 0, 1);
+      const milestoneAlpha = !milestone ? 0 : state.reduced ? 1 : clamp((milestone.until - state.now) / 0.22, 0, 1);
+      const judge = state.judges.get(player);
+      const gauge = c && judge && !state.demo ? timingGauge(c, judge) : null;
+      const size = Math.round(Math.min(wing ? 32 : 21, cardW / 7, cardH * 0.38));
+      const detailSize = Math.round(Math.min(wing ? 15 : 13, cardW / 9, cardH * 0.26));
+      const titleY = top + cardH * (gauge ? 0.23 : 0.5);
 
       ctx.save();
       ctx.globalAlpha = Math.max(gradeAlpha, milestoneAlpha);
       ctx.beginPath();
       ctx.roundRect(cx - cardW / 2, top, cardW, cardH, 6);
-      ctx.fillStyle = wing ? "rgba(5,9,14,0.52)" : "rgba(5,9,14,0.94)";
+      ctx.fillStyle = wing ? "rgba(5,9,14,0.84)" : "rgba(5,9,14,0.94)";
       ctx.fill();
 
       if (c) {
         ctx.globalAlpha = gradeAlpha;
-        const y = top + cardH * (success || milestone ? 0.25 : 0.5);
         const color = c.grade === "perfect" ? "#93f5da" : GRADE_COLOR[c.grade];
-        ctx.font = `${wing ? "italic " : ""}700 ${Math.round(size * 1.16)}px 'Barlow Condensed', 'IBM Plex Sans', sans-serif`;
+        ctx.font = `${wing ? "italic " : ""}700 ${size}px 'Barlow Condensed', 'IBM Plex Sans', sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillStyle = color;
-        ctx.fillText(GRADE_LABEL[c.grade], cx, y, cardW - 16);
+        ctx.fillText(GRADE_LABEL[c.grade], cx - (milestone ? cardW * 0.21 : 0), titleY,
+          milestone ? cardW * 0.5 : cardW - 16);
       }
-      if (success) {
-        const judge = state.judges.get(player);
-        // Offset values are real milliseconds. Normalize against this player's
-        // current judgment window so the visual still agrees at slower tempos.
-        const windowMs = Math.max(1, ((judge?.windows[2] ?? 0.15) / (judge?.speed || 1)) * 1000);
-        const perfectMs = ((judge?.windows[0] ?? 0.045) / (judge?.speed || 1)) * 1000;
-        const half = Math.min(66, (cardW - 24) / 2);
-        const y = top + cardH * 0.52;
-        const tick = cx + clamp(c.delta / windowMs, -1, 1) * half;
-        const perfectHalf = half * clamp(perfectMs / windowMs, 0, 1);
-        ctx.fillStyle = "rgba(143,212,196,0.2)";
-        ctx.fillRect(cx - perfectHalf, y - 2, perfectHalf * 2, 4);
-        ctx.beginPath();
-        ctx.moveTo(cx - half, y);
-        ctx.lineTo(cx + half, y);
-        ctx.strokeStyle = "rgba(239,232,220,0.35)";
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(cx, y - 3);
-        ctx.lineTo(cx, y + 3);
-        ctx.strokeStyle = "rgba(239,232,220,0.65)";
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(tick, y - 4);
-        ctx.lineTo(tick, y + 4);
-        ctx.strokeStyle = GRADE_COLOR[c.grade];
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-        const timing = Math.abs(c.delta) < 5
-          ? "RIGHT ON TIME"
-          : `${Math.abs(Math.round(c.delta))} ms ${c.delta < 0 ? "early" : "late"}`;
-        // Narrow band strips give a milestone the detail row briefly; the
-        // early/late tick stays visible alongside the grade throughout.
-        if (!milestone || cardW >= 180) {
-          this.text(timing, cx - (milestone ? cardW * 0.23 : 0), top + cardH * 0.81, detailSize, "rgba(239,232,220,0.85)", "500");
+      if (gauge) {
+        if (cardH >= 40) {
+          paintTimingGauge(ctx, gauge, cx, top + cardH * 0.53,
+            Math.min(116, (cardW - 28) / 2), wing ? 5 : 3.5);
         }
+        ctx.font = `600 ${detailSize}px 'IBM Plex Mono', monospace`;
+        ctx.fillStyle = gauge.centered ? "#93f5da" : "#fff6de";
+        ctx.fillText(gauge.label, cx, top + cardH * 0.8, cardW - 12);
       }
+      // Reserve the timing row even on four-player streaks. The milestone
+      // shares the grade line and can outlast it without inheriting its delta.
       if (milestone) {
         ctx.globalAlpha = milestoneAlpha;
-        this.text(milestone.text, cx + (success && cardW >= 180 ? cardW * 0.24 : 0), top + cardH * (c ? 0.81 : 0.5), c ? detailSize : size, "#e0b27a", "700");
+        this.text(milestone.text, cx + (c ? cardW * 0.26 : 0), titleY,
+          c ? detailSize : size, "#e0b27a", "700", c ? cardW * 0.39 : cardW - 12);
       }
       ctx.restore();
     }

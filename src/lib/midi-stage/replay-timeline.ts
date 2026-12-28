@@ -2,6 +2,7 @@ import { BandCues } from "./band-cues";
 import { SetCrowd } from "./live-performance";
 import { nextCrowdReaction, preceding, type CrowdReaction } from "./concert-cues";
 import { ConcertPerformance } from "./concert-direction";
+import { activeOvation } from "./ovation";
 import type { Take } from "./performance-take";
 import type { Instrument } from "./types";
 
@@ -86,7 +87,9 @@ export class ReplayTimeline {
     const active = !!boost && boost.end > t;
     const applause = this.performance.sample(t, speed);
     const last = events[this.event - 1];
+    const cues = this.take.ovations;
     return {
+      ovation: cues && activeOvation(cues[preceding(cues, t)], t, speed),
       t, now: t / speed, strikes: this.performance.strikes, applause, crowdReaction: this.wave,
       recovery: this.performance.recovery,
       signature: this.band.sample(t, speed),
