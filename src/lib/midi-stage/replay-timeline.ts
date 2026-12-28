@@ -88,6 +88,7 @@ export class ReplayTimeline {
     const last = events[this.event - 1];
     return {
       t, now: t / speed, strikes: this.performance.strikes, applause, crowdReaction: this.wave,
+      recovery: this.performance.recovery,
       signature: this.band.sample(t, speed),
       concertEnergy: this.crowd?.energy,
       combo: last?.combo ?? 0, energy: 0.32 + applause.level * 0.55,

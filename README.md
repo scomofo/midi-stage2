@@ -96,6 +96,12 @@ Lighting opens with the beat and closes over the last three beats.
 The five stages have different fixtures, from the garage pendants to
 the stadium halo. Calm, reduced motion and your camera settings still apply.
 
+Watch Mira reach across the keys, Dex catch a cymbal on the rebound,
+and Jules and Sol change grips as they play. The hands follow the register
+of each phrase or the authored guitar frets when available. Fingerings
+are illustrative. Pick up the beat after a miss and the others nod back.
+Streak milestones and Overdrive bring the band together on the same accent.
+
 This browser keeps the latest complete concert separately from single-song
 personal bests. Every song uses that night's performance, including missed
 notes. Ending a new show early leaves the previous concert intact.

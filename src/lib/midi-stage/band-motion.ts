@@ -1,11 +1,14 @@
 import { SIGNATURE_DURATION } from "./band-cues";
-import { lowerBound } from "./engine";
+import type { Strike } from "./concert-direction";
+import { clamp, lowerBound } from "./engine";
+import { PlayingHand } from "./playing-hand";
 import type { DrawState } from "./renderer";
 import { suggestedStrum } from "./strum-guide";
-import type { Instrument } from "./types";
+import type { Instrument, Note } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
-  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds" | "signature">;
+  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds" | "signature" |
+  "crowdReaction" | "recovery">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
 // playback seconds, so a slower practice tempo spaces the strokes farther apart.
@@ -14,9 +17,41 @@ function ease(t: number) {
   return u * u * (3 - 2 * u);
 }
 
+function authoredFret(notes: Note[] | undefined, time: number | undefined, pitch: number) {
+  if (!notes || time === undefined) return;
+  const start = lowerBound(notes, time);
+  for (let i = start; i < start + 6 && notes[i]?.time === time; i++) {
+    if (notes[i].pitch === pitch) return notes[i].guitarPosition?.fret;
+  }
+}
+
 const phase = { keys: 0.4, drums: 1.5, guitar: 2.8, bass: 4.4 };
-const sway = { keys: 0.022, drums: 0.025, guitar: 0.047, bass: 0.04 };
-const approach = 0.085;
+const sway = { keys: 0.031, drums: 0.025, guitar: 0.069, bass: 0.057 };
+const approach = 0.105;
+
+// A quick nod from the player who regained the beat, answered by the
+// rhythm section and then the rest of the band. Streaks and Overdrive
+// bring everyone down together, with the strings lifting on the release.
+function ensemble(state: Frame, id: Instrument) {
+  const { t, speed, recovery, crowdReaction } = state;
+  const arc = (age: number, peak: number, end: number) =>
+    ease(age / peak) * ease((end - age) / (end - peak));
+  let nod = 0, lean = 0;
+  if (recovery) {
+    const delay = recovery.id === id ? 0 : id === "drums" || id === "bass" ? 0.14 : 0.23;
+    const age = (t - recovery.time) / speed - delay;
+    nod = -0.19 * arc(age, 0.19, 0.4) + 0.15 * arc(age - 0.23, 0.18, 0.52);
+  }
+  if (crowdReaction) {
+    const age = (t - crowdReaction.time) / speed;
+    const force = 0.5 + crowdReaction.strength * 0.5;
+    const dip = arc(age, 0.17, 0.38);
+    const throwBack = arc(age - 0.17, 0.34, 0.95);
+    nod += (0.15 * dip - 0.24 * throwBack) * force;
+    lean = (0.07 * dip - 0.1 * throwBack) * force * (id === "guitar" || id === "bass" ? 1 : 0.24);
+  }
+  return { nod, lean };
+}
 
 // A pose is sampled from the recorded attack, never from the previous frame.
 // Leave time to settle even when a slow count would put the reply offstage.
@@ -74,19 +109,35 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
   const player = state.players.find(p => p.enabled && p.id === id);
   const feature = live && state.feature?.id === id ? state.feature.amount : 0;
   let left = 0, right = 0, snare = 0, kick = 0, pick = 0, impact = 0, held = 0, follow = 0;
-  let reboundL = 0, reboundR = 0;
+  let reboundL = 0, reboundR = 0, ringL = 0, ringR = 0, tom = 0, swing = 0;
+  const handL = new PlayingHand(), handR = new PlayingHand();
+  const hand = (pitch: number) => id === "keys" && pitch > 60 ? handR : handL;
+  const backing = live && (!player || state.demo);
 
-  function sustain(pitch: number, amount: number) {
+  function sustain(pitch: number, amount: number, fret?: number) {
     held = Math.max(held, amount);
+    hand(pitch).hold(id, pitch, amount, fret);
     if (id === "keys") {
       if (pitch <= 60) left = Math.max(left, amount * 0.8);
       else right = Math.max(right, amount * 0.8);
     }
   }
 
-  function stroke(time: number, pitch: number, count: number, force: number, chartTime = time) {
+  function stroke(time: number, pitch: number, count: number, force: number, chartTime = time, fret?: number) {
     const age = (state.t - time) / state.speed;
-    if (age < -approach || age > 0.34) return;
+    if (age < -approach || age > 1) return;
+    if (id !== "drums") {
+      const reach = backing ? ease(1 + age / approach) : live ? ease(age / 0.078) : force;
+      hand(pitch).attack(id, pitch, time, reach, ease((age - 0.57) / 0.43), fret);
+    } else if (age >= 0 && age < 0.6) {
+      const hat = pitch === 42 || pitch === 44 || pitch === 46;
+      if (hat || (pitch >= 49 && pitch !== 50)) {
+        const ring = force * Math.cos(age * (hat ? 64 : 49)) * Math.exp(-age * (hat ? 12 : 7)) * ease((0.6 - age) / 0.12);
+        if (hat) ringL = ring;
+        else ringR = ring;
+      }
+    }
+    if (age > 0.34) return;
     // The house band can prepare a stroke before its charted downbeat.
     // A human gesture starts only when the judge confirms the attack.
     const contact = ease(1 + age / approach);
@@ -108,13 +159,18 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
         left = Math.max(left, drop);
         reboundL = Math.max(reboundL, settle);
       } else {
-        if (pitch < 49 || pitch === 50) snare = Math.max(snare, drop);
+        if ([41, 43, 45, 47, 48, 50].includes(pitch)) tom = Math.max(tom, drop);
+        else if (pitch < 49) snare = Math.max(snare, drop);
         else right = Math.max(right, drop);
         reboundR = Math.max(reboundR, settle);
       }
     } else if (accent > Math.abs(pick)) {
       const down = id === "guitar" ? suggestedStrum(state.song, chartTime) === "down" : count % 2 === 1;
       pick = down ? accent : -accent;
+      // Pass the strings on the beat. A prepared stroke starts on the
+      // other side of the strings and the pick carries through the note.
+      const through = age < 0 ? -Math.sin(Math.PI * contact) : ease(age / 0.052);
+      swing = pick * (live ? through : 1);
     }
   }
 
@@ -132,17 +188,28 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
     const pitch = state.judges.get(id)?.lanes[press.lane]?.pitch ?? 60;
     stroke(state.t, pitch, 1, ease((press.until - state.now) / 0.1));
   } else if (player && !state.demo) {
-    const hit = state.strikes?.[id];
-    if (hit && state.t >= hit.time) {
+    const guitar = id === "guitar" && state.song.guitarMode
+      ? (state.song.parts.find(p => p.id === player.source) ?? state.song.parts.find(p => p.type === id))?.notes
+      : undefined;
+    const playHit = (hit: Omit<Strike, "recent">) => {
+      if (state.t < hit.time || state.t - hit.time > state.speed) return;
       const force = hit.grade === "perfect" ? 1 : hit.grade === "great" ? 0.93 : 0.85;
-      for (const pitch of hit.pitches ?? [hit.pitch]) stroke(hit.time, pitch, hit.count, force, hit.chartTime);
+      for (const pitch of hit.pitches ?? [hit.pitch]) {
+        stroke(hit.time, pitch, hit.count, force, hit.chartTime, authoredFret(guitar, hit.chartTime, pitch));
+      }
+    };
+    const hit = state.strikes?.[id];
+    if (hit) {
+      if (hit.recent) for (const previous of hit.recent) playHit(previous);
+      playHit(hit);
     }
     for (const note of state.replayHolds ?? []) {
-      if (note.id === id) sustain(note.pitch, 1 - ease((state.t - note.end) / (0.16 * state.speed)));
+      if (note.id === id) sustain(note.pitch, 1 - ease((state.t - note.end) / (0.16 * state.speed)),
+        authoredFret(guitar, hit?.chartTime, note.pitch));
     }
     const judge = state.judges.get(id);
     if (judge) {
-      for (const note of judge.activeHolds) sustain(note.pitch, 1);
+      for (const note of judge.activeHolds) sustain(note.pitch, 1, note.guitarPosition?.fret);
       for (const [lane, release] of judge.holdOutcomes) {
         const age = (state.t - release.time) / state.speed;
         if (age >= 0 && age < 0.16) sustain(judge.lanes[lane].pitch, 1 - ease(age / 0.16));
@@ -155,12 +222,12 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
       // A bounded look-back catches both hands on a chord and overlapping
       // drum voices without scanning an imported track on every frame.
       const end = lowerBound(part.notes, state.t + approach * state.speed);
-      for (let i = end - 1; i >= Math.max(0, end - 12); i--) {
+      for (let i = Math.max(0, end - 24); i < end; i++) {
         const note = part.notes[i];
-        stroke(note.time, note.pitch, i + 1, 0.76 + 0.24 * note.velocity / 127);
+        stroke(note.time, note.pitch, i + 1, 0.76 + 0.24 * note.velocity / 127, note.time, note.guitarPosition?.fret);
         const tail = (state.t - note.time - note.duration) / state.speed;
         if (id !== "drums" && note.time <= state.t && note.duration / state.speed >= 0.35 && tail < 0.16) {
-          sustain(note.pitch, 1 - ease(tail / 0.16));
+          sustain(note.pitch, 1 - ease(tail / 0.16), note.guitarPosition?.fret);
         }
       }
     }
@@ -170,9 +237,15 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
   const pulse = live ? Math.cos(beat * Math.PI * 2 - 0.65) : 0;
   const drive = 1 + feature * 0.4;
   const move = live && !state.demo ? signaturePose(id, state.signature, state.t, state.speed, state.song.bpm) : null;
-  const lean = sway[id] * drive * (phrase * 0.64 + follow * 0.53 - held * 0.21) + (move?.lean ?? 0);
-  const nod = drive * (pulse * 0.036 + follow * 0.087 - phrase * 0.024 - held * 0.035) + (move?.nod ?? 0);
-  return { lean, nod, left, right, snare, kick, reboundL, reboundR, pick, impact, held, follow, feature, move };
+  const response = live && !state.demo ? ensemble(state, id) : { lean: 0, nod: 0 };
+  const free = 1 - (move?.light ?? 0);
+  const groove = live ? Math.sin((beat - 0.12) * Math.PI) : 0;
+  const push = phrase * 0.7 + follow * 0.58 - held * 0.26 + groove * 0.31;
+  const lean = sway[id] * drive * push + response.lean * free + (move?.lean ?? 0);
+  const nod = clamp(drive * (pulse * 0.048 + follow * 0.107 - phrase * 0.038 - held * 0.041)
+    + response.nod * free + (move?.nod ?? 0), -0.41, 0.35);
+  return { lean, nod, left, right, snare, kick, tom, reboundL, reboundR, ringL, ringR, pick, swing,
+    travelL: handL.travel(), travelR: handR.travel(), impact, held, follow, feature, move };
 }
 
 export type BandMotion = NonNullable<ReturnType<typeof bandMotion>>;

@@ -2,6 +2,9 @@ import { bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
 import { preceding } from "./concert-cues";
+import { makeDrumKit, playCymbals, playDrums } from "./drum-kit";
+import { makeFretHand, playFretHand } from "./fret-hand";
+import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
 import { LIVE_ID } from "./house-encore";
 import { PERFORMER_CELLS } from "./performer-assets";
 import type { DrawState } from "./renderer";
@@ -20,12 +23,10 @@ const FIGURES = [
     hip: [346, 375],
     neck: [352, 225],
     head: "M296 116H432V245L392 240L370 233L342 228L324 218L297 226Z",
-    torso: "M238 105H502V351L426 370L268 380L238 367Z",
-    base: "M0 371L266 371L450 363L768 353V768H0Z",
-    arms: [
-      "M312 362 Q313 351 326 349 Q337 355 352 358 L363 365 Q369 367 369 380 Q366 384 363 378 L357 371 L361 382 Q360 387 355 384 L348 372 L350 386 Q348 390 344 385 L336 371 L332 373 L333 384 Q331 387 326 384 L321 370Z",
-      "M426 354 Q427 343 439 343 L449 349 Q475 355 487 365 L485 368 L479 366 L481 375 Q479 378 475 376 L470 364 L465 362 L470 376 Q468 379 464 377 L458 365 Q448 365 441 369 L441 376 Q439 380 433 377 L430 361Z",
-    ],
+    hairline: "M296 116H432V247L391 243L370 230L342 222L324 214L297 226Z",
+    torso: "M238 105H502V351L422 364L391 369L290 374L238 361Z",
+    base: "M0 371L266 363L450 355L768 353V768H0Z",
+    arms: [],
   },
   {
     id: "drums",
@@ -78,8 +79,13 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
     const body = new Path2D();
     body.rect(0, 0, 768, 768);
     // Retain a few pixels of collar beneath the rotating head.
-    body.addPath(head, new DOMMatrix().translate(0, -6));
-    const arms = figure.arms.map((d) => new Path2D(d));
+    if (figure.id === "keys") body.addPath(new Path2D(figure.hairline));
+    else body.addPath(head, new DOMMatrix().translate(0, -6));
+    const hands = figure.id === "keys" ? makeKeyboardHands() : undefined;
+    const kit = figure.id === "drums" ? makeDrumKit(ctx) : undefined;
+    const fret = figure.id === "guitar" || figure.id === "bass" ? makeFretHand(figure.id) : undefined;
+    if (fret) body.addPath(fret.cut);
+    const arms = hands?.cuts ?? figure.arms.map((d) => new Path2D(d));
     for (const path of arms) body.addPath(path);
     let noSticks: Path2D | undefined;
     if (figure.id === "drums") {
@@ -99,7 +105,7 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
       wood.addColorStop(0.45, "#a96513");
       wood.addColorStop(1, "#d6a854");
     }
-    return { texture, base, torso, head, body, arms, noSticks, sleeve, noSleeve, wood };
+    return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, wood };
   });
 }
 
@@ -157,92 +163,19 @@ function wrist(ctx: Context, rig: Rig, arm: number, x: number, y: number, angle:
   ctx.restore();
 }
 
-function stick(ctx: Context, x: number, y: number, angle: number, reach = 107) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-30, 0);
-  ctx.lineTo(reach, 0);
-  ctx.strokeStyle = "#542d12";
-  ctx.lineWidth = 10;
-  ctx.stroke();
-  ctx.strokeStyle = "#f3ba68";
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  ctx.restore();
-}
-
 function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
-  const { left, right, snare, follow, pick, feature, move } = motion;
+  const { follow, swing, feature, move } = motion;
   switch (id) {
-    case "drums": {
-      // The grip follows the elbow in an arc. Swing the stick around that
-      // moving grip, then lift it above rest as the shoulders follow through.
-      const reboundL = motion.reboundL * (0.15 + 0.09 * feature);
-      const reboundR = motion.reboundR * (0.15 + 0.09 * feature);
-      const cross = move?.cross ?? 0;
-      const free = 1 - cross;
-      const drop = Math.max(right, snare);
-      if (cross) {
-        // Both elbows emerge from behind the cymbals during the salute.
-        // Round off the exposed seams underneath the rotating forearms.
-        ctx.save();
-        ctx.globalAlpha *= cross;
-        ctx.fillStyle = "#ad6036";
-        ctx.beginPath();
-        ctx.arc(257, 319, 15, 0, 2 * Math.PI);
-        ctx.moveTo(510, 345);
-        ctx.arc(491, 345, 19, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.save();
-      // Leave the elbow on the riser side of the cymbal. Most of the
-      // travel is in the shaft, so the sleeve stays joined to the arm.
-      pivot(ctx, 255, 332, (-0.105 * left + reboundL * 0.15) * free + 1.18 * cross);
-      stick(ctx, 248, 281, -1.24 + (-left * 2.13 + reboundL) * free - 0.36 * cross);
-      ctx.fillStyle = rig.texture!;
-      ctx.fill(rig.arms[0]);
-      ctx.restore();
-      ctx.save();
-      pivot(ctx, 489, 345, (0.13 * drop - reboundR * 0.18) * free - 1.28 * cross);
-      // The tip foreshortens as the shaft points toward the near drum.
-      stick(ctx, 526, 285, -1.76 + (1.88 * drop + 1.27 * snare - reboundR) * free + 0.38 * cross, 107 - snare * 30 * free);
-      ctx.fillStyle = rig.texture!;
-      ctx.fill(rig.arms[1]);
-      ctx.restore();
+    case "drums":
+      playDrums(ctx, rig.kit!, rig.texture!, rig.arms, motion);
       break;
-    }
     case "keys":
-      // Reveal an adjoining run of the actual keyboard beneath each
-      // fingertip as it lifts. Follow the instrument's sloping back edge.
-      ctx.save();
-      ctx.clip(rig.arms[0]);
-      ctx.fillStyle = "#281f1c";
-      ctx.fillRect(310, 345, 62, 48);
-      ctx.fillStyle = rig.texture!;
-      ctx.translate(-49, 2.7);
-      ctx.fillRect(370, 374, 56, 22);
-      ctx.restore();
-      ctx.save();
-      ctx.clip(rig.arms[1]);
-      ctx.fillStyle = rig.texture!;
-      ctx.translate(60, -3.4);
-      ctx.beginPath();
-      ctx.moveTo(370, 374);
-      ctx.lineTo(430, 370);
-      ctx.lineTo(430, 389);
-      ctx.lineTo(370, 392);
-      ctx.fill();
-      ctx.restore();
-      wrist(ctx, rig, 0, 318, 358, (left - 1) * (0.115 + feature * 0.03 + 0.79 * (move?.left ?? 0)) - motion.lean);
-      wrist(ctx, rig, 1, 433, 353, (right - 1) * (0.131 + feature * 0.03 + 0.88 * (move?.right ?? 0)) - motion.lean);
+      playKeyboardHands(ctx, rig.hands!, rig.texture!, motion);
       break;
     case "guitar":
     case "bass": {
       const bass = id === "bass";
+      playFretHand(ctx, rig.fret!, rig.texture!, motion.travelL, Math.max(motion.impact, motion.held));
       ctx.save();
       ctx.clip(rig.arms[0]);
       ctx.fillStyle = "#211a18";
@@ -280,7 +213,7 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
         ctx.fillRect(-49, -9 + i * 18 / (strings - 1), 87, bass ? 2 : 1.3);
       }
       ctx.restore();
-      if (bass) wrist(ctx, rig, 0, 192, 326, (0.18 + feature * 0.05) * pick - 0.04 * follow);
+      if (bass) wrist(ctx, rig, 0, 192, 326, (0.235 + feature * 0.06) * swing - 0.04 * follow);
       else if (move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
         const angle = move.sweep * Math.PI * 2;
         const shoulder = 0.76 * (1 - Math.cos(angle));
@@ -291,9 +224,9 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
         ctx.fillStyle = rig.texture!;
         ctx.fill(rig.sleeve);
         ctx.restore();
-        wrist(ctx, rig, 0, 218, 314, angle - shoulder + (0.31 + feature * 0.09) * pick);
+        wrist(ctx, rig, 0, 218, 314, angle - shoulder + (0.38 + feature * 0.1) * swing);
         ctx.restore();
-      } else wrist(ctx, rig, 0, 218, 314, (0.31 + feature * 0.09) * pick);
+      } else wrist(ctx, rig, 0, 218, 314, (0.38 + feature * 0.1) * swing);
       break;
     }
   }
@@ -398,6 +331,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
   ctx.save();
   if (motion && pose.texture) {
     ctx.clip(pose.base);
+    if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
     ctx.clip(pose.body, "evenodd");
   }
   ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
@@ -408,6 +342,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     ctx.save();
     ctx.clip(pose.body, "evenodd");
+    if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
     if (pose.noSticks) ctx.clip(pose.noSticks, "evenodd");
     if (pose.noSleeve && motion.move && motion.move.sweep > 0 && motion.move.sweep < 1) {
       // The lifted sleeve reveals the side of the black shirt.
@@ -425,6 +360,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     ctx.restore();
     play(ctx, pose, figure.id, motion);
     ctx.restore();
+    if (pose.kit) playCymbals(ctx, pose.kit, pose.texture, motion);
   }
 }
 
@@ -443,6 +379,7 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     const motion: BandMotion = {
       move, lean: move?.lean ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
+      travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0,
     };
     // Reserve the full reach of the windmill on the picking side.

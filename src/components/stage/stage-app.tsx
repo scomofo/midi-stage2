@@ -169,9 +169,9 @@ type Bag = {
   guitarFeedback: { value: GuitarPitchFeedback; until: number } | null;
 };
 
-function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], combo?: number) {
+function recordCrowdReaction(b: Bag, kind: CrowdReaction["kind"], time: number, combo?: number) {
   if (b.status !== "playing" || b.demo) return;
-  b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, b.audio.songAt(), b.speed, combo);
+  b.crowdReaction = nextCrowdReaction(b.crowdReaction, kind, time, b.speed, combo);
 }
 
 function loadBest(key: string) {
@@ -505,6 +505,7 @@ export function StageApp() {
     if (b.status === "playing") {
       const time = landed && note?.hitAt !== undefined ? note.hitAt : b.audio.songAt();
       b.recorder?.judge(p.id, time, result, combo);
+      if (landed) recordCrowdReaction(b, "streak", time, combo);
       b.bandCues?.judge(time, grade, combo);
       const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
       if (cheer && !b.reduced && b.feel.tour !== false && b.feel.preset !== "calm" && b.feel.crowd > 0) {
@@ -513,7 +514,6 @@ export function StageApp() {
       }
     }
     if (landed && [10, 25, 50, 100, 200].includes(combo)) {
-      recordCrowdReaction(b, "streak", combo);
       if (feelNow.callouts) {
         b.callouts.push({
           player: p.id,
@@ -1068,7 +1068,7 @@ export function StageApp() {
       const time = b.audio.songAt();
       b.recorder?.boost(time);
       b.bandCues?.boost(time);
-      recordCrowdReaction(b, "overdrive");
+      recordCrowdReaction(b, "overdrive", time);
       b.bloom = 1.0;
       setToast("Overdrive active · your current multiplier is doubled.");
     }
@@ -1585,6 +1585,7 @@ export function StageApp() {
         callouts: b.callouts,
         crowdReaction: b.crowdReaction,
         strikes: b.performance.strikes,
+        recovery: b.performance.recovery,
         signature: b.bandCues?.sample(t, b.speed),
         applause: b.performance.sample(t, b.speed, !b.demo && !b.reduced && t >= 0 &&
           (b.status === "playing" || b.status === "paused") && b.feel.preset !== "calm" && b.feel.tour !== false && b.feel.crowd > 0),

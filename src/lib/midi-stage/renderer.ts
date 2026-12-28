@@ -1,6 +1,6 @@
 import { createTourArt } from "./tour-art";
 import type { Signature } from "./band-cues";
-import { concertShot, type Applause, type Feature, type Strikes } from "./concert-direction";
+import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
 import { concertLighting, paintIris } from "./concert-lighting";
 import { bandMark, replayFrame } from "./cinematic-stage";
 import { paintTourBand } from "./tour-band";
@@ -72,6 +72,7 @@ export type DrawState = {
   combo: number;
   crowdReaction?: CrowdReaction | null;
   strikes?: Strikes;
+  recovery?: Recovery;
   signature?: Signature;
   replayHolds?: readonly { id: Instrument; pitch: number; end: number }[];
   applause?: Applause;

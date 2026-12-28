@@ -1,7 +1,7 @@
 import { preceding } from "./concert-cues";
 import type { Grade, Instrument, Song } from "./types";
 
-export type Strike = {
+type Stroke = {
   time: number;
   pitch: number;
   pitches?: number[];
@@ -10,17 +10,20 @@ export type Strike = {
   grade: "perfect" | "great" | "good";
   count: number;
 };
+export type Strike = Stroke & { recent?: Stroke[] };
 export type Strikes = Partial<Record<Instrument, Strike>>;
+export type Recovery = { id: Instrument; time: number };
 export type Applause = { level: number; side: number; lift: number };
 export type Feature = { id: Instrument; amount: number };
 
 const side = { keys: -1, drums: -0.3, guitar: 0.36, bass: 1 };
 const silent: Applause = { level: 0, side: 0, lift: 0 };
 
-/** One per take. Keep the last gesture on each instrument, independent of
- * the screen-space hit effects that are cleared when a performance pauses. */
+/** Independent of the screen-space hit effects cleared by a pause. */
 export class ConcertPerformance {
   readonly strikes: Strikes = {};
+  private readonly missed: Partial<Record<Instrument, number>> = {};
+  recovery?: Recovery;
   private time = -Infinity;
   private level = 0;
   private origin = 0;
@@ -48,6 +51,17 @@ export class ConcertPerformance {
   play(id: Instrument, t: number, speed: number, grade: Grade, pitch: number, lane: number, demo: boolean, chartTime?: number) {
     if (!Number.isFinite(t) || !(speed > 0)) return 0;
     const hit = grade === "perfect" || grade === "great" || grade === "good";
+    if (!demo && t >= 0 && t >= this.time) {
+      if (grade === "miss") this.missed[id] = t;
+      else if (hit && this.missed[id] !== undefined) {
+        // Only acknowledge the player who got back on the beat. A long
+        // rest between sections or another player's hit isn't a comeback.
+        if (t - this.missed[id] <= 3 * speed && t - (this.recovery?.time ?? -Infinity) >= 1.2 * speed) {
+          this.recovery = { id, time: t };
+        }
+        delete this.missed[id];
+      }
+    }
     if (hit) {
       const previous = this.strikes[id];
       // MIDI chord tones often arrive a few milliseconds apart. A chord
@@ -58,7 +72,14 @@ export class ConcertPerformance {
         if (!pitches.includes(pitch)) this.strikes[id] = { ...previous, pitches: [...pitches, pitch] };
         return 0;
       }
-      this.strikes[id] = { time: t, pitch, lane, chartTime, grade, count: (previous?.count ?? 0) + 1 };
+      const next: Strike = { time: t, pitch, lane, chartTime, grade, count: (previous?.count ?? 0) + 1 };
+      // A kick mustn't cancel a ringing crash or the other hand's rebound.
+      // Strip history from each entry so the window never retains a take.
+      if (previous && previous.time >= t - speed) {
+        const { recent = [], ...last } = previous;
+        next.recent = [...recent.slice(-11).filter(s => s.time >= t - speed), last];
+      }
+      this.strikes[id] = next;
     }
     if (demo || t < 0 || t < this.time) return 0;
     const current = this.sample(t, speed);

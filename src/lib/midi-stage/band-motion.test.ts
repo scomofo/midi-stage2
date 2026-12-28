@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { bandMotion, signaturePose } from "./band-motion.ts";
+import { ConcertPerformance } from "./concert-direction.ts";
 import { defaultPlayers, Judge, makeChart } from "./engine.ts";
 import { withPreset } from "./feel.ts";
+import { TakeRecorder } from "./performance-take.ts";
+import { ReplayTimeline } from "./replay-timeline.ts";
+import { defaultStemMix } from "./stem-mix.ts";
 import type { Instrument, Song } from "./types.ts";
 
 const song: Song = {
@@ -103,6 +107,109 @@ describe("tour musician articulation", () => {
       assert.equal(bandMotion({ ...state, ...quiet }, "keys", 0), null);
       assert.equal(bandMotion({ ...state, ...quiet, status: "playing" }, "keys", 0), null);
     }
+  });
+});
+
+describe("playing together", () => {
+  it("approaches backing notes, waits for human input and centres both hands on a chord", () => {
+    const state = frame("keys", 48);
+    const chord = [48, 54, 69, 72];
+    state.strikes!.keys!.pitches = chord;
+    state.song = { ...song, parts: [{ ...song.parts[0],
+      notes: chord.map(pitch => ({ time: 1, pitch, duration: 2, velocity: 100 })) }] };
+    const before = { ...state, t: 0.94 };
+    assert.equal(bandMotion(before, "keys", 1.88)!.travelL, 0);
+    const prepare = bandMotion({ ...before, demo: true }, "keys", 1.88)!;
+    assert.ok(prepare.travelL < 0 && prepare.travelR > 0 && prepare.impact === 0);
+    const hit = bandMotion({ ...state, t: 1.09 }, "keys", 2.18)!;
+    assert.deepEqual([hit.travelL, hit.travelR], [-0.5, 0.75]);
+    const hold = bandMotion({ ...state, demo: true, t: 2.4 }, "keys", 4.8)!;
+    assert.deepEqual([hold.travelL, hold.travelR], [hit.travelL, hit.travelR]);
+    assert.equal(bandMotion({ ...state, demo: true, t: 3.2 }, "keys", 6.4)!.travelL, 0);
+  });
+
+  it("uses authored frets for identical pitches and carries the pick through contact", () => {
+    const state = frame("guitar", 50);
+    state.song = { ...song, guitarMode: "strings", parts: [{ ...song.parts[0], id: "guitar", type: "guitar",
+      notes: [
+        { time: 1, pitch: 50, duration: 0.4, velocity: 100, guitarPosition: { string: 4, fret: 0 } },
+        { time: 1.5, pitch: 50, duration: 2, velocity: 100, guitarPosition: { string: 6, fret: 10 } },
+      ] }] };
+    const take = new ConcertPerformance();
+    take.play("guitar", 1, 1, "perfect", 50, 2, false, 1);
+    state.strikes = take.strikes;
+    const at = (t: number) => bandMotion({ ...state, t }, "guitar", 2 * t)!;
+    assert.equal(at(1).swing, 0);
+    assert.ok(at(1.06).swing > 0.6);
+    assert.equal(at(1.1).travelL, -1);
+    take.play("guitar", 1.5, 1, "great", 50, 0, false, 1.5);
+    assert.equal(at(1.5).travelL, -1);
+    assert.ok(Math.abs(at(1.539).travelL) < 0.001);
+    assert.equal(at(1.6).travelL, 1);
+    state.replayHolds = [{ id: "guitar", pitch: 50, end: 3.5 }];
+    assert.equal(at(3).travelL, 1);
+  });
+
+  it("continues a crash across a kick, distinguishes tom and snare and bounds stroke history", () => {
+    const state = frame("drums", 49);
+    const take = new ConcertPerformance();
+    state.strikes = take.strikes;
+    const strike = (time: number, pitch: number) => take.play("drums", time, 1, "perfect", pitch, 1, false, time);
+    const at = (t: number) => bandMotion({ ...state, t }, "drums", 2 * t)!;
+    strike(1, 49);
+    assert.equal(at(1).ringR, 1);
+    strike(1.06, 36);
+    assert.ok(at(1.06).ringR < 0 && at(1.06).kick === 1 && at(1.06).reboundR > 0);
+    strike(1.2, 45);
+    assert.deepEqual([at(1.2).tom, at(1.2).snare], [1, 0]);
+    assert.equal(at(1.61).ringR, 0);
+    for (let i = 0; i < 100; i++) strike(2 + i / 50, 38);
+    const history = take.strikes.drums!.recent!;
+    assert.ok(history.length <= 12 && history.every(s => !("recent" in s)));
+    strike(6, 42);
+    assert.equal(take.strikes.drums!.recent, undefined);
+    assert.equal(at(6).ringL, 1);
+  });
+
+  it("answers the recovering player in order without giving credit for an extra or someone else's note", () => {
+    const take = new ConcertPerformance();
+    take.play("keys", 0.3, 1, "miss", 60, 0, false);
+    take.play("keys", 0.5, 1, "extra", 61, 1, false);
+    take.play("bass", 0.8, 1, "great", 40, 0, false);
+    assert.equal(take.recovery, undefined);
+    take.play("keys", 1, 1, "good", 60, 0, false);
+    assert.deepEqual(take.recovery, { time: 1, id: "keys" });
+    const delta = (id: Instrument, t: number) => {
+      const state = { ...frame("keys", 60), t };
+      return bandMotion({ ...state, recovery: take.recovery }, id, 2)!.nod - bandMotion(state, id, 2)!.nod;
+    };
+    assert.ok(delta("keys", 1.1) < 0);
+    assert.equal(delta("drums", 1.1), 0);
+    assert.ok(delta("drums", 1.2) < 0 && delta("bass", 1.2) < 0);
+    assert.equal(delta("guitar", 1.2), 0);
+    assert.ok(delta("guitar", 1.33) < 0);
+    assert.equal(delta("guitar", 2.1), 0);
+    take.play("bass", 2, 1, "miss", 40, 0, false);
+    take.play("bass", 6, 1, "great", 40, 0, false);
+    assert.deepEqual(take.recovery, { time: 1, id: "keys" });
+  });
+
+  it("rebuilds the same ensemble accent and recovery from saved judgments after rewind", () => {
+    const rec = new TakeRecorder();
+    rec.judge("keys", 0.4, { grade: "miss", delta: 0 }, 0);
+    rec.judge("keys", 1, { grade: "great", delta: 0, score: 75 }, 1);
+    rec.attack("key", "keys", 1, 60, 100, 0.2);
+    rec.boost(2);
+    const timeline = new ReplayTimeline(rec.finish("band", song, "garage", 1, 75, defaultStemMix())!);
+    const sample = (t: number) => ({ ...frame("keys", 60), ...timeline.sample(t) });
+    const pose = (t: number) => bandMotion(sample(t), "bass", 2 * t)!;
+    const response = pose(1.33);
+    const lift = pose(2.51);
+    assert.ok(lift.lean < bandMotion({ ...sample(2.51), crowdReaction: null }, "bass", 5.02)!.lean);
+    assert.equal(sample(0.7).recovery, undefined);
+    assert.deepEqual(pose(1.33), response);
+    assert.deepEqual(pose(2.51), lift);
+    assert.deepEqual(bandMotion({ ...sample(2.51), status: "paused", now: 45 }, "bass", 5.02), lift);
   });
 });
 
