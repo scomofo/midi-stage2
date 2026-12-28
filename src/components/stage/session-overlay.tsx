@@ -506,6 +506,8 @@ export function SessionOverlay({
   const finale = venue.id === "world-arena" && song?.id === FINALE_ID && !practice;
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
+  const chaseReport = isResults && chase && !results.demo &&
+    <ChaseReport result={results.chase} score={results.score} options={chase} busy={busy} />;
   const finish = isResults && !results.demo && !results.practice ? showFinish(results.tour) : undefined;
   const chapter = isResults && results.tour?.platinum ? VENUES.length
     : isResults && results.tour?.cleared ? VENUES.indexOf(venue) : null;
@@ -726,7 +728,7 @@ export function SessionOverlay({
                 </p>
               </div>
               <div className="session-results-review">
-                {chase && !results.demo && <ChaseReport result={results.chase} score={results.score} options={chase} busy={busy} />}
+                {!results.recommendation && chaseReport}
                 {results.tour?.rival && <RivalReport result={results.tour.rival} onBook={onBook} busy={busy} />}
                 {results.tour?.invitations?.map(id => <RivalInvitation key={id} id={id} onBook={onBook} busy={busy} />)}
                 {results.solo && <SoloReport report={results.solo} onDifficulty={onDifficulty} busy={busy} />}
@@ -734,6 +736,8 @@ export function SessionOverlay({
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
                   <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
                 ) : null}
+                {/* Keep the recommended passage ahead of the rematch in keyboard order. */}
+                {results.recommendation && chaseReport}
                 {results.take && onWatch && <div className="session-film">
                   <Button variant="secondary" type="button" disabled={busy} onClick={() => onWatch(results.take!)}>
                     <Film size={17} aria-hidden="true" />Watch performance
