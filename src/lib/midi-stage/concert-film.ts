@@ -45,6 +45,9 @@ type Archive = {
   riff: string | null;
   feel: Feel;
   takes: Take[];
+  // Content IDs only. An import can gain or lose its local recording while
+  // retaining the exact same chart ID.
+  recordings?: string[];
   results: LiveResult[];
   breaks: ConcertBreak[];
 };
@@ -52,6 +55,7 @@ type Archive = {
 export function archiveFilm(film: ConcertFilmData): Archive {
   return {
     key: KEY, difficulty: film.difficulty, enabled: film.players.filter(p => p.enabled).map(p => p.id),
+    recordings: film.chapters.flatMap(({ song }) => song.audioAssetId ? [song.audioAssetId] : []),
     riff: film.bill.riff, feel: film.feel, takes: film.chapters.map(c => c.take), results: film.results, breaks: film.breaks,
   };
 }
@@ -68,10 +72,13 @@ function validBreak(b: ConcertBreak, after: number) {
 
 // Rebuild the original charts from the show's own setup, even if the Studio
 // arrangement, venue or available encores have since changed.
-export function restoreFilm(raw: unknown): ConcertFilmData | null {
+export function restoreFilm(raw: unknown, imports: readonly Song[] = []): ConcertFilmData | null {
   if (!raw || typeof raw !== "object") return null;
-  const { key, takes, difficulty, enabled, results, breaks, riff, feel } = raw as Archive;
+  const { key, takes, difficulty, enabled, results, breaks, riff, feel, recordings = [] } = raw as Archive;
   if (key !== KEY || !Array.isArray(takes) || !Array.isArray(results) || !Array.isArray(breaks) ||
+      !Array.isArray(recordings) || recordings.length > 3 ||
+      new Set(recordings).size !== recordings.length || !recordings.every(id => typeof id === "string" &&
+        id.startsWith("import:") && takes.some(t => t?.songId === id)) ||
       !Array.isArray(enabled) || !enabled.length || new Set(enabled).size !== enabled.length || !enabled.every(id => INSTRUMENTS.includes(id)) ||
       !["chill", "standard", "expert"].includes(difficulty) || !feel || typeof feel !== "object") return null;
   const first = takes[0], venue = VENUES.find(v => v.id === first?.venue);
@@ -86,9 +93,12 @@ export function restoreFilm(raw: unknown): ConcertFilmData | null {
   const players = defaultPlayers().map(p => ({ ...p, enabled: enabled.includes(p.id) }));
   const chapters: ConcertFilmData["chapters"] = [];
   for (const [i, take] of takes.entries()) {
-    const song = charts.find(s => s.id === take?.songId);
+    const song = charts.find(s => s.id === take?.songId) ??
+      imports.find(s => !s.original && s.id.startsWith("import:") && s.id === take?.songId);
     const result = results[i];
-    if (!song || !song.original || song.guitarMode || (song.id === LIVE_ID) !== (i === 3) ||
+    if (!song || (song.original ? song.guitarMode : song.guitarMode === "fret-strum") || (song.id === LIVE_ID) !== (i === 3) ||
+        song.audioAssetId !== (recordings.includes(song.id) ? song.id : undefined) ||
+        !enabled.every(id => song.parts.some(part => part.type === id && part.notes.length)) ||
         !result || !count(result.score) || !count(result.combo) || !count(result.stars) || result.stars > 5 ||
         !unit(result.accuracy) || !unit(result.energy) || (i > 0 && !validBreak(breaks[i - 1], results[i - 1].energy)) ||
         take.venue !== venue.id || take.partner !== first.partner || take.crowd?.energy !== (i ? results[i - 1].energy : .4) ||
@@ -109,12 +119,12 @@ export async function saveFilm(film: ConcertFilmData): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function loadFilm(): Promise<ConcertFilmData | null> {
+export async function loadFilm(imports: readonly Song[] = []): Promise<ConcertFilmData | null> {
   try {
     const raw = await replayTransaction<unknown>("readonly", (store, done) => {
       const request = store.get(KEY);
       request.onsuccess = () => done(request.result);
     });
-    return restoreFilm(raw);
+    return restoreFilm(raw, imports);
   } catch { return null; }
 }

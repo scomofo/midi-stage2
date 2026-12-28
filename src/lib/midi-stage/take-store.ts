@@ -1,4 +1,4 @@
-import type { Take } from "./performance-take";
+import { MAX_SCORE_SAMPLES, type Take } from "./performance-take";
 import { validSoloMoment } from "./solo";
 import { INSTRUMENTS } from "./types";
 import { parseStemMix } from "./stem-mix";
@@ -34,6 +34,19 @@ export async function replayTransaction<T>(mode: IDBTransactionMode, run: (store
   }
 }
 
+function validScores({ scores, score, duration }: Take) {
+  if (scores === undefined) return true;
+  if (!Array.isArray(scores) || !scores.length || scores.length > MAX_SCORE_SAMPLES) return false;
+  let previousTime = -1, previousScore = 0;
+  for (const sample of scores) {
+    if (!sample || !Number.isFinite(sample.time) || sample.time < 0 || sample.time > duration ||
+      sample.time <= previousTime || !Number.isSafeInteger(sample.score) || sample.score <= previousScore) return false;
+    previousTime = sample.time;
+    previousScore = sample.score;
+  }
+  return previousScore === score;
+}
+
 // Best scores predate replays. Only pair an exact matching saved take with
 // the current score, chart and tempo. Keep files and MIDI device IDs out.
 export function validTake(t: Take, key: string, song: Song, speed: number, score: number, concert = false) {
@@ -44,7 +57,7 @@ export function validTake(t: Take, key: string, song: Song, speed: number, score
   const pitch = (p: number) => Number.isInteger(p) && p >= 0 && p <= 127;
   return !!t && t.version === 1 && t.songId === song.id && t.key === key && t.speed === speed && t.duration === song.duration &&
     (t.arrangementVersion === undefined || t.arrangementVersion === song.arrangementVersion) &&
-    t.score === score && (score > 0 || silent) && typeof t.venue === "string" &&
+    t.score === score && (score > 0 || silent) && validScores(t) && typeof t.venue === "string" &&
     (t.partner === undefined || INSTRUMENTS.includes(t.partner)) &&
     (t.solos === undefined || (sorted(t.solos) && t.solos.every(validSoloMoment))) &&
     (t.crowd === undefined || (!!t.crowd && Number.isFinite(t.crowd.energy) && t.crowd.energy >= 0 &&

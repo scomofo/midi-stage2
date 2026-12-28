@@ -2,19 +2,22 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { newCareer, VENUES } from "./career.ts";
 import { makeBSides } from "./b-sides.ts";
+import { CHART_SCHEMA } from "./chart-format.ts";
 import { archiveFilm, finishFilm, loadFilm, restoreFilm, saveFilm } from "./concert-film.ts";
 import { defaultPlayers } from "./engine.ts";
 import { withPreset } from "./feel.ts";
 import { closeTrack, cueTrack, openDoors } from "./live-performance.ts";
 import { liveBill, placeTrack, setlistChoices } from "./live-set.ts";
 import { bestKey, TakeRecorder } from "./performance-take.ts";
+import { prepareChartImport, songFromSavedChart } from "./song-library.ts";
 import { catalog, replayArrangement } from "./songs.ts";
 import { defaultStemMix } from "./stem-mix.ts";
 import { validTake } from "./take-store.ts";
+import type { Song } from "./types.ts";
 
 const settings = { players: defaultPlayers(), difficulty: "chill" as const, feel: withPreset("arena") };
-function recordNight(withRecord = false) {
-  const songs = [...catalog("chill"), ...makeBSides("chill")];
+function recordNight(withRecord = false, imports: Song[] = []) {
+  const songs = [...catalog("chill"), ...makeBSides("chill"), ...imports];
   const career = {
     ...newCareer(), selectedVenueId: "world-arena", clearedVenueIds: VENUES.map(v => v.id),
     songStars: { "first-rehearsal": 5, "paper-planes": 5, "copper-wire": 5, "open-stage": 3 },
@@ -27,6 +30,11 @@ function recordNight(withRecord = false) {
     const choices = setlistChoices({ ...career, bSideSongIds: [id] }, songs);
     assert.deepEqual(choices.filter(s => s.id.startsWith("b-side-")).map(s => s.id), [id]);
     bill = placeTrack(standard, 0, choices.find(s => s.id === id)!);
+  }
+  for (const [i, song] of imports.entries()) {
+    const choice = setlistChoices(career, songs, settings.players).find(s => s.id === song.id)!;
+    assert.equal(choice.blocked, undefined);
+    bill = placeTrack(bill, i, choice);
   }
   const show = openDoors(bill, songs, "chill")!;
   const interval = { energy: .5, duration: 1.1, taps: [{ time: .25, velocity: 91 }] };
@@ -52,6 +60,36 @@ function recordNight(withRecord = false) {
 }
 
 describe("latest full concert", () => {
+  it("restores local imports by chart identity without copying charts, file names or audio into a film", () => {
+    const saved = (pitch: number) => prepareChartImport(JSON.stringify({
+      schema: CHART_SCHEMA, version: 1, id: "voltage-run", title: "Local title", bpm: 120, duration: 12,
+      parts: settings.players.map(p => ({ type: p.type, notes: p.enabled ? [{ pitch, time: 1, duration: .5 }] : [] })),
+    }), "private.json").entry;
+    const imported = saved(64);
+    const recorded = songFromSavedChart({ ...imported, audio: true });
+    const midi = songFromSavedChart(saved(65));
+    const archive = archiveFilm(finishFilm(recordNight(false, [recorded, midi]), settings)!);
+    assert.doesNotMatch(JSON.stringify(archive), /private\.json|Local title|audioAssetId|"parts"/);
+    const renamed = songFromSavedChart({ ...imported, fileName: "renamed.json", audio: true });
+    const replay = restoreFilm(structuredClone(archive), [midi, renamed])!;
+    assert.equal(replay.chapters[0].song, renamed);
+    assert.equal(replay.chapters[1].song, midi);
+    assert.equal(replay.chapters[2].song.original, true);
+    assert.equal(replay.chapters[3].song.variation, "20100002");
+    assert.equal(restoreFilm(archive), null);
+    for (const wrong of [
+      songFromSavedChart(saved(66)), songFromSavedChart(imported),
+      { ...recorded, audioAssetId: midi.id }, { ...recorded, duration: 13 }, { ...recorded, parts: [] },
+    ]) assert.equal(restoreFilm(archive, [midi, wrong]), null);
+    assert.equal(restoreFilm(archive, [recorded, { ...midi, audioAssetId: midi.id }]), null);
+  });
+
+  it("keeps films from before local recordings were supported", () => {
+    const archive = archiveFilm(finishFilm(recordNight(), settings)!);
+    delete archive.recordings;
+    assert.ok(restoreFilm(archive));
+  });
+
   it("keeps a collected B-side and its accompaniment in a custom concert after a reload", () => {
     const film = finishFilm(recordNight(true), settings)!;
     const replay = restoreFilm(archiveFilm(film))!;

@@ -15,6 +15,8 @@ import { showFinish, type Finish } from "@/lib/midi-stage/show-finish";
 import { FinaleArt } from "./finale-art";
 import { SoloReport } from "./solo-report";
 import { RivalInvitation, RivalReady, RivalReport, type BookRival } from "./rival-show";
+import { ChasePicker, ChaseReport, type ChaseOptions } from "./chase";
+import type { ChaseResult } from "@/lib/midi-stage/live-set";
 import type { Rival } from "@/lib/midi-stage/rivals";
 import type { SoloReport as SoloSummary } from "@/lib/midi-stage/solo";
 import { activeReturnShow, RETURN_SHOWS, type ReturnShow } from "@/lib/midi-stage/return-shows";
@@ -28,6 +30,7 @@ import type { TourSet } from "@/lib/midi-stage/tour-route";
 export type PracticeContext = { name: string; start: number; end: number; pass: number };
 
 export type SessionResults = {
+  chase?: ChaseResult;
   solo?: SoloSummary;
   take?: Take | null;
   takeSaved?: boolean;
@@ -150,6 +153,7 @@ function RecentTiming({ parts, guitarMode = false, realGuitar = false }: Pick<Se
 }
 
 type SessionOverlayProps = {
+  chase?: ChaseOptions;
   rival?: Rival;
   onBook: BookRival;
   onLeaveRival: () => void;
@@ -447,6 +451,7 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar, gamepad }: Pick<Se
 }
 
 export function SessionOverlay({
+  chase,
   rival,
   onBook,
   onLeaveRival,
@@ -721,6 +726,7 @@ export function SessionOverlay({
                 </p>
               </div>
               <div className="session-results-review">
+                {chase && !results.demo && <ChaseReport result={results.chase} score={results.score} options={chase} busy={busy} />}
                 {results.tour?.rival && <RivalReport result={results.tour.rival} onBook={onBook} busy={busy} />}
                 {results.tour?.invitations?.map(id => <RivalInvitation key={id} id={id} onBook={onBook} busy={busy} />)}
                 {results.solo && <SoloReport report={results.solo} onDifficulty={onDifficulty} busy={busy} />}
@@ -831,6 +837,7 @@ export function SessionOverlay({
             </>}
             <KeyGuide controls={controls} gamepad={gamepad} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
             {scoredGuitar && !realGuitar ? <p className="session-footnote">Guitar needs a separate MIDI assignment in Soundcheck for pitch scoring. Turn guitar off to play the other parts with keys, or watch the whole band without scoring.</p> : null}
+            {chase && !openingGig && <ChasePicker options={chase} busy={busy} />}
             <div className="session-actions">
               <Button type="button" onClick={needsGuitarMidi ? onConnectGuitar : onStart} disabled={busy || guitarConnecting} data-session-primary>
                 {needsGuitarMidi ? <Cable size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}

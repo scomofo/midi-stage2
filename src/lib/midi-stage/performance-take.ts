@@ -15,6 +15,8 @@ export type Cue = {
   points: number;
 };
 
+export type ScoreSample = { time: number; score: number };
+
 export type Take = {
   version: 1;
   arrangementVersion?: Song["arrangementVersion"];
@@ -28,6 +30,7 @@ export type Take = {
   speed: number;
   mix: StemMix;
   events: Cue[];
+  scores?: ScoreSample[];
   notes: ReplayNote[];
   cheers: ReplayCheer[];
   ovations?: Ovation[];
@@ -36,6 +39,8 @@ export type Take = {
 };
 
 const MAX_EVENTS = 50000;
+// One change each for an attack, its sustain and a possible solo award.
+export const MAX_SCORE_SAMPLES = 3 * MAX_EVENTS;
 
 export function bestKey(song: Song, difficulty: string, speed: number, players: Player[]) {
   return `midi-stage-best/${song.id}${song.variation ? "/" + song.variation : ""}/${difficulty}/${speed}/${players.filter((p) => p.enabled).map((p) => p.id).join(",")}`;
@@ -45,12 +50,31 @@ export function bestKey(song: Song, difficulty: string, speed: number, players: 
 // notes are silent, and two MIDI octaves can share a single graded lane.
 export class TakeRecorder {
   private readonly events: Cue[] = [];
+  private scores: ScoreSample[] | undefined = [];
   private readonly notes: ReplayNote[] = [];
   private readonly cheers: ReplayCheer[] = [];
   private readonly ovations: Ovation[] = [];
   private readonly boosts: Take["boosts"] = [];
   private readonly held = new Map<string, ReplayNote>();
   private overflow = false;
+
+  // Capture the scoreboard itself. Completed sustains, solo bonuses and
+  // recovered combo points don't necessarily produce a judgment cue.
+  scoreAt(time: number, score: number) {
+    const samples = this.scores;
+    if (!samples || this.overflow) return;
+    const last = samples.at(-1);
+    if (score === (last?.score ?? 0)) return;
+    if (!Number.isFinite(time) || !Number.isSafeInteger(score) || score < (last?.score ?? 0)) {
+      this.scores = undefined;
+      return;
+    }
+    // Late inputs can report an earlier clock. Their points first become
+    // visible now, in the same update as the existing total.
+    if (last && time <= last.time) last.score = score;
+    else if (samples.length < MAX_SCORE_SAMPLES) samples.push({ time: Math.max(0, time), score });
+    else this.scores = undefined;
+  }
 
   judge(id: Instrument, time: number, result: JudgeResult, combo: number) {
     if (this.events.length >= MAX_EVENTS) { this.overflow = true; return; }
@@ -107,7 +131,12 @@ export class TakeRecorder {
     this.cheers.sort((a, b) => a.time - b.time);
     // The score includes a brief grace period at the end. Keep the movie on
     // the song clock even when a late miss arrives during that grace period.
+    if (this.scores?.length) {
+      while (this.scores.length && this.scores.at(-1)!.time > song.duration) this.scores.pop();
+      this.scoreAt(song.duration, score);
+    }
     return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix, ...(partner && { partner }),
+      ...(this.scores?.length && { scores: this.scores }),
       ...(song.arrangementVersion && { arrangementVersion: song.arrangementVersion }),
       ...(solos?.length && { solos }),
       ...(crowd && { crowd }), ...(this.ovations.length > 0 && { ovations: this.ovations }),

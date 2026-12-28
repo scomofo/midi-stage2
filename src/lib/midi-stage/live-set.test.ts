@@ -117,6 +117,54 @@ describe("custom setlists", () => {
     assert.deepEqual(earned.filter(t => t.id.startsWith("encore-")).map(t => t.id), ["encore-ignition"]);
   });
 
+  it("keeps imported recordings on the bill only while every enabled part can play", () => {
+    const data = career("world-arena");
+    const bill = liveBill(data, all, riff)!;
+    const players = defaultPlayers();
+    const id = "import:0011223344556677";
+    const recording = { ...all[0]!, original: false, id, audioAssetId: id, name: "One tap", matching: "rhythm" as const,
+      parts: all[0]!.parts.map(part => part.type === "keys" ? part : { ...part, notes: [] }) };
+    const list = [...all, recording];
+    const choices = setlistChoices(data, list, players);
+    const choice = choices.find(t => t.id === id)!;
+    assert.equal(choice.imported, "Recording");
+    assert.equal(choice.blocked, undefined);
+    const edited = placeTrack(bill, 1, choice);
+    assert.equal(edited.tracks[3].id, LIVE_ID);
+    assert.equal(placeTrack(edited, 3, choice), edited);
+    const store = storage();
+    for (const chase of ["off", "best", "band"] as const) {
+      assert.ok(saveBill({ ...edited, chase }, bill, store));
+      const restored = savedBill(bill, choices, store);
+      assert.equal(restored.chase ?? "band", chase);
+      assert.equal(restored.tracks[1].id, id);
+      const missing = savedBill(bill, setlistChoices(data, all, players), store);
+      assert.match(missing.notice!, /missing/);
+      assert.deepEqual(missing.tracks, bill.tracks);
+      const incompatible = setlistChoices(data, list, players.map(p => ({ ...p, enabled: true })));
+      const blocked = incompatible.find(t => t.id === id)!;
+      assert.match(blocked.blocked!, /Keys/i);
+      assert.equal(placeTrack(bill, 1, blocked), bill);
+      assert.match(savedBill(bill, incompatible, store).notice!, /One tap/);
+      assert.equal(savedBill(bill, choices, store).tracks[1].id, id);
+    }
+  });
+
+  it("requires a routed guitar only for a selected string part and leaves unlocks alone", () => {
+    const data = newCareer();
+    const song = { ...all.find(s => s.id === "paper-planes")!, original: false, id: "import:1122334455667788",
+      guitarMode: "strings" as const, subtitle: "band.mid" };
+    const players = defaultPlayers();
+    const full = players.map(p => ({ ...p, enabled: true }));
+    const pick = (lineup = players, routed = false) => setlistChoices(data, [...all, song], lineup, routed).find(t => t.id === song.id)!;
+    assert.equal(pick().imported, "MIDI");
+    assert.equal(pick().blocked, undefined);
+    assert.match(pick(full).blocked!, /guitar MIDI/);
+    assert.equal(pick(full, true).blocked, undefined);
+    assert.deepEqual(setlistChoices({ ...data, selectedVenueId: "world-arena" }, [song], full, true), []);
+    assert.deepEqual(setlistChoices(data, [{ ...song, id: FINALE_ID }], full, true), []);
+  });
+
   it("swaps repeated picks, replaces other slots, and never moves the stadium encore", () => {
     const data = career("world-arena");
     const bill = liveBill(data, all, riff)!;

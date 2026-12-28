@@ -7,6 +7,7 @@ import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { HOUSE_RIFF } from "@/lib/midi-stage/house-lights";
 import { placeTrack, saveBill, stageBanter, type LiveBill, type LiveResult, type LiveTrack } from "@/lib/midi-stage/live-set";
 import { Portrait } from "./band-portraits";
+import { chaseMargin } from "@/lib/midi-stage/chase-run";
 import { LiveMarquee } from "./live-marquee";
 import { ShowPoster } from "./show-poster";
 import "./live-set-card.css";
@@ -81,7 +82,7 @@ function Setlist({ bill, results, speed }: Pick<Props, "bill" | "results" | "spe
             <li key={song.id}>
               <div>
                 <span>{position(i + 1)}</span>
-                <strong>{encore && <small>Encore</small>}{song.name}</strong>
+                <strong title={song.name}>{encore && <small>Encore</small>}{song.imported && <small>{song.imported}</small>}{song.name}</strong>
                 {result ? <>
                   <span aria-label={result.stars + " out of 5 stars"}><Star size={16} fill="currentColor" aria-hidden />{result.stars}</span>
                   <span>{result.score.toLocaleString()}</span>
@@ -91,6 +92,7 @@ function Setlist({ bill, results, speed }: Pick<Props, "bill" | "results" | "spe
                 </>}
               </div>
               {encore && <EncoreRiff riff={bill.riff} />}
+              {result?.chase && <div className="live-race-result">{result.chase.name} · {result.chase.target.toLocaleString()} · {chaseMargin(result.score - result.chase.target)}</div>}
             </li>
           );
         })}
@@ -105,13 +107,16 @@ function SetlistEditor({ bill, choices, speed, change }: {
   bill: LiveBill; choices: readonly LiveTrack[]; speed: number; change: (bill: LiveBill) => void;
 }) {
   const selects = useRef<(HTMLSelectElement | null)[]>([]);
+  const imports = choices.filter(t => t.imported);
+  const catalog = choices.filter(t => !t.imported).map(t => <option key={t.id} value={t.id}>{t.name}</option>);
+  const count = choices.filter(t => !t.blocked).length;
   function move(i: number, to: number) {
     change(placeTrack(bill, to, bill.tracks[i]));
     requestAnimationFrame(() => selects.current[to]?.focus());
   }
   return (
     <div className="live-set-edit">
-      <div className="live-set-label">Edit setlist <span>{choices.length} songs available</span></div>
+      <div className="live-set-label">Edit setlist <span>{count} songs available</span></div>
       {slots.map((slot, i) => {
         const song = bill.tracks[i];
         return (
@@ -124,7 +129,12 @@ function SetlistEditor({ bill, choices, speed, change }: {
                   const pick = choices.find(t => t.id === event.currentTarget.value);
                   if (pick) change(placeTrack(bill, i, pick));
                 }}>
-                {choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
+                {imports.length ? <>
+                  <optgroup label="Your imports">
+                    {imports.map(t => <option key={t.id} value={t.id} disabled={!!t.blocked}>{t.name} · {t.blocked ?? t.imported}</option>)}
+                  </optgroup>
+                  <optgroup label="Tour songs">{catalog}</optgroup>
+                </> : catalog}
               </select>
             </label>
             <span>{Math.round(song.bpm * speed)} BPM<br />{formatTime(song.duration / speed)}</span>
@@ -140,7 +150,17 @@ function SetlistEditor({ bill, choices, speed, change }: {
       {bill.tracks[3] && <div className="live-set-locked">
         <LockKeyhole size={15} aria-hidden /> Encore · {bill.tracks[3].name}
       </div>}
-      <p id="setlist-hint">Pick a song already on the list to swap places. Each venue keeps its own setlist.</p>
+      {bill.tracks.some(t => t.imported) && <label className="live-race-setting">
+        Imported songs
+        <select value={bill.chase ?? "band"} onChange={event => change({ ...bill, chase: event.target.value as LiveBill["chase"] })}>
+          <option value="band">Race the band</option>
+          <option value="best">My best or the band</option>
+          <option value="off">No race</option>
+        </select>
+      </label>}
+      <p id="setlist-hint">{count < choices.length ? "For greyed-out songs, match your parts in Studio or connect guitar MIDI." :
+        imports.length ? "Pick a song already on the list to swap places. Each venue keeps its own setlist." :
+        "Import a song in Studio to add it here. Pick a song already on the list to swap places."}</p>
       <span className="sr-only" aria-live="polite">{bill.tracks.map(t => t.name).join(", ")}</span>
     </div>
   );
@@ -160,6 +180,7 @@ function SongRecap({ bill, results, rallies = 0, onRally, paused, error }:
         <div><dt>Accuracy</dt><dd>{percent(last.accuracy)}</dd></div>
         <div><dt>Streak</dt><dd>{last.combo}</dd></div>
       </dl>
+      {last.chase && <div className="live-race-result">{last.chase.name} · {last.chase.target.toLocaleString()} · {chaseMargin(last.score - last.chase.target)}</div>}
       <div className="live-set-energy">
         <strong>Crowd energy</strong>
         <span aria-hidden><i style={{ width: percent(last.energy) }} /></span>
@@ -191,8 +212,9 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
   const editable = !results.length && !error && standard && choices && onEdit;
   function finishEdit(apply: boolean) {
     if (apply && draft && standard && onEdit) {
-      setUnsaved(!saveBill(draft, standard));
-      onEdit(draft);
+      const applied = { ...draft, notice: undefined };
+      setUnsaved(!saveBill(applied, standard));
+      onEdit(applied);
     }
     setDraft(null);
     requestAnimationFrame(() => (apply ? start : edit).current?.focus());
@@ -241,7 +263,10 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
             : <Setlist bill={bill} results={results} speed={speed} />}
           {!results.length && !draft && (unsaved
             ? <p role="status">Couldn’t save the setlist on this device. You can still play this order tonight.</p>
-            : <p>Crowd energy carries over. Each song starts automatically after a short break.</p>)}
+            : bill.notice ? <p role="status">{bill.notice}</p>
+            : <p>{bill.tracks.some(t => t.imported) && bill.chase !== "off" &&
+              (bill.chase === "best" ? "Race your best on each import, or the band on a first run. " : "Race the band on each import. ")}
+              Crowd energy carries over. Each song starts automatically after a short break.</p>)}
         </div>
       </div>
       {banter.length > 0 && <div className="live-set-talk" aria-live="polite">

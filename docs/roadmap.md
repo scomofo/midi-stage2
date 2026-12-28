@@ -16,6 +16,7 @@
 | 10 | Opening titles, concert transitions, results and tour highlights | Implemented for desktop, player feedback pending |
 | 11 | Solo phrases, difficulty progression and stage partner assists | Implemented for desktop, physical playtest pending |
 | 12 | Head to Head duels, signature rematches and poster collection | Implemented for desktop, player balance feedback pending |
+| 13 | Your Music, Your Tour. Imported concert setlists, band races and personal bests | Implemented for desktop, player balance feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -198,3 +199,17 @@ the garage, understand a lead change and explain why a signature was lost.
   winning scores, the first-clear passes, the B-sides and all five posters.
 - Compare the keyboard and a physical controller on the drum chords.
   Check the lead bar at 1024 and 1440 desktop widths.
+
+## 13. Your Music, Your Tour
+
+Follow [Your Music, Your Tour](../README.md#your-music-your-tour).
+
+- Import a MIDI file with a tempo change. Race one part, then play two
+  parts together. Check the lead before and after a hold and a solo.
+- Chase the new best on the same setup. Reload and try again. Change
+  tempo and confirm the old target stays with its original setup.
+- Mix a recording, an imported chart and a catalog song in one concert.
+  Check the choice of opponent, the breaks, the final margins and a
+  replay jump between songs. Try the stadium with its reserved encore.
+- Disable a required input or remove a chart. Confirm the venue still
+  offers a playable concert and the saved order returns on restoration.

@@ -104,6 +104,8 @@ import { SoloRun, soloSignature, type SoloView } from "@/lib/midi-stage/solo";
 import { rivalOpen, rivalSetup, rivalTake, RIVALS, signatureProgress, type Rival } from "@/lib/midi-stage/rivals";
 import { rivalScoreAt } from "@/lib/midi-stage/rival-take";
 import { RivalRace, type Race } from "./rival-show";
+import { ChaseBar } from "./chase";
+import { bandChase, personalChase, type Chase } from "@/lib/midi-stage/chase-run";
 import { bestKey, TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
@@ -176,6 +178,7 @@ type Bag = {
   bandCues?: BandCues;
   solo?: SoloRun;
   rival?: Rival;
+  chase?: Chase;
   audience?: SetCrowd;
   recorder?: TakeRecorder;
   energy: number;
@@ -224,9 +227,17 @@ function updateSolo(b: Bag, time: number, extra?: Instrument) {
   b.recorder?.cheer(time, 1.25, .72);
 }
 
+function recordPace(b: Bag, time: number) {
+  if (!b.recorder) return;
+  let score = b.solo?.points ?? 0;
+  for (const j of b.judges.values()) score += j.stats.score;
+  b.recorder.scoreAt(time, score);
+}
+
 function loadBest(key: string) {
   try {
-    return Number(localStorage.getItem(key) || 0) || 0;
+    const score = Number(localStorage.getItem(key));
+    return Number.isSafeInteger(score) && score > 0 ? score : 0;
   } catch {
     return 0;
   }
@@ -250,6 +261,7 @@ export function StageApp() {
   const importButton = useRef<HTMLButtonElement>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [importedCharts, setImportedCharts] = useState<SavedChart[]>([]);
+  const localSongs = useMemo(() => importedCharts.map(songFromSavedChart), [importedCharts]);
   const audioBuffers = useRef(new Map<string, AudioBuffer>());
   const sessionAudioFiles = useRef(new Map<string, AudioAsset>());
   const decodedSongId = useRef("");
@@ -329,6 +341,8 @@ export function StageApp() {
   const [careerOpen, setCareerOpen] = useState(false);
   const [duel, setDuel] = useState<Rival>();
   const ticketRef = useRef<Rival | undefined>(undefined);
+  const [racePick, setRacePick] = useState<{ key: string; band?: Chase }>();
+  const chaseRef = useRef<Chase | undefined>(undefined);
   const [chapter, setChapter] = useState<number | null>(null);
   const [reelOpen, setReelOpen] = useState(false);
   const [bandMember, setBandMember] = useState<Instrument | null>(null);
@@ -354,6 +368,7 @@ export function StageApp() {
     overdriveActive: false,
     solo: undefined as SoloView | undefined,
     race: undefined as Race | undefined,
+    chase: undefined as Chase | undefined,
     nextStrum: "",
     guitarTarget: "",
     guitarShape: [] as GuitarPosition[],
@@ -376,14 +391,25 @@ export function StageApp() {
   const filmVersion = useRef(0);
   const returnFromFilm = useRef<HTMLElement | null>(null);
   useEffect(() => {
+    const missing = lastFilm?.chapters.find(({ song }) => !song.original &&
+      !localSongs.some(s => s.id === song.id && s.audioAssetId === song.audioAssetId));
+    if (missing) {
+      filmVersion.current++;
+      setLastFilm(null);
+      setFilmWarning("Import “" + missing.song.name + "” again to watch the last concert.");
+      return;
+    }
     if (!careerOpen || lastFilm) return;
     let active = true;
     const version = filmVersion.current;
-    void loadFilm().then(film => {
-      if (active && film && version === filmVersion.current) setLastFilm(film);
+    void loadFilm(localSongs).then(film => {
+      if (active && film && version === filmVersion.current) {
+        setLastFilm(film);
+        setFilmWarning("");
+      }
     });
     return () => { active = false; };
-  }, [careerOpen, lastFilm]);
+  }, [careerOpen, lastFilm, localSongs]);
   const watching = useRef(false);
   const [show, setShow] = useState<LivePerformance | null>(null);
   const showRef = useRef<LivePerformance | null>(null);
@@ -425,7 +451,7 @@ export function StageApp() {
   const builtInSongs = useMemo(() => [...originals, ...encores.filter(s => careerData.encoreSongIds.includes(s.id)),
     ...records.filter(s => careerData.bSideSongIds?.includes(s.id))],
     [originals, encores, records, careerData.encoreSongIds, careerData.bSideSongIds]);
-  const songs = useMemo(() => [...builtInSongs, ...importedCharts.map(songFromSavedChart)], [builtInSongs, importedCharts]);
+  const songs = useMemo(() => [...builtInSongs, ...localSongs], [builtInSongs, localSongs]);
   const booking = useMemo(() => nextTourSet(careerData, builtInSongs), [careerData, builtInSongs]);
   const importedSelection = importedCharts.find((entry) => entry.id === songId);
   // Editing a different saved song must not rebuild a paused take.
@@ -433,7 +459,6 @@ export function StageApp() {
   const editingBill = careerOpen || show?.phase === "poster";
   const concert = useMemo(() => editingBill ? liveBill(careerData, builtInSongs, firstHouseRiff()?.join("") ?? null) : null,
     [editingBill, careerData, builtInSongs]);
-  const choices = useMemo(() => concert ? setlistChoices(careerData, builtInSongs) : [], [concert, careerData, builtInSongs]);
   const liveTrack = show?.current;
   const song = liveTrack ?? builtInSongs.find((entry) => entry.id === songId) ?? selectedImport ?? builtInSongs[0]!;
 
@@ -458,6 +483,13 @@ export function StageApp() {
     ticketRef.current = ticket;
     if (duel && !ticket) setDuel(undefined);
   }, [ticket, duel]);
+  const chaseKey = !practice && !ticket && !show && song.id !== LIVE_ID ? bestKey(song, difficulty, speed, players) : "";
+  const chase = useMemo(() => racePick?.key === chaseKey
+    ? racePick.band ?? personalChase(chaseKey, best, bestTake) : undefined, [chaseKey, racePick, best, bestTake]);
+  useLayoutEffect(() => {
+    chaseRef.current = chase;
+    if (racePick && racePick.key !== chaseKey) setRacePick(undefined);
+  }, [chase, chaseKey, racePick]);
   const tempoKey = useMemo(() => practice ? tempoPlanKey(song, practice, players, difficulty) : null, [song, practice, players, difficulty]);
   const savedRehearsal = useMemo(() => rehearsalBookmark
     ? resolveRehearsalBookmark(rehearsalBookmark, restoredCatalog(rehearsalBookmark.setup.difficulty, houseRiff, careerData, importedCharts))
@@ -534,6 +566,7 @@ export function StageApp() {
 
   function rebuild(b: Bag) {
     b.rival = undefined;
+    b.chase = undefined;
     b.paintedStatus = undefined;
     b.crowdReaction = null;
     b.audience = undefined;
@@ -590,6 +623,7 @@ export function StageApp() {
     if (b.status === "playing") {
       b.recorder?.judge(p.id, time, result, combo);
       updateSolo(b, time, grade === "extra" ? p.id : undefined);
+      recordPace(b, time);
       if (landed) recordCrowdReaction(b, "streak", time, combo);
       b.bandCues?.judge(time, grade, combo);
       const cheer = b.performance.play(p.id, time, b.speed, grade, pitch ?? 60, lane ?? 0, b.demo, note?.time);
@@ -731,6 +765,7 @@ export function StageApp() {
     if (![...b.fretInputs.values()].includes(lane)) {
       const t = releaseTime(b, event);
       b.judges.get("guitar")?.release(`strum:guitar:${lane}`, t);
+      recordPace(b, t);
       b.recorder?.release(`strum:guitar:${lane}`, t);
       b.audio.release(`strum:guitar:${lane}`);
       b.pressed.delete(`guitar:${lane}`);
@@ -742,6 +777,7 @@ export function StageApp() {
     if (b.song.guitarMode === "fret-strum" && p.id === "guitar") { releaseFret(b, token, event); return; }
     const t = releaseTime(b, event);
     b.judges.get(p.id)?.release(token, t);
+    recordPace(b, t);
     b.recorder?.release(token, t);
     b.audio.release(token);
   }, [releaseFret]);
@@ -926,7 +962,7 @@ export function StageApp() {
   }
 
   function editConcert(bill: LiveBill) {
-    const preview = openDoors(bill, builtInSongs, difficulty);
+    const preview = openDoors(bill, songs, difficulty);
     if (!preview) return;
     setCareerOpen(false);
     publishShow(preview);
@@ -1029,6 +1065,13 @@ export function StageApp() {
     const b = bag.current;
     if (!b || watching.current || b.libraryOpen || b.status === "playing" || b.status === "starting") return;
     if (hasScoredGuitar(b.song, b.players) && !demo && !(b.status === "paused" && b.demo) && !guitarMidiReadyRef.current) {
+      const live = showRef.current;
+      if (live) {
+        if (b.status !== "paused") publishShow({ ...live, phase: live.results.length ? "break" : "poster",
+          error: "Reconnect guitar MIDI and retry, or return to the tour to change your lineup." });
+        else setToast("Reconnect guitar MIDI to resume the concert.");
+        return;
+      }
       setToast("Connect a guitar MIDI input in Soundcheck, or choose Play along without scoring.");
       setSoundcheckOpen(true);
       focusSoundcheck();
@@ -1074,7 +1117,10 @@ export function StageApp() {
       midiOwners.current.clear();
       rebuild(b);
       if (!demo && !b.practice) {
-        if (!live) b.rival = ticketRef.current;
+        if (!live) {
+          b.rival = ticketRef.current;
+          if (!b.rival) b.chase = chaseRef.current;
+        }
         b.recorder = new TakeRecorder();
         b.bandCues = new BandCues(live ? live.bill.partner : careerDataRef.current.band?.partner);
         if (live) {
@@ -1090,6 +1136,19 @@ export function StageApp() {
     try {
       let playback: { backingBuffer?: AudioBuffer; stemBuffers?: Partial<Record<Instrument, AudioBuffer>> } = {};
       const stemMix = songMixesRef.current[b.song.id] ?? defaultStemMix();
+      if (!resuming && live && !b.song.original && live.bill.chase !== "off") {
+        if (live.bill.chase === "best") {
+          const key = bestKey(b.song, b.difficulty, b.speed, b.players);
+          const score = loadBest(key);
+          if (score) {
+            await b.audio.init();
+            const take = await loadTake(key, b.song, b.speed, score);
+            if (ticket !== startTicket.current || bag.current !== b || b.status !== "starting") return;
+            b.chase = personalChase(key, score, take);
+          }
+        }
+        b.chase ??= bandChase(b.song, b.players, b.difficulty, b.speed);
+      }
       if (b.song.audioAssetId) {
         // Unlock in the Start gesture before reading a saved file asynchronously.
         await b.audio.init();
@@ -1283,6 +1342,7 @@ export function StageApp() {
     }
     b.solo?.update(b.song.duration, undefined, true);
     score += b.solo?.points ?? 0;
+    b.recorder?.scoreAt(b.song.duration, score);
     const accuracy = n ? (100 * weight) / n : 0;
     const key = bestKey(b.song, b.difficulty, b.speed, b.players);
     const previousBest = b.practice ? 0 : loadBest(key);
@@ -1323,6 +1383,7 @@ export function StageApp() {
       songMixesRef.current[b.song.id] ?? defaultStemMix(), b.bandCues?.partner, b.audience?.opening, b.solo?.moments);
     b.recorder = undefined;
     const completed: SessionResults = {
+      chase: b.chase && { name: b.chase.name, target: b.chase.pace.score },
       take,
       solo: b.solo?.report(),
       score,
@@ -1403,7 +1464,7 @@ export function StageApp() {
       const energy = b.audience.energy;
       b.audio.crowdCheer(2.25, .25 + .75 * energy);
       setOverlay(false);
-      const next = closeTrack(live, b.song, { score, stars: tour?.stars ?? 0, accuracy: accuracy / 100, combo, energy }, take);
+      const next = closeTrack(live, b.song, { score, stars: tour?.stars ?? 0, accuracy: accuracy / 100, combo, energy, chase: completed.chase }, take);
       if (next.phase === "bow") {
         const film = finishFilm(next, b);
         if (film) {
@@ -1521,7 +1582,7 @@ export function StageApp() {
     setBest(previous);
     setBestTake(null);
     const request = ++takeRequest.current;
-    if (previous) void loadTake(key, song, speed, previous).then(take => {
+    if (previous && !showRef.current?.current) void loadTake(key, song, speed, previous).then(take => {
       if (request === takeRequest.current) setBestTake(take);
     });
     setPracticePass(1);
@@ -1747,6 +1808,7 @@ export function StageApp() {
             j.tick(t);
           }
           updateSolo(b, t);
+          recordPace(b, t);
           if (t >= b.song.duration + 0.35 * b.speed) {
             finish(b);
             t = b.position;
@@ -1899,6 +1961,7 @@ export function StageApp() {
         }
         setHud((prev) => ({
           race,
+          chase: b.chase,
           crowd: Math.round((b.audience?.energy ?? .4) * 100),
           encore,
           score,
@@ -2122,6 +2185,8 @@ export function StageApp() {
       : "MIDI disconnected. Reconnect your instrument or continue on keyboard."),
   });
   const guitarMidiReady = midi.connected && canReceiveMidi("guitar", players, midiRoutes, midi.inputs);
+  const choices = useMemo(() => concert ? setlistChoices(careerData, songs, players, guitarMidiReady) : [],
+    [concert, careerData, songs, players, guitarMidiReady]);
   useLayoutEffect(() => {
     // Only a connected source routed to this part can delay declaring a miss.
     // Updating routes during a pause must preserve existing scores and holds.
@@ -2209,6 +2274,7 @@ export function StageApp() {
       // Focus loss cannot deliver reliable key-up events. Release at the frozen
       // song time so unattended notes never earn sustain bonuses on return.
       for (const j of b.judges.values()) for (const token of [...j.held.keys()]) j.release(token, b.position);
+      recordPace(b, b.position);
       for (const token of [...b.audio.monitorVoices.keys()]) b.audio.release(token);
       midiOwners.current.clear();
       b.canvasPtrs.clear();
@@ -2713,7 +2779,8 @@ export function StageApp() {
           lineup={enabled.map(p => p.label).join(" + ")} onNext={nextLiveTrack} onLeave={endConcert}
           saveFailed={careerSaveFailed.current} />}
       {screening && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening concert…</div>}>
-        <ConcertFilm film={screening} volume={volume / 100} onClose={leaveFilm} />
+        <ConcertFilm film={screening} volume={volume / 100} onClose={leaveFilm}
+          loadBacking={(chart, take, current) => playbackForSong(chart, take.mix, current)} />
       </Suspense>}
       {movie && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening replay…</div>}>
         <ConcertReplay {...movie} />
@@ -3143,6 +3210,7 @@ export function StageApp() {
               onActivate={triggerOverdrive} />}
           </div>
           {hud.race && (status === "playing" || status === "paused") ? <RivalRace race={hud.race} score={hud.score} />
+          : hud.chase && (status === "playing" || status === "paused") ? <ChaseBar chase={hud.chase} score={hud.score} time={hud.elapsed} />
           : guitarMode || realGuitar || (strumGuide && (rhythm || enabled.some((p) => p.type === "guitar"))) ? (
             <div className="stage-energy-strip tour-next">
               {guitarMode || realGuitar
@@ -3201,6 +3269,13 @@ export function StageApp() {
             </section>}
             {!liveTrack && overlay && status !== "playing" && !feelOpen ? (
               <SessionOverlay
+                chase={chaseKey ? { active: chase, best, imported: !song.original, pick: kind => {
+                  if (results) resetReady();
+                  if (!kind) return setRacePick(undefined);
+                  const band = kind === "band" ? bandChase(song, players, difficulty, speed) : undefined;
+                  if (kind === "band" && !band) return setToast("Choose a part with notes to race the band.");
+                  setRacePick({ key: chaseKey, band });
+                } } : undefined}
                 rival={ticket} onBook={bookRival} onLeaveRival={() => setDuel(undefined)}
                 song={song}
                 career={careerData}
@@ -3527,6 +3602,7 @@ export function StageApp() {
                 }}
                 concert={concert}
                 lastFilm={lastFilm}
+                filmWarning={filmWarning}
                 onWatch={watchConcert}
                 onConcert={openConcert}
                 booking={booking}

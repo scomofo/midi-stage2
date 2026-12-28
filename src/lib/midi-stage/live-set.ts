@@ -1,16 +1,24 @@
 import { FINALE_ID, getTourProgress, type CareerData } from "./career";
 import { decodeRiff, LIVE_ID } from "./house-encore";
-import { INSTRUMENTS, type Instrument, type Song } from "./types";
+import { hasScoredGuitar } from "./lineup";
+import { INSTRUMENTS, type Instrument, type Player, type Song } from "./types";
 
-export type LiveTrack = Pick<Song, "id" | "name" | "bpm" | "duration">;
+export type LiveTrack = Pick<Song, "id" | "name" | "bpm" | "duration"> & {
+  imported?: string;
+  blocked?: string;
+};
 export type LiveBill = {
   venueId: string;
   venueName: string;
   tracks: LiveTrack[];
   partner?: Instrument;
   riff: string | null;
+  chase?: "band" | "best" | "off";
+  notice?: string;
 };
+export type ChaseResult = { name: string; target: number };
 export type LiveResult = {
+  chase?: ChaseResult;
   score: number;
   stars: number;
   combo: number;
@@ -40,10 +48,25 @@ function track({ id, name, bpm, duration }: Song): LiveTrack {
   return { id, name, bpm, duration };
 }
 
-export function setlistChoices(career: CareerData, songs: readonly Song[]): LiveTrack[] {
+export function setlistChoices(career: CareerData, songs: readonly Song[], players?: readonly Player[], guitarReady = false): LiveTrack[] {
   if (!getTourProgress(career).unlocked.some(v => v.id === career.selectedVenueId)) return [];
-  return songs.filter(song => song.id !== LIVE_ID && playable(career, song)).map(track)
-    .sort((a, b) => a.name.localeCompare(b.name, "en"));
+  const choices = songs.filter(song => song.id !== LIVE_ID && playable(career, song)).map(track);
+  // Keep incompatible imports visible. Never silently switch off an
+  // instrument or let the engine fall back to a different part mid-show.
+  if (players) {
+    const lineup = players.filter(p => p.enabled);
+    for (const song of songs) {
+      if (song.original || !song.id.startsWith("import:") || song.guitarMode === "fret-strum") continue;
+      const available = players.filter(p => song.parts.some(part => part.type === p.type && part.notes.length));
+      const imported = song.audioAssetId ? "Recording" : song.matching === "rhythm" ? "Rhythm"
+        : /\.midi?$/i.test(song.subtitle) ? "MIDI" : "Chart";
+      const blocked = !available.length ? "No playable parts"
+        : !lineup.length || !lineup.every(p => available.includes(p)) ? "Parts available · " + available.map(p => p.label).join(", ")
+        : hasScoredGuitar(song, players) && !guitarReady ? "Connect guitar MIDI" : undefined;
+      choices.push({ ...track(song), imported, blocked });
+    }
+  }
+  return choices.sort((a, b) => a.name.localeCompare(b.name, "en"));
 }
 
 export function liveBill(career: CareerData, songs: readonly Song[], riff: string | null): LiveBill | null {
@@ -66,7 +89,7 @@ export function liveBill(career: CareerData, songs: readonly Song[], riff: strin
 // stadium slot is always reserved for the first riff, even on a custom bill.
 export function placeTrack(bill: LiveBill, slot: number, song: LiveTrack): LiveBill {
   const current = bill.tracks[slot];
-  if (!current || current.id === song.id || current.id === LIVE_ID || song.id === LIVE_ID) return bill;
+  if (!current || song.blocked || current.id === song.id || current.id === LIVE_ID || song.id === LIVE_ID) return bill;
   const tracks = bill.tracks.slice();
   const from = tracks.findIndex(t => t.id === song.id);
   if (from !== -1) tracks[from] = current;
@@ -76,21 +99,27 @@ export function placeTrack(bill: LiveBill, slot: number, song: LiveTrack): LiveB
 
 const setlistKey = (venueId: string) => "midi-stage/setlist-v1/" + venueId;
 
-// Save only the main song IDs. Venue access, unlocks, charts, stage partner
+// Save the main song IDs and optional race setting. Venue access, unlocks, charts, stage partner
 // and the personalized encore always come from the current career.
 export function savedBill(bill: LiveBill, choices: readonly LiveTrack[], storage?: Pick<Storage, "getItem">): LiveBill {
   try {
     const raw = (storage ?? window.localStorage).getItem(setlistKey(bill.venueId));
     if (!raw) return bill;
-    const ids: unknown = JSON.parse(raw);
+    const saved = JSON.parse(raw);
+    const ids: unknown = Array.isArray(saved) ? saved : saved?.tracks;
     if (!Array.isArray(ids) || ids.length !== 3 || new Set(ids).size !== 3) return bill;
     const tracks: LiveTrack[] = [];
     for (const id of ids) {
       const song = choices.find(t => t.id === id);
+      if (typeof id === "string" && id.startsWith("import:") && (!song || song.blocked)) {
+        const reason = song ? song.name + " · " + song.blocked : "An imported song is missing";
+        return { ...bill, notice: reason + ". Showing the venue setlist. Your saved order is unchanged." };
+      }
       if (!song || id === LIVE_ID) return bill;
       tracks.push(song);
     }
-    return { ...bill, tracks: [...tracks, ...bill.tracks.slice(3)] };
+    const chase = saved.chase === "best" || saved.chase === "off" ? saved.chase : undefined;
+    return { ...bill, tracks: [...tracks, ...bill.tracks.slice(3)], ...(chase && { chase }) };
   } catch {
     return bill;
   }
@@ -103,7 +132,9 @@ export function saveBill(bill: LiveBill, standard: LiveBill, storage?: Pick<Stor
     const ids = bill.tracks.slice(0, 3).map(t => t.id);
     // An unmodified lineup should keep adapting when an encore unlocks.
     if (ids.every((id, i) => id === standard.tracks[i].id)) target.removeItem(key);
-    else target.setItem(key, JSON.stringify(ids));
+    else if (bill.chase && bill.chase !== "band" && bill.tracks.some(t => t.imported)) {
+      target.setItem(key, JSON.stringify({ tracks: ids, chase: bill.chase }));
+    } else target.setItem(key, JSON.stringify(ids));
     return true;
   } catch {
     return false;

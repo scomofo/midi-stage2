@@ -26,6 +26,7 @@ type CareerPanelProps = {
   booking: TourSet | null;
   concert: LiveBill | null;
   lastFilm: ConcertFilmData | null;
+  filmWarning?: string;
   onWatch: () => void;
   onConcert: (bill: LiveBill) => void;
   onBackstage: (chapter: number) => void;
@@ -102,7 +103,7 @@ function LatestConcert({ film, onWatch }: { film: ConcertFilmData; onWatch: () =
   );
 }
 
-export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onHighlights, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed, onBook, onQualify }: CareerPanelProps) {
+export function CareerPanel({ data, booking, concert, lastFilm, filmWarning, onWatch, onConcert, onBackstage, onHighlights, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed, onBook, onQualify }: CareerPanelProps) {
   const [view, setView] = useState<"tour" | "return" | "save" | "rivals">("tour");
   const collected = data.bSideSongIds?.length ?? 0;
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
@@ -192,6 +193,7 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
         </button>}
         {concert && <LiveSetBill bill={concert} onOpen={() => onConcert(concert)} />}
         {lastFilm && <LatestConcert film={lastFilm} onWatch={onWatch} />}
+        {filmWarning && <p className="mb-4 text-sm text-tungsten" role="status">{filmWarning}</p>}
         <TourBand band={data.band} onBand={onBand} />
         <div className="tour-route">
           <section aria-labelledby="tour-progress">

@@ -26,6 +26,7 @@
     "test:drawer-focus": "node scripts/drawer-focus-regression.mjs",
     "test:concert": "node scripts/concert-regression.mjs",
     "test:live-set": "node scripts/live-set-regression.mjs",
+    "test:score-chase": "node scripts/score-chase-regression.mjs",
     "test:replay": "node scripts/replay-regression.mjs",
     "test:session": "node scripts/session-regression.mjs",
     "test:practice": "node scripts/practice-regression.mjs",

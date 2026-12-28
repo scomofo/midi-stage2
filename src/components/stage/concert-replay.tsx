@@ -3,7 +3,7 @@ import { Camera, Film, Pause, Play, RotateCcw, Sparkles, Star, Users, Volume2, V
 import { finaleLeadIn } from "@/lib/midi-stage/curtain-call";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { VENUES } from "@/lib/midi-stage/career";
-import { concertCut, cutAt, singleCut, type CutChapter } from "@/lib/midi-stage/concert-cut";
+import { concertCut, cutAt, singleCut, type CutChapter, type FilmBacking } from "@/lib/midi-stage/concert-cut";
 import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { formatTime } from "@/lib/midi-stage/engine";
 import { tempoAt } from "@/lib/midi-stage/tempo-clock";
@@ -33,7 +33,7 @@ type Transport = {
 };
 
 type Cut = ReturnType<typeof singleCut>;
-type FilmProps = Pick<ReplayProps, "volume" | "onClose"> & { film: ConcertFilmData };
+type FilmProps = Pick<ReplayProps, "volume" | "onClose"> & { film: ConcertFilmData; loadBacking: FilmBacking };
 type ViewerProps = Omit<ReplayProps, "song" | "take"> & { cut: Cut; film?: ConcertFilmData };
 
 function activity({ chapters, soundtrack }: Cut) {
@@ -55,8 +55,10 @@ export default function ConcertReplay({ song, take, ...props }: ReplayProps) {
   return <Viewer cut={cut} {...props} />;
 }
 
-export function ConcertFilm({ film, volume, onClose }: FilmProps) {
-  const cut = useMemo(() => concertCut(film), [film]);
+export function ConcertFilm({ film, volume, onClose, loadBacking }: FilmProps) {
+  const loader = useRef(loadBacking);
+  useLayoutEffect(() => { loader.current = loadBacking; }, [loadBacking]);
+  const cut = useMemo(() => concertCut(film, (...args) => loader.current(...args)), [film]);
   return <Viewer cut={cut} film={film} volume={volume} players={film.players} feel={film.feel} onClose={onClose} />;
 }
 
@@ -110,7 +112,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
     const timelines = chapters.map(c => new ReplayTimeline(c.take));
     const crowd = feel.preset === "calm" ? 0 : feel.crowd;
     const audio = new ReplayAudio({ ...soundtrack, players, volume, crowd, loadBacking, venueId: venue.id,
-      claps: crowd >= .03 && !motion.matches && feel.tour !== false ? soundtrack.claps : undefined });
+      clapEnabled: crowd >= .03 && !motion.matches && feel.tour !== false });
     const base = { players, judges: new Map(), demo: false, feel, activeVenue: venue,
       tour: feel.tour !== false, particles: [], flashes: [], callouts: [], pressed: new Map(), trauma: 0 };
     let valid = true, position = 0, ticket = 0, raf = 0, lastPaint = -Infinity;
@@ -140,7 +142,10 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       if (!valid || state !== "playing") return;
       position = audio.position();
       if (position >= duration) change("ended");
-      else raf = requestAnimationFrame(tick);
+      else if (position >= audio.segmentEnd) {
+        void play(position);
+        return;
+      } else raf = requestAnimationFrame(tick);
       draw(stamp);
       if (stamp - lastPaint >= 80 || position >= duration) {
         lastPaint = stamp;
@@ -155,6 +160,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       setTime(position);
       change("loading");
       setError("");
+      draw();
       try {
         await audio.play(at);
         if (!valid || request !== ticket) return;
@@ -183,6 +189,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       if (resume && next < duration) { void play(next); return; }
       pause();
       position = next;
+      setError("");
       setTime(next);
       change(next === duration ? "ended" : "paused");
       draw();
@@ -230,7 +237,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
   const section = chapterAt(song, local);
   const elapsed = formatTime(time / speed);
   const total = formatTime(duration / speed);
-  const toggleLabel = playing || phase === "loading" ? "Pause replay" : phase === "ended" ? "Play replay again" : "Resume replay";
+  const toggleLabel = playing || phase === "loading" ? "Pause replay" : phase === "ended" ? "Play replay again"
+    : phase === "error" ? "Retry replay" : "Resume replay";
   return (
     <dialog ref={dialog} className="replay-viewer" aria-label="Concert replay" data-idle={idle && playing}
       data-film={!!film} data-chapter={index + 1} data-break={!!bridge}
@@ -287,7 +295,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           <span>{players.filter(p => p.enabled).map(p => p.label).join(" + ")} · {Math.round(take.speed * 100)}% tempo
             {song.tempoMap && song.tempoMap.length > 1 && ` · ${Math.round(tempoAt(song, local) * take.speed)} BPM`}</span>
         </div>}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{error}{film && " Press play to retry or choose another song."}</p>}
         <div className="replay-track">
           <div aria-hidden="true" className="replay-activity">
             {bars.map((n, i) => <i key={i} data-played={i / bars.length <= time / duration} style={{ height: n }} />)}

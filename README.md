@@ -262,6 +262,24 @@ echoes from the stadium seats when you reach World Arena. Saved performances
 use the room where you played. Imported recordings, stems, timing clicks
 and scoring cues stay clear of the room effect.
 
+### Your Music, Your Tour
+
+Choose **Import songs** in Studio. Add the chart to your setlist and
+select **Race the band** before **Start set**. For a single part you face
+that musician. With several parts the house band plays the whole lineup.
+The simulation uses the same notes, tempo and scoring windows each time.
+It can miss, it plays holds and it leaves Boost and solos to you.
+
+After scoring, choose **Chase my best** and start another set. Watch the
+lead change as your previous performance earns points. Each song version,
+lineup, tempo and difficulty has its own best. Older scores without a
+complete timeline give you a fixed finish target. Click a selected race
+again to switch it off. Practice and demos never run a race.
+
+Beat the target by at least one point to win. Your playing earns the
+usual score and tour progress. These races award no extra stars or
+Head to Head posters.
+
 ### Play a live concert
 
 Select an unlocked stage in **World Tour** and choose **Live concert** to
@@ -274,12 +292,21 @@ Between songs the running order marks the next slot and the lights
 follow its tempo. The final bow shows the full setlist and score.
 
 Choose **Edit setlist** to pick an opener, middle song and closer from
-the built-in full-band songs and unlocked encores. Use the arrows to move
+**Your imports** or **Tour songs**. Each imported chart needs notes for
+every enabled part. For a one-lane rhythm song, select just its part in
+Studio. If you enable a string-and-fret guitar part, connect guitar MIDI.
+Use the arrows to move
 a song, or select a song already on the ticket to swap positions.
 **Apply setlist** saves that order for this venue on this device.
 **Venue default** followed by **Apply setlist** restores the running order
 that adapts as you unlock songs. The stadium keeps its fourth slot for
 House Lights Live.
+
+For imports, choose **Race the band**, **My best or the band** (the band
+plays when you have no score yet) or **No race**. Breaks and the final
+setlist show each race result. If you remove an import or change to an
+incompatible lineup, the venue offers its usual songs. Restore the chart
+or lineup to get your saved order back before applying a different one.
 
 Each song starts with four beats. Play through the set without returning
 to the song picker. The crowd reacts to your hits, misses and broken holds.
@@ -320,6 +347,9 @@ Streak milestones and Overdrive bring the band together on the same accent.
 This browser keeps the latest complete concert separately from single-song
 personal bests. Every song uses that night's performance, including missed
 notes. Ending a new show early leaves the previous concert intact.
+Keep each imported chart and its attached recording in the same browser.
+The replay loads the original mix for each song as it comes up. It may
+pause briefly at a cut while it opens a recording.
 If storage is unavailable, watch the replay before leaving the page.
 
 ### Go backstage
@@ -463,6 +493,8 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:guitar-import` | Desktop MusicXML/string-fret imports, correction/export, reload and exact-pitch playback |
 | `npm run test:tour` | World Tour selection, replay scores, motion settings and strike alignment |
 | `npm run test:concert` | Four-player gestures, stereo applause, video walls, camera controls and fixed targets |
+| `npm run test:live-set` | Custom setlists, set breaks, stadium encore and concert replay |
+| `npm run test:score-chase` | Import a MIDI, race the band, challenge the saved performance and check setup changes |
 | `npm run test:replay` | Scored performance, highlight, seeking, score isolation and best take after reload |
 | `npm run test:graphics` | Concert rendering, lane targets, reduced motion and saved/live strum arrows |
 

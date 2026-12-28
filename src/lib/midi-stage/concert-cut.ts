@@ -1,7 +1,7 @@
 import type { ConcertFilmData } from "./concert-film";
 import { rallyEnergy } from "./live-performance";
 import type { Take } from "./performance-take";
-import type { ReplayAudioOptions, ReplayCheer, ReplayNote } from "./replay-audio";
+import type { Backing, ReplayAudioOptions, ReplayCheer, ReplayNote, ReplaySegment } from "./replay-audio";
 import { emptyParts } from "./song-score";
 import type { Note, Song } from "./types";
 
@@ -15,9 +15,11 @@ export type CutChapter = {
   interval?: ConcertFilmData["breaks"][number];
 };
 
+export type FilmBacking = (song: Song, take: Take, isCurrent: () => boolean) => Promise<Backing>;
+
 type ReplayCut = {
   chapters: CutChapter[];
-  soundtrack: Pick<ReplayAudioOptions, "song" | "notes" | "cheers" | "speed" | "stemMix" | "stomps" | "claps">;
+  soundtrack: Pick<ReplayAudioOptions, "song" | "notes" | "cheers" | "speed" | "stemMix" | "stomps" | "claps" | "segments">;
 };
 
 // Ordinary saved takes retain their original chart clock and backing loader.
@@ -41,21 +43,44 @@ function appendNotes<T extends Note>(out: T[], source: readonly T[], chapter: Cu
   }
 }
 
-// Tour charts have four built-in instrumental parts. Join them on one Web
-// Audio clock, in seconds, so there is no stop, decode or restart at a cut.
-// The same scheduler as single takes replaces played parts with actual inputs.
-export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">): ReplayCut {
+type Stomp = { time: number; room: string; velocity: number };
+
+function addBreak({ interval, take }: CutChapter, end: number, rate: number, cheers: ReplayCheer[], stomps: Stomp[]) {
+  if (!interval) return;
+  cheers.push({ time: end, duration: 2.25, intensity: .25 + .75 * interval.energy });
+  for (const tap of interval.taps) {
+    stomps.push({ time: end + tap.time * rate, velocity: tap.velocity, room: take.venue });
+  }
+  const fourth = interval.taps[3];
+  if (fourth) cheers.push({ time: end + fourth.time * rate, duration: 1.35, intensity: .95 });
+}
+
+// Synthesized shows join onto one clock without a restart at each cut. For
+// recordings, retain the local chart clock for pitch stretch and stem gain.
+export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">, loadBacking?: FilmBacking): ReplayCut {
   const parts = emptyParts();
   const notes: ReplayNote[] = [];
   const cheers: ReplayCheer[] = [];
   const claps: number[] = [];
-  const stomps: { time: number; room: string; velocity: number }[] = [];
+  const stomps: Stomp[] = [];
+  const segments: ReplaySegment[] | undefined = film.chapters.some(({ song }) =>
+    song.audioAssetId || song.matching === "rhythm") ? [] : undefined;
   let duration = 0;
   const chapters = film.chapters.map(({ song, take }, index) => {
     const interval = film.breaks[index];
     const rate = take.speed, start = duration, end = start + song.duration / rate;
     const chapter = { song, take, index, start, end, rate, interval };
     duration = end + (interval?.duration ?? 0);
+    if (segments) {
+      const localCheers = take.cheers.filter(c => c.time >= 0 && c.time < song.duration);
+      const localStomps: Stomp[] = [];
+      addBreak(chapter, song.duration, rate, localCheers, localStomps);
+      segments.push({
+        ...singleCut(song, take).soundtrack, start, end: duration, cheers: localCheers, stomps: localStomps,
+        loadBacking: loadBacking && song.audioAssetId ? current => loadBacking(song, take, current) : undefined,
+      });
+      return chapter;
+    }
     for (const part of song.parts) {
       const target = parts.find(p => p.type === part.type)!;
       appendNotes(target.notes, part.notes, chapter);
@@ -67,18 +92,12 @@ export function concertCut(film: Pick<ConcertFilmData, "chapters" | "breaks">): 
     for (const cue of take.cheers) {
       if (cue.time >= 0 && cue.time < song.duration) cheers.push({ ...cue, time: start + cue.time / rate });
     }
-    if (interval) {
-      cheers.push({ time: end, duration: 2.25, intensity: .25 + .75 * interval.energy });
-      for (const tap of interval.taps) {
-        stomps.push({ time: end + tap.time, velocity: tap.velocity, room: take.venue });
-      }
-      const fourth = interval.taps[3];
-      if (fourth) cheers.push({ time: end + fourth.time, duration: 1.35, intensity: .95 });
-    }
+    addBreak(chapter, end, 1, cheers, stomps);
     return chapter;
   });
-  const song: Song = { ...chapters[0].song, id: "concert-film", duration, parts, beats: [], sections: [] };
-  return { chapters, soundtrack: { song, speed: 1, notes, cheers, stomps, claps } };
+  const song: Song = { id: "concert-film", name: "Full concert", subtitle: "", tag: "", bpm: chapters[0].song.bpm,
+    art: "open", original: true, duration, parts, beats: [], sections: [] };
+  return { chapters, soundtrack: { song, speed: 1, notes, cheers, stomps, claps, segments } };
 }
 
 // A seek to a chapter boundary belongs to the new song. While the audience

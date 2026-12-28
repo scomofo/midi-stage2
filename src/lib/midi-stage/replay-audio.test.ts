@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import type { AudioEngine } from "./audio.ts";
+import { concertCut, type FilmBacking } from "./concert-cut.ts";
 import { defaultPlayers } from "./engine.ts";
+import { TakeRecorder } from "./performance-take.ts";
 import { practiceSong } from "./practice.ts";
 import { ReplayAudio, type ReplayAudioOptions } from "./replay-audio.ts";
 import { defaultStemMix } from "./stem-mix.ts";
@@ -17,6 +19,30 @@ const song: Song = {
   ],
 };
 const attack = { id: "keys" as const, time: 1.125, duration: 0.75, pitch: 72, velocity: 111 };
+
+function mixedFilm(load: FilmBacking) {
+  const charts: Song[] = [
+    { ...song, id: "import:a", original: false, matching: "rhythm", audioAssetId: "import:a", audioOffset: .5 },
+    song,
+    { ...song, id: "import:b", original: false, audioAssetId: "import:b", audioOffset: -.25 },
+  ];
+  const chapters = charts.map(chart => {
+    const recorder = new TakeRecorder();
+    recorder.attack("key", "keys", 1, 72, 111, .75);
+    const mix = defaultStemMix();
+    if (chart.id === "import:b") {
+      mix.mode = "stems";
+      mix.channels.bass.muted = true;
+    }
+    const take = recorder.finish(chart.id, chart, "garage", chart === song ? .5 : 1, 100, mix)!;
+    return { song: chart, take };
+  });
+  const breaks = [
+    { duration: 1, energy: .4, taps: [{ time: .5, velocity: 100 }] },
+    { duration: 2, energy: .6, taps: [{ time: 1.5, velocity: 90 }] },
+  ];
+  return concertCut({ chapters, breaks }, load).soundtrack;
+}
 
 function session(t: TestContext, options: Partial<ReplayAudioOptions> = {}) {
   const replay = new ReplayAudio({
@@ -48,6 +74,70 @@ function session(t: TestContext, options: Partial<ReplayAudioOptions> = {}) {
 }
 
 describe("replay soundtrack", () => {
+  it("switches from rhythm audio to a slowed house song to stems at precise cuts, including on rewind", async t => {
+    const calls: string[] = [];
+    const buffer = { duration: 10 } as AudioBuffer;
+    const soundtrack = mixedFilm(async (selected, take) => {
+      calls.push(selected.id);
+      return take.mix.mode === "stems" ? { stemBuffers: { bass: buffer } } : { backingBuffer: buffer };
+    });
+    const { replay, clock, engine, gains, starts } = session(t, soundtrack);
+    await replay.play(0);
+    assert.deepEqual(calls, ["import:a"]);
+    assert.deepEqual(starts[0].slice(1), [0, 5.5]);
+    assert.deepEqual(engine.events.filter(e => e.type).map(e => [e.type, e.pitch]), [["drums", 42]]);
+    assert.equal(engine.events.find(e => e.stomp)!.time, 6.5);
+    clock.currentTime = engine.origin + 7.1;
+    assert.equal(replay.position(), 7);
+    assert.equal(replay.segmentEnd, 7);
+    await replay.play();
+    assert.equal(engine.song, song);
+    assert.equal(engine.speed, .5);
+    assert.deepEqual(engine.events.filter(e => e.type).map(e => e.pitch), [42, 36, 72]);
+    assert.equal(engine.events.find(e => e.stomp)!.time, 6.75);
+    clock.currentTime = engine.origin + 11;
+    assert.equal(replay.position(), 18);
+    clock.currentTime = engine.origin + 14.5;
+    assert.equal(replay.position(), 21);
+    await replay.play();
+    assert.deepEqual(calls, ["import:a", "import:b"]);
+    assert.deepEqual(starts[1].slice(1), [.25, 6]);
+    assert.equal(gains.at(-1)!.value, 0);
+    assert.deepEqual(engine.events.map(e => e.pitch), [72]);
+    await replay.play(6.25);
+    assert.deepEqual(calls, ["import:a", "import:b"], "seeking into the break needs no recording");
+    assert.deepEqual(engine.events.map(e => e.time), [6.5]);
+    await replay.play(2);
+    assert.deepEqual(calls, ["import:a", "import:b", "import:a"]);
+    assert.deepEqual(starts[2].slice(1), [1.5, 4]);
+  });
+
+  it("cancels a stale film decode and recovers from missing audio at the requested position", async t => {
+    let finish!: (value: { backingBuffer: AudioBuffer }) => void;
+    const pending = new Promise<{ backingBuffer: AudioBuffer }>(resolve => { finish = resolve; });
+    const buffer = { duration: 8 } as AudioBuffer;
+    let current!: () => boolean;
+    let missing = true;
+    const soundtrack = mixedFilm(async (selected, _take, isCurrent) => {
+      if (selected.id === "import:a") { current = isCurrent; return pending; }
+      return missing ? {} : { stemBuffers: { bass: buffer } };
+    });
+    const { replay, engine, starts } = session(t, soundtrack);
+    const first = replay.play();
+    await Promise.resolve();
+    assert.ok(current());
+    await assert.rejects(replay.play(23), /backing track is missing/);
+    assert.equal(current(), false);
+    assert.equal(engine.running, false);
+    assert.equal(replay.position(), 23);
+    missing = false;
+    await replay.play();
+    finish({ backingBuffer: buffer });
+    await first;
+    assert.deepEqual(starts.map(s => s.slice(1)), [[2.25, 4]]);
+    assert.equal(engine.song?.id, "import:b");
+  });
+
   it("preserves the fourth clap accent and schedules only contacts after the seek", async t => {
     const { engine, replay, clock } = session(t, { speed: .5, claps: [1, 1.5, 2, 2.5] });
     const claps = t.mock.method(engine, "crowdClap", () => {});
