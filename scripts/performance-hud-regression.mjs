@@ -260,6 +260,8 @@ try {
   const earned = await readCareer();
   assert.equal(earned.totalScore, secondCareer.totalScore + base + 1000);
   assert.equal(earned.songStars['first-rehearsal'], 5);
+  await results.getByRole('button', { name: 'Challenge Mira' }).waitFor();
+  assert.equal(earned.rivals, undefined, 'an invitation alone does not grant a win');
   await results.getByRole('button', { name: 'Watch performance', exact: true }).click();
   await page.getByRole('button', { name: 'Pause replay' }).waitFor();
   await page.getByRole('button', { name: 'Jump to solo' }).click();
@@ -271,6 +273,41 @@ try {
   assert.equal(await page.getByRole('combobox', { name: /DIFFICULTY/ }).inputValue(), 'expert');
   assert.equal(await solo.isDisabled(), true);
   console.log('Solo passed. Earned charge, sustain, pause, bonus, replay and difficulty progression.');
+
+  // Accept the invitation from the tour. Booking restores Standard at
+  // full speed. Neither the old personal best nor the replay is a duel.
+  await page.getByRole('button', { name: 'World Tour Career' }).click();
+  await page.getByRole('button', { name: 'Head to Head', exact: true }).click();
+  await page.locator('.rival-board').getByRole('button', { name: 'Challenge Mira' }).click();
+  for (const signature of [false, true]) {
+    console.log('Starting Mira ' + (signature ? 'signature' : 'duel') + '.');
+    const ready = page.locator('.rival-ready');
+    await ready.waitFor();
+    assert.match(await ready.innerText(), signature ? /3,100.*12 Perfect/ : /2,260/);
+    await clock(-1);
+    await transport.getByRole('button', { name: 'Start set', exact: true }).click();
+    await page.waitForFunction(() => window.hudProbe.live.status === 'playing');
+    for (const [index, n] of notes.entries()) {
+      const key = index % 2 ? 's' : 'a';
+      await playKey(n.time, key, 'keydown');
+      await playKey(n.time + n.duration, key, 'keyup');
+      if (index === 7) {
+        await page.waitForFunction(() => document.querySelector('.rival-race em')?.textContent.startsWith('Ahead'));
+        if (output) await page.screenshot({ path: output + '/rival-lead.png' });
+      }
+    }
+    await clock(duration + 1);
+    const report = results.locator('.rival-report[data-won=true]');
+    await report.waitFor();
+    const saved = await readCareer();
+    console.log('Saved Mira scores', saved.rivals?.keys);
+    assert.equal(saved.rivals.keys.duel, base);
+    assert.equal(saved.rivals.keys.signature, signature ? base : undefined);
+    assert.equal(saved.totalScore, earned.totalScore + base * (signature ? 2 : 1));
+    if (!signature) await report.getByRole('button', { name: 'Mira’s signature' }).click();
+    else await report.getByRole('button', { name: 'Save Mira poster' }).waitFor();
+  }
+  console.log('Head to Head passed. Invitation, matchup, live score, signature and poster.');
   assert.deepEqual(errors, []);
   console.log('Performance HUD: charge threshold, count-in, shortcut, pause/resume, focus ownership, desktop/laptop layout, keyboard button activation, completion, reset, autoplay and career credit passed.');
 } finally {

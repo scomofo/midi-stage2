@@ -13,6 +13,14 @@
   scrollbar-width: thin;
 }
 .band-room::backdrop { background: color-mix(in srgb, var(--color-bg) 92%, transparent); }
+.band-duel {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px; color: var(--member); background: var(--ink); font-size: .9rem;
+  margin-top: 12px;
+  width: 100%; border: 1px solid var(--member); border-radius: 4px;
+}
+.band-duel:hover { background: var(--member); color: var(--ink); }
+.band-duel strong { margin-left: auto; }
 body:has(.band-room[open]) { overflow: hidden; }
 .band-room header, .band-room nav button, .band-photo button, .band-room footer,
 .band-room section > div:first-child, .band-room section span, .band-claim {

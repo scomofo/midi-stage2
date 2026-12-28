@@ -3,6 +3,8 @@ import { ArrowLeft, ArrowRight, Check, Download, Link2, Lock, Play, UsersRound, 
 import { BAND_ORDER, type BandBonds } from "@/lib/midi-stage/band-bonds";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { SOLO_GOALS } from "@/lib/midi-stage/solo";
+import { RIVALS, rivalOpen, type Rival } from "@/lib/midi-stage/rivals";
+import type { CareerData } from "@/lib/midi-stage/career";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { paintMovePreview } from "@/lib/midi-stage/tour-band";
 import type { Instrument, Song } from "@/lib/midi-stage/types";
@@ -11,6 +13,8 @@ import { Portrait } from "./band-portraits";
 import "./band-room.css";
 
 type Props = {
+  career: CareerData;
+  onBook: (rival: Rival) => void;
   initial: Instrument;
   band?: BandBonds;
   songs: readonly Pick<Song, "id" | "name">[];
@@ -80,8 +84,10 @@ function SignedCard({ id, titles }: { id: Instrument; titles: string[] }) {
   </button>;
 }
 
-function Profile({ id, band, songs, calm, tour, saveFailed, onPartner }: Omit<Props, "initial" | "onClose"> & { id: Instrument }) {
+function Profile({ id, band, songs, calm, tour, saveFailed, onPartner, career, onBook }: Omit<Props, "initial" | "onClose"> & { id: Instrument }) {
   const member = MEMBERS[id];
+  const record = career.rivals?.[id];
+  const rival = { id, signature: !!record };
   const tracks = (band?.songs[id] ?? []).map(key => songs.find(s => s.id === key)?.name.trim() || "Imported song");
   const [page, setPage] = useState(tracks.length);
   const index = Math.min(page, tracks.length);
@@ -111,6 +117,10 @@ function Profile({ id, band, songs, calm, tour, saveFailed, onPartner }: Omit<Pr
               </button>)}
           </div>
         </section>
+        {rivalOpen(career, rival) && <button className="band-duel" type="button" onClick={() => onBook(rival)}>
+          <span>{record?.signature ? "Poster earned · Play again" : record ? "Signature unlocked" : "Head to Head"}</span>
+          <strong>{record ? RIVALS[id].name : "Challenge " + member.name}</strong><ArrowRight size={16} />
+        </button>}
       </article>
     </div>
     <footer>

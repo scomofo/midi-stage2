@@ -15,6 +15,7 @@
 | 9 | Frame stability, controller polling and device timing | Implemented for desktop, physical playtest pending |
 | 10 | Opening titles, concert transitions, results and tour highlights | Implemented for desktop, player feedback pending |
 | 11 | Solo phrases, difficulty progression and stage partner assists | Implemented for desktop, physical playtest pending |
+| 12 | Head to Head duels, signature rematches and poster collection | Implemented for desktop, player balance feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -183,3 +184,17 @@ they made and how they recognized the notes that needed a Perfect.
   partner assist. Repeat with two performers and different meter levels.
 - Miss an accent and check the advice. Then land the solo, try the next
   difficulty and revisit the moment in the saved replay.
+
+## 12. Head to Head
+
+Use the [rival score table](../README.md#head-to-head) for a desktop
+playtest. Check whether players can find the invitation after clearing
+the garage, understand a lead change and explain why a signature was lost.
+
+- Try each part on Standard. Pause during a close race, then resume.
+- Compare a tie, a winning score below three stars and a missed signature
+  goal. Try Jules with Boost alone and again with a successful solo.
+- Replay both tiers, reload, then combine two tour saves. Check both
+  winning scores, the first-clear passes, the B-sides and all five posters.
+- Compare the keyboard and a physical controller on the drum chords.
+  Check the lead bar at 1024 and 1440 desktop widths.

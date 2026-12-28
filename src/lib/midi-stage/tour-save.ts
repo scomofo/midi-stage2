@@ -1,4 +1,5 @@
 import { BAND_ORDER } from "./band-bonds";
+import { mergeRivals } from "./rivals";
 import { parseCareer, type CareerData } from "./career";
 
 const format = "midi-stage/world-tour/v1";
@@ -36,6 +37,7 @@ export function readTour(raw: string): CareerData | null {
       || !sameRecord(saved.clearedVenueIds, data.clearedVenueIds)
       || !sameRecord(saved.tourPasses, data.tourPasses)
       || !sameRecord(saved.band, data.band)
+      || !sameRecord(saved.rivals, data.rivals)
       || saved.finaleCleared !== data.finaleCleared || saved.selectedVenueId !== data.selectedVenueId
       || !sameUnlocks(saved.unlockedAchievements, data.unlockedAchievements)
       || !sameUnlocks(saved.encoreSongIds, data.encoreSongIds)
@@ -68,6 +70,7 @@ export function mergeTour(local: CareerData, incoming: CareerData): CareerData {
     unlockedAchievements: [...local.unlockedAchievements, ...incoming.unlockedAchievements],
     finaleCleared: local.finaleCleared || incoming.finaleCleared,
     band: { songs, partner: local.band?.partner ?? incoming.band?.partner },
+    rivals: mergeRivals(local.rivals, incoming.rivals),
   };
   // Apply the same sequencing, memory limits and unlock filters as a reload.
   return parseCareer(JSON.stringify(merged), local);

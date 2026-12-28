@@ -173,6 +173,38 @@ Older offline builds save in the browser. Keep a backup of the old HTML
 and open the new build at the same path in the same profile to access
 that save where the browser supports it.
 
+### Head to Head
+
+Open **World Tour → Head to Head**. Choose Mira, then **Load First
+Rehearsal** if you have a fresh career. Play Keys, land four Perfect hits
+and earn three stars in the garage. Hold A and S in turn until each tail
+reaches the line. Choose **Challenge Mira** on the results screen.
+
+Each invitation requires one shared song with that musician and a clear
+at their venue. Either can come first. Your old memories count, including
+ones earned on imported songs. Select an invitation in Head to Head to
+play that member’s part on Standard at 100% tempo. Changing the setup or
+choosing **Leave duel** returns to normal scoring.
+
+| Rival and venue | Song and part | Beat in duel | Beat in signature | Additional signature goal |
+| --- | --- | ---: | ---: | --- |
+| Mira · Garage | First Rehearsal · Keys | 2,260 | 3,100 | Red Light · 12 Perfect hits |
+| Dex · Neon Circuit Club | Neon Circuit · Drums | 75,565 | 98,800 | House Kit · 32-note streak |
+| Sol · Music Hall | After Hours · Bass | 13,080 | 18,400 | Long Distance · 44 completed holds |
+| Jules · Amphitheater | Overdrive Horizon · Guitar | 32,730 | 39,410 | Last Pick · Land a solo |
+
+The bar above the highway tracks a simulated performance judged on the
+same chart. The coloured portion belongs to your rival. Beat their final
+score and earn at least three stars in the same set. Ties go to the rival.
+Overdrive and solo bonuses count, and a return show can earn a B-side
+during the duel. Your score goes into your career once.
+
+A win opens the signature rematch. Complete its extra goal while beating
+the stronger take to earn a printable 2400 × 3600 poster. Win all four
+for the band poster. Download them again from **Head to Head**. A tour
+file carries your highest winning score for each round. The game draws
+the posters on your device.
+
 ### Take a solo
 
 Play **First Rehearsal** on Keys at Standard difficulty. Hold each note

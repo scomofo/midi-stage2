@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Save } from "lucide-react";
+import { Save, Swords } from "lucide-react";
+import { RivalBoard, type BookRival } from "./rival-show";
 import { bindDrawerFocus } from "./drawer-focus";
 import { ReturnShows } from "./return-shows";
 import { TourSave } from "./tour-save";
@@ -19,6 +20,8 @@ import type { Instrument } from "@/lib/midi-stage/types";
 import type { TourSet } from "@/lib/midi-stage/tour-route";
 
 type CareerPanelProps = {
+  onBook: BookRival;
+  onQualify: (venue: string) => void;
   data: CareerData;
   booking: TourSet | null;
   concert: LiveBill | null;
@@ -99,8 +102,8 @@ function LatestConcert({ film, onWatch }: { film: ConcertFilmData; onWatch: () =
   );
 }
 
-export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onHighlights, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed }: CareerPanelProps) {
-  const [view, setView] = useState<"tour" | "return" | "save">("tour");
+export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onHighlights, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed, onBook, onQualify }: CareerPanelProps) {
+  const [view, setView] = useState<"tour" | "return" | "save" | "rivals">("tour");
   const collected = data.bSideSongIds?.length ?? 0;
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const chapters = data.clearedVenueIds.length + Number(data.finaleCleared);
@@ -152,11 +155,16 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
         <button type="button" aria-pressed={view === "return"} onClick={() => setView("return")}>
           <Disc3 size={17} aria-hidden /> Return shows <span data-open={data.clearedVenueIds.length > collected}>{collected}/{RETURN_SHOWS.length} B-sides</span>
         </button>
+        <button type="button" aria-pressed={view === "rivals"} onClick={() => setView("rivals")}>
+          <Swords size={17} aria-hidden /> Head to Head
+        </button>
         <button type="button" aria-pressed={view === "save"} onClick={() => setView("save")}>
           <Save size={16} aria-hidden /> Save &amp; restore
         </button>
       </div>
-      {view === "return" ? <div className="tour-list" key="return">
+      {view === "rivals" ? <div className="tour-list" key="rivals">
+        <RivalBoard data={data} onBook={onBook} onBand={onBand} onQualify={onQualify} />
+      </div> : view === "return" ? <div className="tour-list" key="return">
         <ReturnShows data={data} onLoadSong={onLoadSong} booking={booking} />
       </div> : view === "save" ? <div className="tour-list" key="save">
         <TourSave data={data} onRestore={onRestore} saveFailed={saveFailed} />

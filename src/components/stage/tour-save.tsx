@@ -65,7 +65,7 @@ export function TourSave({ data, onRestore, saveFailed }: {
     <section className="tour-save" aria-labelledby="save-heading">
       <span className="tour-label">World Tour · {count(getTotalStars(data), "star")}</span>
       <h3 id="save-heading">Take your tour with you</h3>
-      <p>Save your stars, venue passes, band memories, achievements, encores and B-sides to a file. Your imported songs, settings, personal scores and replays stay on this device.</p>
+      <p>Save your stars, venue passes, band memories, Head to Head wins, achievements, encores and B-sides to a file. Imported songs, settings, local bests and replays stay on this device.</p>
       <div>
         <Button type="button" onClick={download}><Download aria-hidden size={16} /> Save tour file</Button>
         <Button type="button" ref={opener} variant="secondary" disabled={busy} onClick={() => picker.current?.click()}>
@@ -80,7 +80,8 @@ export function TourSave({ data, onRestore, saveFailed }: {
       {incoming && <section aria-label="Tour file preview">
         <span className="tour-label">From file</span>
         <h4 ref={totals} tabIndex={-1} aria-describedby="tour-combine-help">{count(getTotalStars(incoming), "star")} · {count(incoming.clearedVenueIds.length, "venue")} cleared · {count(incoming.bSideSongIds?.length ?? 0, "B-side")}</h4>
-        <p id="tour-combine-help">Combine both collections. Keep your best stars per song, your local first-clear passes and the higher career score.</p>
+        {incoming.rivals && <p>Head to Head · {count(Object.keys(incoming.rivals).length, "duel")} won · {count(Object.values(incoming.rivals).filter(r => r.signature).length, "signature poster")}</p>}
+        <p id="tour-combine-help">Combine both collections. Keep your best stars per song, winning rival scores, local first-clear passes and the higher career score.</p>
         <div>
           <Button type="button" onClick={() => {
             const applied = onRestore(incoming);

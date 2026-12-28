@@ -14,6 +14,8 @@ import { ShowPoster } from "./show-poster";
 import { showFinish, type Finish } from "@/lib/midi-stage/show-finish";
 import { FinaleArt } from "./finale-art";
 import { SoloReport } from "./solo-report";
+import { RivalInvitation, RivalReady, RivalReport, type BookRival } from "./rival-show";
+import type { Rival } from "@/lib/midi-stage/rivals";
 import type { SoloReport as SoloSummary } from "@/lib/midi-stage/solo";
 import { activeReturnShow, RETURN_SHOWS, type ReturnShow } from "@/lib/midi-stage/return-shows";
 import { B_SIDE_SUBTITLES } from "@/lib/midi-stage/b-sides";
@@ -53,6 +55,9 @@ export type SessionResults = {
 };
 
 function resultTitle(results: SessionResults, finish: Finish | undefined, career: CareerData) {
+  const rival = results.tour?.rival;
+  if (rival) return rival.won ? rival.signature ? "Signature win." : "You won the duel."
+    : rival.score > rival.target ? "Score beaten. Try again." : rival.score === rival.target ? "Dead even." : "Rematch?";
   if (results.demo) return "Now make it yours.";
   if (results.practice) return "One passage stronger.";
   if (finish === "platinum") return "You went platinum.";
@@ -145,6 +150,9 @@ function RecentTiming({ parts, guitarMode = false, realGuitar = false }: Pick<Se
 }
 
 type SessionOverlayProps = {
+  rival?: Rival;
+  onBook: BookRival;
+  onLeaveRival: () => void;
   mode: "ready" | "paused" | "results";
   songName: string;
   song?: Song;
@@ -439,6 +447,9 @@ function KeyGuide({ controls, rhythm, guitarMode, realGuitar, gamepad }: Pick<Se
 }
 
 export function SessionOverlay({
+  rival,
+  onBook,
+  onLeaveRival,
   song,
   career,
   booking,
@@ -710,6 +721,8 @@ export function SessionOverlay({
                 </p>
               </div>
               <div className="session-results-review">
+                {results.tour?.rival && <RivalReport result={results.tour.rival} onBook={onBook} busy={busy} />}
+                {results.tour?.invitations?.map(id => <RivalInvitation key={id} id={id} onBook={onBook} busy={busy} />)}
                 {results.solo && <SoloReport report={results.solo} onDifficulty={onDifficulty} busy={busy} />}
                 {results.tour && <ReturnReport tour={results.tour} career={career} busy={busy} onLoadSong={onLoadSong} />}
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
@@ -787,7 +800,7 @@ export function SessionOverlay({
           </>
         ) : (
           <>
-            {pressing ? <div className="session-pressing" data-return-show={returning ? "challenge" : "collected"}>
+            {rival ? <RivalReady rival={rival} heading={sessionHeadingRef} /> : pressing ? <div className="session-pressing" data-return-show={returning ? "challenge" : "collected"}>
               <div className="session-sleeve"><RecordSleeve venueId={pressing.venueId} /></div>
               <div>
                 <div className="tour-label">{returning ? "Return show · Play for a B-side" : "World Tour · B-side"}</div>
@@ -824,10 +837,11 @@ export function SessionOverlay({
                 {busy ? "Preparing…" : guitarConnecting ? "Connecting…" : needsGuitarMidi ? "Connect guitar MIDI" : "Start set"}
                 {!needsGuitarMidi ? <kbd>ENTER</kbd> : null}
               </Button>
-              <Button type="button" variant="secondary" onClick={onDemo} disabled={busy}>
+              {rival ? <Button type="button" variant="secondary" onClick={onLeaveRival} disabled={busy}>Leave duel</Button>
+                : <Button type="button" variant="secondary" onClick={onDemo} disabled={busy}>
                 <Eye size={16} aria-hidden="true" />
                 {realGuitar ? "Play along" : "Watch the house"}
-              </Button>
+              </Button>}
             </div>
             {!practice && bestTake && onWatch && <Button type="button" variant="ghost" disabled={busy}
               onClick={() => onWatch(bestTake)} aria-label="Watch best take">

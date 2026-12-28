@@ -1,6 +1,7 @@
 import { stars } from "./engine";
-import { parseBonds, updateBonds, type BandBonds } from "./band-bonds";
+import { BAND_ORDER, parseBonds, updateBonds, type BandBonds } from "./band-bonds";
 import { activeReturnShow, collectedBSides, returnProgress } from "./return-shows";
+import { parseRivals, RIVALS, rivalOpen, settleRival, type Rival, type RivalRecords, type RivalResult } from "./rivals";
 import type { Instrument } from "./types";
 
 export type Venue = {
@@ -148,6 +149,7 @@ export type CareerData = {
   clearedVenueIds: string[]; // sequential, one qualifying gig per room
   tourPasses?: Record<string, TourPass>; // first clear by venue, absent on older saves
   band?: BandBonds;
+  rivals?: RivalRecords;
   encoreSongIds: string[];
   bSideSongIds?: string[];
   finaleCleared: boolean;
@@ -290,6 +292,8 @@ export function parseCareer(raw: string | null, fallback = newCareer()): CareerD
     if (parsed.version === 2) {
       const band = parseBonds(parsed.band, data.songStars);
       if (band) data.band = band;
+      const rivals = parseRivals(parsed.rivals, data);
+      if (rivals) data.rivals = rivals;
     }
     // A pass describes an existing clear. It cannot unlock a venue, and a
     // legacy best does not tell us which show first cleared that room.
@@ -338,6 +342,8 @@ export function saveCareerData(data: CareerData): boolean {
 export type TourResult = {
   venueId: string;
   band?: { earned: Instrument[]; met: Instrument[] };
+  rival?: RivalResult;
+  invitations?: Instrument[];
   stars: number;
   gained: number;
   cleared: boolean;
@@ -353,6 +359,8 @@ export function checkNewAchievements(
   session: { mode: "practice" | "autoplay" } | PerformanceStats & {
     mode: "performance";
     returnAtStart?: boolean;
+    rival?: Rival;
+    solos?: number;
     songId: string;
     venueId: string;
     hits: number;
@@ -385,6 +393,13 @@ export function checkNewAchievements(
     const progress = returnProgress(show.venueId, { ...session, stars: tour.stars });
     if (progress) tour.returnShow = { met: progress.met, detail: progress.detail, earned: progress.met && tour.stars >= 3 };
   }
+  // Only a ticket accepted before the set can count. The same gig cannot
+  // earn the invitation and win the duel, or unlock and win a rematch.
+  const rival = session.rival;
+  const match = rival && open && rivalOpen(currentData, rival)
+    && RIVALS[rival.id].songId === session.songId && RIVALS[rival.id].venueId === session.venueId
+    ? settleRival(currentData, rival, { ...session, stars: tour.stars, solos: session.solos ?? 0 }) : undefined;
+  if (match) tour.rival = match.result;
   if (!tour.credited) return { updatedData: currentData, newlyUnlocked: [], tour };
   tour.gained = Math.max(0, tour.stars - (currentData.songStars[session.songId] ?? 0));
   tour.cleared = tour.stars >= 3 && !before.cleared && session.venueId === before.current.id;
@@ -396,6 +411,7 @@ export function checkNewAchievements(
     totalScore: currentData.totalScore + session.score,
   };
   if (tour.gained) nextData.songStars[session.songId] = tour.stars;
+  if (match?.records) nextData.rivals = match.records;
   if (show && tour.returnShow?.earned) {
     nextData.bSideSongIds = collectedBSides(nextData, [...(currentData.bSideSongIds ?? []), show.rewardId]);
   }
@@ -403,6 +419,11 @@ export function checkNewAchievements(
     const { bonds, earned, met } = updateBonds(currentData.band, session.songId, session);
     if (bonds) nextData.band = bonds;
     tour.band = { earned, met };
+    const invitations = BAND_ORDER.filter(id => {
+      const duel = { id, signature: false };
+      return !rivalOpen(currentData, duel) && rivalOpen(nextData, duel);
+    });
+    if (invitations.length) tour.invitations = invitations;
   }
   if (tour.cleared) {
     const { songId, score, maxCombo, accuracy, holds, holdTargets } = session;

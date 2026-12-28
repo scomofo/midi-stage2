@@ -101,6 +101,9 @@ import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { OvationTracker } from "@/lib/midi-stage/ovation";
 import { BandCues } from "@/lib/midi-stage/band-cues";
 import { SoloRun, soloSignature, type SoloView } from "@/lib/midi-stage/solo";
+import { rivalOpen, rivalSetup, rivalTake, RIVALS, signatureProgress, type Rival } from "@/lib/midi-stage/rivals";
+import { rivalScoreAt } from "@/lib/midi-stage/rival-take";
+import { RivalRace, type Race } from "./rival-show";
 import { bestKey, TakeRecorder, type Take } from "@/lib/midi-stage/performance-take";
 import { nextTourSet } from "@/lib/midi-stage/tour-route";
 import { loadTake, removeTakes, saveTake } from "@/lib/midi-stage/take-store";
@@ -172,6 +175,7 @@ type Bag = {
   ovations: OvationTracker;
   bandCues?: BandCues;
   solo?: SoloRun;
+  rival?: Rival;
   audience?: SetCrowd;
   recorder?: TakeRecorder;
   energy: number;
@@ -323,6 +327,8 @@ export function StageApp() {
     setCareerData(data);
   }, []);
   const [careerOpen, setCareerOpen] = useState(false);
+  const [duel, setDuel] = useState<Rival>();
+  const ticketRef = useRef<Rival | undefined>(undefined);
   const [chapter, setChapter] = useState<number | null>(null);
   const [reelOpen, setReelOpen] = useState(false);
   const [bandMember, setBandMember] = useState<Instrument | null>(null);
@@ -347,6 +353,7 @@ export function StageApp() {
     overdriveMeter: 0,
     overdriveActive: false,
     solo: undefined as SoloView | undefined,
+    race: undefined as Race | undefined,
     nextStrum: "",
     guitarTarget: "",
     guitarShape: [] as GuitarPosition[],
@@ -445,6 +452,12 @@ export function StageApp() {
     ? passages.find((section) => section.id === practiceSelection.sectionId) ?? null
     : null;
   const stageSong = useMemo(() => practice ? practiceSong(song, practice) : song, [song, practice]);
+  const ticket = duel && !practice && !show && rivalOpen(careerData, duel) &&
+    rivalSetup(duel, song, careerData.selectedVenueId, difficulty, speed, players) ? duel : undefined;
+  useLayoutEffect(() => {
+    ticketRef.current = ticket;
+    if (duel && !ticket) setDuel(undefined);
+  }, [ticket, duel]);
   const tempoKey = useMemo(() => practice ? tempoPlanKey(song, practice, players, difficulty) : null, [song, practice, players, difficulty]);
   const savedRehearsal = useMemo(() => rehearsalBookmark
     ? resolveRehearsalBookmark(rehearsalBookmark, restoredCatalog(rehearsalBookmark.setup.difficulty, houseRiff, careerData, importedCharts))
@@ -520,6 +533,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.rival = undefined;
     b.paintedStatus = undefined;
     b.crowdReaction = null;
     b.audience = undefined;
@@ -1060,6 +1074,7 @@ export function StageApp() {
       midiOwners.current.clear();
       rebuild(b);
       if (!demo && !b.practice) {
+        if (!live) b.rival = ticketRef.current;
         b.recorder = new TakeRecorder();
         b.bandCues = new BandCues(live ? live.bill.partner : careerDataRef.current.band?.partner);
         if (live) {
@@ -1281,6 +1296,8 @@ export function StageApp() {
       songId: b.song.id,
       venueId: venueAtStart.current,
       returnAtStart: returnAtStart.current,
+      rival: b.rival,
+      solos: b.solo?.report()?.wins,
       accuracy,
       hits: perfect + great + good,
       perfect,
@@ -1295,10 +1312,10 @@ export function StageApp() {
     if (updatedData !== currentCareer) commitCareer(updatedData);
     if (newlyUnlocked.length > 0) setUnlockedToast(newlyUnlocked[0]!);
     const record = tour?.returnShow?.earned && RETURN_SHOWS.find(s => s.venueId === tour.venueId);
-    if (record || tour?.encore?.earned || tour?.platinum) {
+    if (record || tour?.encore?.earned || tour?.platinum || tour?.rival?.first) {
       b.audio.encoreSting(Boolean(tour?.platinum));
     }
-    if (newlyUnlocked.length || record || tour?.encore?.earned || tour?.platinum) {
+    if (newlyUnlocked.length || record || tour?.encore?.earned || tour?.platinum || tour?.rival?.won) {
       b.audio.crowdCheer(3.2, 1.0);
     }
 
@@ -1871,7 +1888,17 @@ export function StageApp() {
           && ENCORES.some((e) => e.venueId === venueId && !careerDataRef.current.encoreSongIds.includes(e.songId))
           ? encoreProgress(venueId, { maxCombo, perfect, miss, overdriveActivated, accuracy, unfinished: holdBreaks })
           : undefined;
+        let race: Race | undefined;
+        if (b.rival && (scoring || b.status === "paused")) {
+          const { id, signature } = b.rival;
+          const take = rivalTake(b.rival);
+          const goal = signatureProgress(id, { maxCombo, perfect, holds, solos: b.solo?.report()?.wins ?? 0 });
+          race = { id, signature, points: rivalScoreAt(take, sessionTime),
+            goal: signature ? goal.label : "Beat " + take.score.toLocaleString(),
+            met: signature ? goal.met : score > take.score };
+        }
         setHud((prev) => ({
+          race,
           crowd: Math.round((b.audience?.energy ?? .4) * 100),
           encore,
           score,
@@ -2335,6 +2362,7 @@ export function StageApp() {
   }
 
   function selectSong(next: Song, solo?: Instrument) {
+    setDuel(undefined);
     resetReady();
     setPracticeSelection(null);
     setPlayers((current) => lineupForSong(next, solo
@@ -2354,6 +2382,27 @@ export function StageApp() {
     commitCareer({ ...latest, selectedVenueId: venueId });
     setCareerOpen(false);
     selectSong(next);
+    focusTransport();
+  }
+
+  function bookRival(rival: Rival) {
+    const latest = readLatestCareer();
+    const { id } = rival;
+    const { songId, venueId } = RIVALS[id];
+    const next = builtInSongs.find(s => s.id === songId);
+    if (!next || !rivalOpen(latest, rival)) {
+      setToast("This invitation is no longer available. Check your World Tour progress.");
+      return;
+    }
+    watching.current = false;
+    setBandMember(null);
+    setCareerOpen(false);
+    commitCareer({ ...latest, selectedVenueId: venueId });
+    selectSong(next, id);
+    setDifficulty("standard");
+    setSpeed(1);
+    setFocusStage(true);
+    setDuel(rival);
     focusTransport();
   }
 
@@ -2674,6 +2723,7 @@ export function StageApp() {
       </Suspense>}
       {bandMember && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Meeting the band…</div>}>
         <BandRoom initial={bandMember} band={careerData.band} songs={songs} onPartner={choosePartner}
+          career={careerData} onBook={bookRival}
           saveFailed={careerSaveFailed.current} calm={feel.preset === "calm"} tour={feel.tour !== false}
           onClose={() => { watching.current = false; setBandMember(null); }} />
       </Suspense>}
@@ -3092,7 +3142,8 @@ export function StageApp() {
               status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
               onActivate={triggerOverdrive} />}
           </div>
-          {guitarMode || realGuitar || (strumGuide && (rhythm || enabled.some((p) => p.type === "guitar"))) ? (
+          {hud.race && (status === "playing" || status === "paused") ? <RivalRace race={hud.race} score={hud.score} />
+          : guitarMode || realGuitar || (strumGuide && (rhythm || enabled.some((p) => p.type === "guitar"))) ? (
             <div className="stage-energy-strip tour-next">
               {guitarMode || realGuitar
                 ? <span className="stage-strum-cue" aria-label="Next fret shape">{hud.guitarTarget || "HOLD FRETS · THEN STRUM"}</span>
@@ -3150,6 +3201,7 @@ export function StageApp() {
             </section>}
             {!liveTrack && overlay && status !== "playing" && !feelOpen ? (
               <SessionOverlay
+                rival={ticket} onBook={bookRival} onLeaveRival={() => setDuel(undefined)}
                 song={song}
                 career={careerData}
                 booking={booking}
@@ -3458,6 +3510,13 @@ export function StageApp() {
           <div className="fixed inset-y-0 right-0 z-50 flex w-[min(864px,96vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]">
             <Suspense fallback={<button type="button" className="p-4" onClick={() => setCareerOpen(false)}>Opening World Tour… Cancel</button>}>
               <CareerPanel
+                onBook={bookRival}
+                onQualify={venue => {
+                  loadTourSet("first-rehearsal", venue);
+                  setPlayers(defaultPlayers());
+                  setDifficulty("standard");
+                  setSpeed(1);
+                }}
                 data={careerData}
                 saveFailed={careerSaveFailed.current}
                 onRestore={incoming => {
