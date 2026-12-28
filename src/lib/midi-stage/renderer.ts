@@ -197,6 +197,7 @@ export class StageRenderer {
   private rim = new VenueRim();
   private stillStage: { key: string; image: HTMLCanvasElement } | null = null;
   private stillReplay = "";
+  private lens?: { image: HTMLCanvasElement; lights: number; aspect: number };
   private budget = new StageBudget();
   private playRate = new PlayRate();
   private stageLayer?: CanvasRenderingContext2D;
@@ -207,6 +208,9 @@ export class StageRenderer {
 
   get stageQuality() { return this.budget.quality; }
   get recentPlay() { return this.playRate.recent; }
+  get frameSummary() { return this.playRate.summary(); }
+  beginSet() { this.playRate.beginSet(); }
+  private decks: { key: string; image: HTMLCanvasElement }[] = [];
   private noteArt = new Map<string, HTMLCanvasElement>();
   private performerArt = new Map<Instrument, HTMLCanvasElement>();
 
@@ -249,29 +253,42 @@ export class StageRenderer {
   resize() {
     const rect = this.canvas.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    if (this.w === rect.width && this.h === rect.height && this.dpr === dpr) return;
+    const width = Math.round(rect.width * dpr), height = Math.round(rect.height * dpr);
+    // Fractional layout changes can deliver a second ResizeObserver record
+    // for exactly the same backing pixels. Resizing clears both the canvas
+    // and Auto's pressure history, so leave a matching surface intact.
+    if (this.w && this.h && this.dpr === dpr && this.canvas.width === width && this.canvas.height === height) {
+      return false;
+    }
     this.w = rect.width;
     this.h = rect.height;
     this.dpr = dpr;
-    this.canvas.width = Math.round(this.w * this.dpr);
-    this.canvas.height = Math.round(this.h * this.dpr);
+    this.canvas.width = width;
+    this.canvas.height = height;
     this.clubArt = null;
+    this.decks.length = 0;
     this.sceneryKey = "";
     this.stillStage = null;
     this.stillReplay = "";
     this.stageLayer = this.lastStage = undefined;
     this.budget.reset();
     this.playRate.reset();
+    return true;
   }
 
   private scenery(state: DrawState) {
-    const key = state.tour === false ? "classic" : state.activeVenue?.id ?? "garage";
+    const venue = state.tour === false ? "classic" : state.activeVenue?.id ?? "garage";
+    // Auto shares one backdrop through all quality transitions. Manual
+    // Performance can start directly at the smaller physical dimensions.
+    const compact = state.feel.quality === "performance" && !state.reduced && state.feel.preset !== "calm";
+    const key = compact ? venue + "-compact" : venue;
     if (!this.clubArt || key !== this.sceneryKey) {
+      const scale = compact ? stageSize("performance", this.w, this.h, this.dpr).width / this.w : this.dpr;
       this.clubArt = state.tour === false
-        ? createClubArt(this.w, this.h, this.dpr)
-        : createTourArt(key, this.w, this.h, this.dpr);
+        ? createClubArt(this.w, this.h, scale)
+        : createTourArt(venue, this.w, this.h, scale);
       this.sceneryKey = key;
-      this.apron = state.tour === false ? undefined : createApron(key, this.w * this.dpr);
+      this.apron = state.tour === false ? undefined : createApron(venue, this.w * scale);
       this.stillStage = null;
     }
     return this.clubArt;
@@ -347,7 +364,7 @@ export class StageRenderer {
   // or update rate of the note lanes, hit feedback, labels or pointer map.
   private paintScaled(state: DrawState, quality: StageQuality, film: boolean) {
     const { w, h, dpr, ctx } = this;
-    const { width, height } = stageSize(quality, w, h, dpr);
+    const { width, height } = stageSize(quality, w, h, dpr, this.budget.underLoad);
     const layer = this.stageLayer ??= document.createElement("canvas").getContext("2d")!;
     const surface = layer.canvas;
     if (surface.width !== width || surface.height !== height) {
@@ -789,16 +806,23 @@ export class StageRenderer {
 
     ctx.save();
     ctx.globalCompositeOperation = "screen";
-    const fullRig = state.players.filter((p) => p.enabled).length < 3;
+    const compact = this.budget.quality === "performance" && !state.reduced;
+    const fullRig = !compact && state.players.filter((p) => p.enabled).length < 3;
     for (const c of MOVING_HEADS) {
       const { originX, aimX, landY } = aimHead(cue, state.reduced, t, w, state.tour === false ? h : h * 0.46, c);
       const pulse = 0.68 + this.cue.pulse * 0.22 + this.cue.drive * 0.1;
       const tint = c.i % 2 ? this.cue.secondary : this.cue.primary;
       const a = (0.12 + e * 0.1 + state.bloom * 0.16) * lights * pulse;
       const half = w * c.spread * (0.9 + geometricBloom * 0.1);
-      cone(originX, aimX, landY, half * 1.32, a * 0.28, tint);
-      cone(originX, aimX, landY, half, a * 0.55, tint);
-      cone(originX, aimX, landY, half * 0.32, a * 0.7, tint);
+      if (compact) {
+        // Keep the moving fixture and projected pattern. At this scale its
+        // penumbra and bright core occupy the same few pixels near the lamp.
+        cone(originX, aimX, landY, half, a * 1.1, tint);
+      } else {
+        cone(originX, aimX, landY, half * 1.32, a * 0.28, tint);
+        cone(originX, aimX, landY, half, a * 0.55, tint);
+        cone(originX, aimX, landY, half * 0.32, a * 0.7, tint);
+      }
       ctx.save();
       ctx.translate(aimX, landY);
       ctx.scale(1, 0.26);
@@ -1290,6 +1314,7 @@ export class StageRenderer {
     const animateSustains = !contrast && !quiet && state.feel.trails > 0;
     const sustainBeat = state.song.beats.length ? this.cue.beatPosition : t * state.song.bpm / 60;
     this.active = active;
+    if (this.decks.length > active.length) this.decks.length = active.length;
 
     active.forEach((p, pi) => {
       const judge = state.judges.get(p.id);
@@ -1341,88 +1366,135 @@ export class StageRenderer {
       ctx.beginPath();
       ctx.rect(pi * pw, 0, pw, h);
       ctx.clip();
-      const track = ctx.createLinearGradient(0, far, 0, hit);
-      track.addColorStop(0, strings ? "#303330" : tour ? "#27303c" : "#24343d");
-      track.addColorStop(0.3, strings ? "#1c2221" : tour ? "#101826" : "#101c26");
-      track.addColorStop(1, strings ? "#0e1518" : tour ? "#0c1322" : "#070d16");
-      this.poly(
-        [
-          [tl.x, tl.y],
-          [tr.x, tr.y],
-          [br.x, br.y],
-          [bl.x, bl.y],
-        ],
-        track,
-        hexA(railColor, 0.38 + state.bloom * 0.25),
-        1.6,
-      );
-
-      if (strings && !contrast) {
-        // Quiet, lengthwise ebony grain gives the strings a physical surface.
-        // This remains a time highway: no decorative fret wires or inlays
-        // compete with its moving beat grid or the authored fret numbers.
-        ctx.strokeStyle = "rgba(196,168,130,0.045)";
-        ctx.lineWidth = 0.7;
-        ctx.beginPath();
-        for (let grain = 0; grain < 18; grain++) {
-          const lane = (grain + 0.45 + noise(grain + 4) * 0.2) / 18 * laneCount;
-          const distant = point(lane, 0);
-          const near = point(lane, 1.14);
-          ctx.moveTo(distant.x, distant.y);
-          ctx.lineTo(near.x, near.y);
-        }
-        ctx.stroke();
-      }
-
-      // Machined rail edges have physical width without moving the hit line.
-      for (const side of [0, 1]) {
-        const near = rail(side, apron);
-        const distant = rail(side, 0);
-        const out = side === 0 ? -1 : 1;
-        const metal = ctx.createLinearGradient(distant.x, distant.y, near.x, near.y);
-        metal.addColorStop(0, strings ? "#7d847a" : "#53696d");
-        metal.addColorStop(0.5, strings ? "#29302e" : "#1c303c");
-        metal.addColorStop(0.85, strings ? "#b1b8a7" : "#8aafa9");
-        metal.addColorStop(1, strings ? "#414941" : "#243943");
+      const bed = (ctx: CanvasRenderingContext2D) => {
+        const track = ctx.createLinearGradient(0, far, 0, hit);
+        track.addColorStop(0, strings ? "#303330" : tour ? "#27303c" : "#24343d");
+        track.addColorStop(0.3, strings ? "#1c2221" : tour ? "#101826" : "#101c26");
+        track.addColorStop(1, strings ? "#0e1518" : tour ? "#0c1322" : "#070d16");
         this.poly(
           [
-            [distant.x, distant.y],
-            [distant.x + out * 3, distant.y],
-            [near.x + out * 9, near.y + 4],
-            [near.x, near.y],
+            [tl.x, tl.y],
+            [tr.x, tr.y],
+            [br.x, br.y],
+            [bl.x, bl.y],
           ],
-          metal,
+          track,
+          hexA(railColor, tour ? 0.38 : 0.38 + state.bloom * 0.25),
+          1.6, ctx,
         );
-        const tint = boosted ? side === 0 ? "#ffc36a" : "#d5abff" : railColor;
-        ctx.strokeStyle = hexA(tint, tour ? 0.94 : 0.55 + state.bloom * 0.3);
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(distant.x, distant.y);
-        ctx.lineTo(near.x, near.y);
-        ctx.stroke();
 
-        if (tour && bw >= 260) {
-          // Scale the notch lengths with the projected gutter. Two batched
-          // paths give us the large and small divisions on the same rail.
-          const startGap = (tw - point(0, 0).width) / 2;
-          const endGap = (point(0, apron).railW - point(0, apron).width) / 2;
-          for (const major of [true, false]) {
-            ctx.beginPath();
-            for (let tick = 0; tick < 32; tick++) {
-              if ((tick % 4 === 0) !== major) continue;
-              const fraction = tick / 32;
-              const gap = startGap + (endGap - startGap) * fraction;
-              const x = distant.x + (near.x - distant.x) * fraction;
-              const y = distant.y + (near.y - distant.y) * fraction;
-              ctx.moveTo(x - out * 3, y);
-              ctx.lineTo(x - out * gap * (major ? 0.63 : 0.38), y);
+        if (strings && !contrast) {
+          // Quiet, lengthwise ebony grain gives the strings a physical surface.
+          // This remains a time highway: no decorative fret wires or inlays
+          // compete with its moving beat grid or the authored fret numbers.
+          ctx.strokeStyle = "rgba(196,168,130,0.045)";
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          for (let grain = 0; grain < 18; grain++) {
+            const lane = (grain + 0.45 + noise(grain + 4) * 0.2) / 18 * laneCount;
+            const distant = point(lane, 0);
+            const near = point(lane, 1.14);
+            ctx.moveTo(distant.x, distant.y);
+            ctx.lineTo(near.x, near.y);
+          }
+          ctx.stroke();
+        }
+
+        // Machined rail edges have physical width without moving the hit line.
+        for (const side of [0, 1]) {
+          const near = rail(side, apron);
+          const distant = rail(side, 0);
+          const out = side === 0 ? -1 : 1;
+          const metal = ctx.createLinearGradient(distant.x, distant.y, near.x, near.y);
+          metal.addColorStop(0, strings ? "#7d847a" : "#53696d");
+          metal.addColorStop(0.5, strings ? "#29302e" : "#1c303c");
+          metal.addColorStop(0.85, strings ? "#b1b8a7" : "#8aafa9");
+          metal.addColorStop(1, strings ? "#414941" : "#243943");
+          this.poly(
+            [
+              [distant.x, distant.y],
+              [distant.x + out * 3, distant.y],
+              [near.x + out * 9, near.y + 4],
+              [near.x, near.y],
+            ],
+            metal, undefined, 1, ctx,
+          );
+          const tint = boosted ? side === 0 ? "#ffc36a" : "#d5abff" : railColor;
+          ctx.strokeStyle = hexA(tint, tour ? 0.94 : 0.55 + state.bloom * 0.3);
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(distant.x, distant.y);
+          ctx.lineTo(near.x, near.y);
+          ctx.stroke();
+
+          if (tour && bw >= 260) {
+            // Scale the notch lengths with the projected gutter. Two batched
+            // paths give us the large and small divisions on the same rail.
+            const startGap = (tw - point(0, 0).width) / 2;
+            const endGap = (point(0, apron).railW - point(0, apron).width) / 2;
+            for (const major of [true, false]) {
+              ctx.beginPath();
+              for (let tick = 0; tick < 32; tick++) {
+                if ((tick % 4 === 0) !== major) continue;
+                const fraction = tick / 32;
+                const gap = startGap + (endGap - startGap) * fraction;
+                const x = distant.x + (near.x - distant.x) * fraction;
+                const y = distant.y + (near.y - distant.y) * fraction;
+                ctx.moveTo(x - out * 3, y);
+                ctx.lineTo(x - out * gap * (major ? 0.63 : 0.38), y);
+              }
+              ctx.strokeStyle = hexA(tint, major ? 0.72 : 0.3);
+              ctx.lineWidth = major ? 1.8 : 1;
+              ctx.stroke();
             }
-            ctx.strokeStyle = hexA(tint, major ? 0.72 : 0.3);
-            ctx.lineWidth = major ? 1.8 : 1;
-            ctx.stroke();
           }
         }
-      }
+
+        for (let i = 0; i < laneCount; i++) {
+          const a = point(i, 0);
+          const b = point(i + 1, 0);
+          const c = point(i + 1, apron);
+          const d = point(i, apron);
+          this.poly(
+            [
+              [a.x, a.y],
+              [b.x, b.y],
+              [c.x, c.y],
+              [d.x, d.y],
+            ],
+            contrast ? i % 2 ? HIGH_CONTRAST.alternate : HIGH_CONTRAST.ink
+            : strings
+              ? i % 2 ? "rgba(239,232,220,0.018)" : "rgba(0,0,0,0.035)"
+              : tour ? i % 2 ? "rgba(3,9,29,0.38)" : "rgba(6,10,23,0.08)"
+              : i % 2 ? "rgba(143,212,196,0.07)" : "rgba(0,0,0,0.18)",
+            undefined, 1, ctx,
+          );
+        }
+      };
+      if (tour) {
+        // Rasterize the stationary deck at native backing resolution. Keep
+        // one crop per occupied player slot. No assets or text are baked in.
+        const key = [active.length, laneCount, strings, contrast, !!boosted].join("/");
+        const dpr = this.dpr;
+        const left = Math.floor(Math.max(pi * pw, bl.x - 12) * dpr);
+        const top = Math.floor(far * dpr) - 3;
+        const width = Math.ceil(Math.min((pi + 1) * pw, br.x + 12) * dpr) - left;
+        const height = Math.ceil(Math.min(h, bl.y + 6) * dpr) - top;
+        let slot = this.decks[pi];
+        if (slot?.key !== key) {
+          const image = slot?.image ?? document.createElement("canvas");
+          image.width = Math.max(1, width);
+          image.height = Math.max(1, height);
+          const brush = image.getContext("2d")!;
+          brush.setTransform(dpr, 0, 0, dpr, -left, -top);
+          bed(brush);
+          this.decks[pi] = slot = { key, image };
+        }
+        ctx.save();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(slot.image, left, top);
+        ctx.restore();
+      } else bed(ctx);
 
       const nextAt = nextVisibleLaneTimes(judge.notes, laneCount, t, look);
       const heldLanes = new Set<number>();
@@ -1439,24 +1511,8 @@ export class StageRenderer {
       }
 
       for (let i = 0; i < laneCount; i++) {
-        const a = point(i, 0);
-        const b = point(i + 1, 0);
         const c = point(i + 1, apron);
         const d = point(i, apron);
-        this.poly(
-          [
-            [a.x, a.y],
-            [b.x, b.y],
-            [c.x, c.y],
-            [d.x, d.y],
-          ],
-          contrast ? i % 2 ? HIGH_CONTRAST.alternate : HIGH_CONTRAST.ink
-          : strings
-            ? i % 2 ? "rgba(239,232,220,0.018)" : "rgba(0,0,0,0.035)"
-            : tour ? i % 2 ? "rgba(3,9,29,0.38)" : "rgba(6,10,23,0.08)"
-            : i % 2 ? "rgba(143,212,196,0.07)" : "rgba(0,0,0,0.18)",
-        );
-
         const flash = laneFlashes.get(i);
         const pressing = (state.pressed.get(`${p.id}:${i}`) || 0) > state.now || heldLanes.has(i);
         const soon = Number.isFinite(nextAt[i]) ? progress(nextAt[i]!) : -1;
@@ -2224,6 +2280,31 @@ export class StageRenderer {
   private paintVignette(state: DrawState) {
     const { ctx, w, h } = this;
     const lights = state.feel.lights;
+    // The lens stays in screen space through every camera cut. Cache its
+    // four soft gradients together, leaving the live bloom above them.
+    const aspect = w / h;
+    if (!this.lens || this.lens.lights !== lights || this.lens.aspect !== aspect) {
+      const image = this.lens?.image ?? document.createElement("canvas");
+      const scale = Math.min(this.dpr, 640 / w, 480 / h);
+      image.width = Math.max(1, Math.round(w * scale));
+      image.height = Math.max(1, Math.round(h * scale));
+      const brush = image.getContext("2d")!;
+      brush.scale(image.width / w, image.height / h);
+      this.paintLens(brush, w, h, lights);
+      this.lens = { image, lights, aspect };
+    }
+    ctx.drawImage(this.lens.image, 0, 0, w, h);
+    if (state.bloom > 0.15 && !state.reduced) {
+      const flash = ctx.createRadialGradient(w * 0.5, h * 0.18, 8, w * 0.5, h * 0.22, w * 0.4);
+      flash.addColorStop(0, hexA("#efe8dc", state.bloom * 0.1));
+      flash.addColorStop(0.45, hexA("#c4a882", state.bloom * 0.05));
+      flash.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = flash;
+      ctx.fillRect(0, 0, w, h);
+    }
+  }
+
+  private paintLens(ctx: CanvasRenderingContext2D, w: number, h: number, lights: number) {
     const v = ctx.createRadialGradient(w * 0.5, h * 0.42, h * 0.18, w * 0.5, h * 0.48, h * 0.84);
     v.addColorStop(0, "rgba(0,0,0,0)");
     v.addColorStop(1, `rgba(5,4,7,${0.34 + 0.24 * (1 - lights * 0.4)})`);
@@ -2249,19 +2330,9 @@ export class StageRenderer {
     bottom.addColorStop(1, "rgba(5,4,7,0.5)");
     ctx.fillStyle = bottom;
     ctx.fillRect(0, 0, w, h);
-
-    if (state.bloom > 0.15 && !state.reduced) {
-      const flash = ctx.createRadialGradient(w * 0.5, h * 0.18, 8, w * 0.5, h * 0.22, w * 0.4);
-      flash.addColorStop(0, hexA("#efe8dc", state.bloom * 0.1));
-      flash.addColorStop(0.45, hexA("#c4a882", state.bloom * 0.05));
-      flash.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = flash;
-      ctx.fillRect(0, 0, w, h);
-    }
   }
 
-  private poly(points: number[][], fill?: string | CanvasGradient, stroke?: string, width = 1) {
-    const { ctx } = this;
+  private poly(points: number[][], fill?: string | CanvasGradient, stroke?: string, width = 1, ctx = this.ctx) {
     ctx.beginPath();
     ctx.moveTo(points[0]![0]!, points[0]![1]!);
     for (let i = 1; i < points.length; i++) ctx.lineTo(points[i]![0]!, points[i]![1]!);

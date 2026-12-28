@@ -196,7 +196,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
         } else if (continueAfterDrag && position < duration) void play(position);
       },
     };
-    const resize = () => { renderer.resize(); draw(); };
+    const resize = () => { if (renderer.resize()) draw(); };
     const observer = new ResizeObserver(resize);
     observer.observe(canvas.current!);
     const interrupt = () => { continueAfterDrag = false; pause(); };
@@ -206,7 +206,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
     const motionChange = () => draw();
     motion.addEventListener("change", motionChange);
     resize();
-    void getPerformerAtlas().ready.then(() => draw());
+    const atlas = getPerformerAtlas();
+    if (!atlas.image) void atlas.ready.then(() => { if (atlas.image) draw(); });
     void play(0);
     return () => {
       valid = false;

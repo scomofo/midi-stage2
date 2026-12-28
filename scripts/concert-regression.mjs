@@ -127,6 +127,7 @@ async function checkCanvas() {
   const rim = renderer.rim;
   const exposed = rim.texture(atlas, 'neon-club', 1);
   if (!exposed || exposed === atlas || rim.texture(atlas, 'neon-club', 1) !== exposed) throw Error('Missing cached rim light');
+  if (new rim.constructor().texture(atlas, 'neon-club', 1) !== exposed) throw Error('Film recreated matching rim light');
   if (rim.texture(atlas, 'neon-club', 0) || rim.texture(atlas, 'music-hall', 1) === exposed) throw Error('Stale rim light');
 
   // The wall redraws the featured musician from the same atlas at portrait
@@ -217,6 +218,22 @@ async function checkCanvas() {
   if (rooms !== 15) throw Error('Stage missed a seek, boost or pause');
   paint(530, { ...scene.feel, quality: 'full' });
   if (renderer.stageQuality !== 'full' || rooms !== 16 || highways !== 17) throw Error('Full quality did not return');
+  // Check a full pressure/recovery cycle. Neither compact backdrop may
+  // destroy the sharp deck, while a real layout change must invalidate it.
+  const decks = renderer.decks.map(slot => slot.image);
+  if (decks.length !== 4 || renderer.resize()) throw Error('Duplicate resize cleared an active stage');
+  for (let i = 0; i <= 6; i++) paint(600 + i * 40, performanceMode);
+  if (renderer.stageLayer.canvas.width !== 640 || renderer.clubArt.width !== 800) {
+    throw Error('Repeated slow frames did not lower scenery cost');
+  }
+  if (!decks.every((image, i) => image === renderer.decks[i].image)) throw Error('Rebuilt a matching deck');
+  const loaded = renderer.decks[0].key;
+  paint(900, { ...performanceMode, highContrast: !performanceMode.highContrast });
+  if (renderer.decks[0].key === loaded) throw Error('Contrast change kept stale lane art');
+  paint(960, { ...scene.feel, quality: 'full' });
+  if (renderer.clubArt.width !== canvas.width) throw Error('Did not restore full stage art');
+  canvas.style.width = '1200px';
+  if (!renderer.resize() || renderer.decks.length) throw Error('Real resize kept stale deck geometry');
   canvas.remove();
 }
 

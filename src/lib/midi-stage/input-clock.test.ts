@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { AudioEngine } from "./audio.ts";
-import { inputStamp } from "./input-clock.ts";
+import { inputStamp, TapClock } from "./input-clock.ts";
 
 const physical = (timeStamp: number) => ({ isTrusted: true, timeStamp });
 
@@ -45,5 +45,37 @@ describe("stage input clock", () => {
     audio.origin = 9;
     assert.ok(Math.abs(audio.inputAt(physical(930))! - 1) < 1e-8);
     assert.equal(audio.inputAt(physical(710)), null);
+  });
+});
+
+describe("Soundcheck browser measurements", () => {
+  it("keeps the original tap stamp separate from delivery delay", () => {
+    const clock = new TapClock(900);
+    assert.deepEqual(clock.read(physical(925.5), 1000), { stamp: 925.5, gapMs: 74.5 });
+    assert.deepEqual(clock.read(physical(1000), 1000), { stamp: 1000, gapMs: 0 });
+    assert.equal(clock.read(physical(899), 1000), null);
+    assert.equal(clock.read(physical(925), 1176), null);
+  });
+
+  it("does not report zero delay when the event clock is unavailable", () => {
+    const clock = new TapClock(900);
+    for (const event of [undefined, { isTrusted: false, timeStamp: 1000 },
+      physical(0), physical(NaN), physical(1001), physical(1e12)]) {
+      assert.deepEqual(clock.read(event, 1000), { stamp: 1000, gapMs: null });
+    }
+  });
+
+  it("measures consecutive gamepad reads without subtracting the interval from the tap", () => {
+    const clock = new TapClock(900);
+    clock.poll(905);
+    assert.deepEqual(clock.read(undefined, 906), { stamp: 906, gapMs: null });
+    clock.poll(921);
+    clock.poll(954);
+    assert.deepEqual(clock.read(undefined, 955), { stamp: 955, gapMs: 33 });
+    clock.poll(970.5);
+    assert.deepEqual(clock.read(undefined, 971), { stamp: 971, gapMs: 16.5 });
+    const retry = new TapClock(972);
+    retry.poll(980);
+    assert.equal(retry.read(undefined, 981)?.gapMs, null);
   });
 });

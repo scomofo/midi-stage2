@@ -12,6 +12,7 @@
 | 6 | Concert art, musician animation and lighting | Implemented across five venues, desktop playtest pending |
 | 7 | Audience movement, crowd camera and concert finales | Implemented in live sets and replays, desktop playtest pending |
 | 8 | Adaptive graphics and input timing | Implemented and tested in desktop Chromium, hardware timing checks pending |
+| 9 | Frame stability, controller polling and device timing | Implemented for desktop, physical playtest pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -134,3 +135,21 @@ Performance. Use the same screen size, controller and volume throughout.
   and Bluetooth separately. Calibrate each setup before comparing scores.
 - Check frame times during a long import, including a tempo change, a pause,
   a seek and an arena finale. Look for isolated long frames as well as averages.
+
+## 9. Frame stability and hardware responsiveness
+
+Follow [Check uneven play](../README.md#check-uneven-play). For each pass
+record the browser, screen resolution, quality setting, input and audio
+output. Keep the song, venue, difficulty and lineup constant.
+
+- Compare frame timing in an arena set with all four instruments, then
+  compare the same take in the replay. A replay has no playable lanes.
+  The in-game frame timing readout covers live play only.
+- Plug in a controller after starting the song. Confirm each press is read
+  before the next judgment and that disconnecting releases holds. Check
+  that a held button at reconnect never creates a new attack.
+- On physical hardware, compare eight taps each on keyboard, MIDI and
+  gamepad. Check the number measured before interpreting median and peak.
+  Independent measurements are still needed for key-to-speaker delay.
+- Try a long imported chart with many chords. Confirm the first downbeat,
+  chord names, pause, tempo changes and replay line up with the recording.

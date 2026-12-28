@@ -160,16 +160,25 @@ const CHORD_TEMPLATES = [
   { suffix: "5", ints: [0, 7] },
 ];
 
-function chordName(pitches: number[]) {
-  const set = [...new Set(pitches.map(pc))].sort((a, b) => a - b);
-  if (set.length < 2 || set.length > 4) return null;
-  for (let root = 0; root < 12; root++) {
-    for (const t of CHORD_TEMPLATES) {
-      const want = [...new Set(t.ints.map((i) => (root + i) % 12))].sort((a, b) => a - b);
-      if (want.length === set.length && want.every((p, i) => p === set[i])) return `${PC[root]}${t.suffix}`;
-    }
+// One bit per pitch class ignores inversions and octave doubles. Keep the
+// first match in root and template order for suspended and augmented chords.
+const CHORD_NAMES = new Map<number, string>();
+for (let root = 0; root < 12; root++) {
+  for (const { ints, suffix } of CHORD_TEMPLATES) {
+    let mask = 0;
+    for (const interval of ints) mask |= 1 << ((root + interval) % 12);
+    if (!CHORD_NAMES.has(mask)) CHORD_NAMES.set(mask, PC[root] + suffix);
   }
-  return null;
+}
+
+function chordName(pitches: number[]) {
+  let mask = 0;
+  for (const pitch of pitches) {
+    const pitchClass = pc(pitch);
+    if (!Number.isInteger(pitchClass)) return null;
+    mask |= 1 << pitchClass;
+  }
+  return CHORD_NAMES.get(mask) ?? null;
 }
 
 export function makeChart(song: Song, player: Player, start = 0, end = song.duration): Chart {

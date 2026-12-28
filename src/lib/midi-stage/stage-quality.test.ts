@@ -57,6 +57,35 @@ describe("adaptive stage rendering", () => {
     }
   });
 
+  it("reserves headroom only after sustained slow Performance frames, including in Auto", () => {
+    for (const mode of ["auto", "performance"] as const) {
+      const budget = new StageBudget();
+      let stamp = 0;
+      const frames = (n: number, gap: number) => {
+        for (let i = 0; i < n; i++) budget.sample(mode, stamp += gap);
+      };
+      frames(mode === "auto" ? 11 : 1, 40);
+      assert.equal(budget.quality, "performance");
+      frames(5, 40);
+      assert.equal(budget.underLoad, false);
+      frames(1, 40);
+      assert.equal(budget.underLoad, true);
+      assert.deepEqual(stageSize(budget.quality, 1280, 720, 1, budget.underLoad),
+        { width: 640, height: 360 });
+      budget.sample(mode);
+      frames(1, 2000);
+      frames(199, 20);
+      assert.equal(budget.underLoad, true);
+      frames(1, 20);
+      assert.equal(budget.underLoad, false);
+      assert.equal(budget.quality, "performance");
+      frames(6, 45);
+      assert.equal(budget.underLoad, true);
+      assert.equal(budget.sample("full", stamp + 45), "full");
+      assert.equal(budget.underLoad, false);
+    }
+  });
+
   it("reports the last complete second of live play and excludes idle, pause and resume gaps", () => {
     const rate = new PlayRate();
     const update = (stamp?: number) => rate.record(stamp, "auto", "balanced");
@@ -68,5 +97,27 @@ describe("adaptive stage rendering", () => {
     assert.deepEqual(rate.recent, { mode: "auto", detail: "balanced", fps: 50 });
     for (let i = 1; i <= 40; i++) rate.record(100000 + i * 25, "performance", "still");
     assert.deepEqual(rate.recent, { mode: "performance", detail: "still", fps: 40 });
+  });
+
+  it("keeps late frames in the set distribution and excludes pause or background time", () => {
+    const rate = new PlayRate();
+    let now = 0;
+    const sample = (gap: number) => rate.record(now += gap, "auto", "full");
+    sample(0);
+    for (let i = 0; i < 18; i++) sample(16.7);
+    sample(55);
+    assert.equal(rate.summary(), undefined);
+    rate.reset();
+    sample(450);
+    sample(350);
+    sample(5000);
+    assert.deepEqual(rate.summary(), { frames: 20, p95: 55, longest: 350 });
+    for (let i = 0; i < 80; i++) sample(16.7);
+    assert.deepEqual(rate.summary(), { frames: 100, p95: 17, longest: 350 });
+    rate.beginSet();
+    assert.equal(rate.recent, undefined);
+    assert.equal(rate.summary(), undefined);
+    for (let i = 0; i <= 20; i++) sample(20);
+    assert.deepEqual(rate.summary(), { frames: 20, p95: 20, longest: 20 });
   });
 });

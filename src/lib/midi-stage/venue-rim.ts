@@ -41,8 +41,11 @@ function expose(atlas: HTMLImageElement, venue: string, lights: number) {
   return print;
 }
 
-/** Keep only the current room's exposure. A different renderer (for example
- * a replay in another venue) owns its own cache. */
+// The exposure is immutable. Re-entering a matching room in the film can
+// reuse the live texture and its path rig. Bound this to the latest match
+// per decoded image, even when the player visits all five venues.
+const recent = new WeakMap<HTMLImageElement, { id: string; level: number; image: HTMLCanvasElement }>();
+
 export class VenueRim {
   private source?: HTMLImageElement;
   private venue?: string;
@@ -53,7 +56,12 @@ export class VenueRim {
     const level = Math.round(lights * 4) / 4;
     if (!level) return;
     if (atlas !== this.source || id !== this.venue || level !== this.level) {
-      this.image = expose(atlas, id, level);
+      const cached = recent.get(atlas);
+      if (cached?.id === id && cached.level === level) this.image = cached.image;
+      else {
+        this.image = expose(atlas, id, level);
+        if (this.image) recent.set(atlas, { id, level, image: this.image });
+      }
       this.level = level;
       this.source = atlas;
       this.venue = id;

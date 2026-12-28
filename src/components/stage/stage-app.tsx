@@ -1066,6 +1066,7 @@ export function StageApp() {
       });
       if (ticket !== startTicket.current || bag.current !== b || b.status !== "starting") return;
       b.status = "playing";
+      if (!resuming) b.renderer?.beginSet();
       if (resuming && crowdParticipates(b)) {
         const cue = b.ovations.sample(b.position, b.speed);
         if (cue) b.audio.clapAlong(cue.beats, b.position);
@@ -1566,9 +1567,12 @@ export function StageApp() {
   }, [feelOpen, feelTap, song.bpm]);
 
   const controller = useRef<PadAssignment | undefined>(undefined);
+  const pollGamepad = useRef<(() => void) | null>(null);
   const gamepad = useGamepad({
     buttons: padButtons,
+    poll: () => timingCapture.current?.poll?.(),
     disconnect() {
+      if (timingCapture.current?.profile === GAMEPAD_ID) timingCapture.current.cancel();
       const b = bag.current;
       if (gamepadUsed.current && b && !b.demo) {
         if (b.status === "playing") pauseSession("Gamepad disconnected. Reconnect or resume with the keyboard.");
@@ -1576,7 +1580,7 @@ export function StageApp() {
       }
       gamepadUsed.current = false;
     },
-  });
+  }, pollGamepad);
   const assignment = useMemo(() => gamepad.status === "ready"
     ? padAssignment(gamepad.settings, players, song) : undefined, [gamepad.status, gamepad.settings, players, song]);
   useLayoutEffect(() => {
@@ -1652,6 +1656,7 @@ export function StageApp() {
     const shell = canvas.closest<HTMLElement>(".stage-shell");
     let lastHud = 0;
     const loop = (stamp: number) => {
+      pollGamepad.current?.();
       const b = bag.current;
       if (!b || !b.renderer || watching.current) {
         raf = requestAnimationFrame(loop);
@@ -3451,6 +3456,7 @@ export function StageApp() {
               venueId={careerData.selectedVenueId}
               feel={feel}
               recent={bag.current?.renderer?.recentPlay}
+              stability={bag.current?.renderer?.frameSummary}
               reduced={bag.current?.reduced ?? false}
               tapping={feelTap}
               live={{ bloom: hud.bloom, trauma: hud.trauma }}

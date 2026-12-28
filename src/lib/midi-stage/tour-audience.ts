@@ -51,7 +51,7 @@ const signWidth = 100;
 
 // Cache both banks in one small texture. No per-person path construction,
 // lighting gradients, image downloads or browser globals during SSR.
-function makeAtlas(id: string, fullWidth: boolean) {
+function makeAtlas(id: string) {
   const atlas = document.createElement("canvas");
   atlas.width = 2 * (signX + signs.length * signWidth);
   atlas.height = 2 * 2 * height;
@@ -135,7 +135,9 @@ function makeAtlas(id: string, fullWidth: boolean) {
     brush.fillRect(haloX, 44, 24, 24);
     brush.translate(0, height);
   }
-  return { atlas, id, fullWidth, stands: makeStands(id, fullWidth) };
+  // Pit portraits and props are identical in the film and live views.
+  // Hold at most two balcony widths for the currently visible venue.
+  return { atlas, id, stands: new Map<boolean, ReturnType<typeof makeStands>>() };
 }
 
 let cached: ReturnType<typeof makeAtlas> | undefined;
@@ -554,8 +556,10 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
   const { crowd } = state.feel;
   if (crowd < .03) return;
   const id = state.activeVenue?.id ?? "garage";
-  if (cached?.id !== id || cached.fullWidth !== fullWidth) cached = makeAtlas(id, fullWidth);
-  const { atlas, stands } = cached;
+  if (cached?.id !== id) cached = makeAtlas(id);
+  const { atlas } = cached;
+  if (!cached.stands.has(fullWidth)) cached.stands.set(fullWidth, makeStands(id, fullWidth));
+  const stands = cached.stands.get(fullWidth);
   const { pit, gesture } = houseAudience(id);
   const colors = tourColors(id);
   const population = !fullWidth && state.players.filter(player => player.enabled).length >= 3 ? 6 : pit;

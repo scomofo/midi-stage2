@@ -10,6 +10,33 @@ const tap = (beat: number, ms: number) => firstBeat + beat * BEAT_SECONDS + ms /
 const measure = (...offsets: number[]) => analyzeTaps(firstBeat, offsets.map((ms, beat) => tap(beat, ms)));
 
 describe("input timing calibration", () => {
+  it("summarizes browser measurements for the exact taps used by the timing check", () => {
+    const taps = [
+      { time: tap(-1, 0), gapMs: 180 }, // count-in
+      { time: tap(0, -200), gapMs: 100 }, // another tap lands nearer this beat
+      { time: tap(0, -20), gapMs: 8 },
+      { time: tap(0, -5), gapMs: 90 }, // chord
+      { time: tap(1, -20), gapMs: 42 },
+      { time: tap(2, -20), gapMs: 0 },
+      { time: tap(3, -20), gapMs: 2.5 },
+      { time: tap(4, -20), gapMs: null },
+      { time: tap(5, -20), gapMs: -1 },
+      { time: tap(6, -20), gapMs: NaN },
+      { time: tap(7, -20), gapMs: Infinity },
+      { time: tap(8, 0), gapMs: 120 },
+    ].reverse();
+    const { delivery, ...result } = analyzeTaps(firstBeat, taps);
+    assert.deepEqual(delivery, { count: 4, medianMs: 5.25, peakMs: 42 });
+    assert.deepEqual(result, measure(-20, -20, -20, -20, -20, -20, -20, -20));
+  });
+
+  it("reports observed intervals even on a short run, without recommending an offset", () => {
+    const result = analyzeTaps(firstBeat, [{ time: tap(2, 40), gapMs: 16.2 }]);
+    assert.deepEqual(result.delivery, { count: 1, medianMs: 16.2, peakMs: 16.2 });
+    assert.equal(result.offsetMs, null);
+    assert.equal(analyzeTaps(firstBeat, [{ time: tap(0, 40), gapMs: null }]).delivery, undefined);
+  });
+
   it("keeps early, on-time and late offsets signed, including both limits", () => {
     for (const ms of [-MAX_OFFSET_MS, -31, 0, 47, MAX_OFFSET_MS]) {
       const samples = Array<number>(TAP_COUNT).fill(ms);

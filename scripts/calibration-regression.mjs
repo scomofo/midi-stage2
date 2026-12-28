@@ -109,6 +109,8 @@ try {
   assert.equal(await samples.count(), 8);
   assert.match(await samples.first().innerText(), /\+90/);
   assert.match(await samples.nth(1).innerText(), /-90/);
+  const delivery = timing.getByRole('group', { name: 'Browser event delay' });
+  assert.equal(await delivery.getByText('8/8', { exact: true }).count(), 1, 'measure trusted key events');
 
   await input.selectOption('midi:qa-keys');
   await startTest();
@@ -131,6 +133,7 @@ try {
   });
   await timing.getByRole('status').filter({ hasText: /100 ms late/ }).waitFor();
   assert.equal(await offset.inputValue(), '100');
+  assert.equal(await delivery.getByText('0/8', { exact: true }).count(), 1, 'synthetic MIDI has no measured delay');
   assert.deepEqual(await saved(), {}, 'a recommendation needs explicit acceptance');
   if (output) await page.screenshot({ path: join(output, 'calibration-measured.png') });
   await apply.click();

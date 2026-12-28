@@ -4,9 +4,9 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · The new **Graphics quality** setting
-in **The room** keeps the highway sharp while adapting the concert to your
-desktop. Finish a scored set and press **C** during replay for **Crowd view**.
+[Development roadmap](docs/roadmap.md) · Open **The room → Frame timing**
+after a busy passage to see how smoothly your desktop ran the set. Finish
+a scored set and press **C** during replay for **Crowd view**.
 
 ## Play House Lights
 
@@ -62,6 +62,23 @@ For a stationary background use Calm or your system’s reduced motion.
 Keyboard, pointer and MIDI input use the browser’s event time when available.
 Use **Calibrate timing** for a consistent device offset. A high frame rate
 alone cannot tell you how quickly the speakers respond.
+
+### Check uneven play
+
+1. Play the same passage for at least 20 frames. Pause and open **The room
+   → Frame timing**. The first number shows the time between game frames
+   that 95% of the samples stayed within. **Longest gap** reveals isolated
+   stalls. Both cover this take, excluding pauses and gaps over one second.
+2. Switch from Full to Performance and **restart the set** for a fresh
+   reading. Performance can drop to a 640 × 400 background limit when the
+   desktop struggles. The note lanes stay at display resolution.
+3. For late taps, use **Soundcheck → Calibrate timing**. Select a device,
+   listen to the four count-in clicks and tap on each of the next eight.
+   **Browser event delay** measures time from a timestamped keyboard or MIDI
+   event until Studio reads it. **Gamepad poll interval** shows the time
+   between button checks around each press. **Measured** counts usable
+   samples. Neither reading includes the full physical path to your speakers.
+   Use the suggested timing offset only after a consistent test.
 
 ## Play with a controller
 

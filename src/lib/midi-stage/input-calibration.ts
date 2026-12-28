@@ -8,6 +8,8 @@ const INLIER_MS = 45; // Standard's Perfect window.
 const MAX_SPREAD_MS = 30;
 const DOUBLE_TAP_SECONDS = 0.1;
 
+export type TimedTap = { time: number; gapMs: number | null };
+
 export type TapAnalysis = {
   offsetMs: number | null;
   /** Occupied beats, including outliers, for live progress. */
@@ -16,6 +18,8 @@ export type TapAnalysis = {
   spreadMs: number;
   reason: "few" | "unstable" | "range" | null;
   samples: (number | null)[];
+  /** Browser observations only. These have no bearing on the offset. */
+  delivery?: { medianMs: number; peakMs: number; count: number };
 };
 
 function median(values: number[]) {
@@ -27,10 +31,13 @@ function median(values: number[]) {
 
 /** Both clocks are in output seconds. firstBeat follows the count-in.
  * Positive samples mean the tap arrived after its click. */
-export function analyzeTaps(firstBeat: number, taps: readonly number[]): TapAnalysis {
+export function analyzeTaps(firstBeat: number, taps: readonly (number | TimedTap)[]): TapAnalysis {
   const samples = Array<number | null>(TAP_COUNT).fill(null);
+  const gaps = Array<number | null>(TAP_COUNT).fill(null);
   let previous = -Infinity;
-  for (const tap of taps.filter(Number.isFinite).sort((a, b) => a - b)) {
+  const ordered = taps.map(tap => typeof tap === "number" ? { time: tap, gapMs: null } : tap)
+    .filter(tap => Number.isFinite(tap.time)).sort((a, b) => a.time - b.time);
+  for (const { time: tap, gapMs } of ordered) {
     // Treat a chord or contact bounce as one attack, even across a beat boundary.
     if (tap - previous < DOUBLE_TAP_SECONDS) continue;
     previous = tap;
@@ -39,7 +46,10 @@ export function analyzeTaps(firstBeat: number, taps: readonly number[]): TapAnal
     const ms = Math.round((tap - (firstBeat + beat * BEAT_SECONDS)) * 1000) || 0;
     if (Math.abs(ms) >= BEAT_SECONDS * 500) continue; // Halfway between clicks.
     const prior = samples[beat];
-    if (prior === null || Math.abs(ms) < Math.abs(prior)) samples[beat] = ms;
+    if (prior === null || Math.abs(ms) < Math.abs(prior)) {
+      samples[beat] = ms;
+      gaps[beat] = gapMs;
+    }
   }
 
   const hits = samples.filter((ms): ms is number => ms !== null);
@@ -51,7 +61,12 @@ export function analyzeTaps(firstBeat: number, taps: readonly number[]): TapAnal
     : consistent < MIN_CONSISTENT || spreadMs > MAX_SPREAD_MS ? "unstable"
     : Math.abs(center) > MAX_OFFSET_MS ? "range" : null;
   const offsetMs = reason ? null : Math.round(center) || 0;
-  return { offsetMs, count: hits.length, spreadMs, reason, samples };
+  const result: TapAnalysis = { offsetMs, count: hits.length, spreadMs, reason, samples };
+  const measured = gaps.filter((gap): gap is number => gap !== null && Number.isFinite(gap) && gap >= 0);
+  if (measured.length) {
+    result.delivery = { medianMs: median(measured), peakMs: Math.max(...measured), count: measured.length };
+  }
+  return result;
 }
 
 export type InputOffsets = Record<string, number>;

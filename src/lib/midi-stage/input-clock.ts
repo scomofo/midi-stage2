@@ -14,3 +14,30 @@ export function inputStamp(event: InputTime | undefined, started: number, now = 
   const stamp = event.timeStamp;
   return stamp < started || now - stamp > MAX_QUEUE_MS ? null : stamp;
 }
+
+/** One timing test. A controller exposes button state at each browser poll,
+ * whereas keyboard and MIDI events carry their own DOM timestamp. */
+export class TapClock {
+  private readonly started: number;
+  private previousPoll: number | undefined;
+  private pollGapMs: number | null = null;
+
+  constructor(started = performance.now()) {
+    this.started = started;
+  }
+
+  poll(now = performance.now()) {
+    this.pollGapMs = this.previousPoll !== undefined && now > this.previousPoll ? now - this.previousPoll : null;
+    this.previousPoll = now;
+  }
+
+  read(event?: InputTime, now = performance.now()) {
+    const stamp = inputStamp(event, this.started, now);
+    if (stamp === null) return null;
+    // When inputStamp falls back to dispatch time there is no measurement.
+    // A real, matching timestamp can still have a sub-millisecond delay.
+    const gapMs = this.previousPoll !== undefined ? this.pollGapMs
+      : event?.isTrusted && stamp > 0 && event.timeStamp === stamp ? now - stamp : null;
+    return { stamp, gapMs };
+  }
+}

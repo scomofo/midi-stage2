@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
-import type { PlaySample } from "@/lib/midi-stage/stage-quality";
+import type { FrameSummary, PlaySample } from "@/lib/midi-stage/stage-quality";
 import { Button } from "@/components/ui/button";
 import {
   FEEL_COPY,
@@ -118,6 +118,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 export function FeelPanel({
   venueId,
   recent,
+  stability,
   feel,
   reduced,
   tapping,
@@ -129,6 +130,7 @@ export function FeelPanel({
 }: {
   venueId?: string;
   recent?: PlaySample;
+  stability?: FrameSummary;
   feel: Feel;
   reduced: boolean;
   tapping: boolean;
@@ -218,6 +220,15 @@ export function FeelPanel({
               ? `Auto · ${recent.detail}` : QUALITY[recent.mode].label}</span>
             <strong>{recent.fps} FPS</strong>
           </div>}
+          {stability && <details className="room-stability">
+            <summary>Frame timing <span>{stability.frames.toLocaleString()} frames</span></summary>
+            <dl>
+              <div><dt>95% within</dt><dd>{stability.p95} ms</dd></div>
+              <div><dt>Longest gap</dt><dd>{stability.longest} ms</dd></div>
+            </dl>
+            <p>Time between game frames across this take. Smaller gaps mean smoother play.
+              Pauses and gaps over one second are excluded.</p>
+          </details>}
         </div>
 
         <label className="room-scenery">

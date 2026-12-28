@@ -1,12 +1,15 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { availablePad, buttonMask, defaultPad, loadPadSettings, savePadSettings, type PadSettings, type PadStatus } from "@/lib/midi-stage/gamepad";
 
 type Handlers = {
   buttons: (down: number, up: number) => void;
+  poll?: () => void;
   disconnect: () => void;
 };
 
-export function useGamepad(handlers: Handlers) {
+// Studio supplies its own frame loop so presses land before judgment and
+// rendering. House Lights uses the standalone loop. Only one loop can run.
+export function useGamepad(handlers: Handlers, stagePoll?: RefObject<(() => void) | null>) {
   const callbacks = useRef(handlers);
   const [status, setStatus] = useState<PadStatus>("waiting");
   const [settings, setSettings] = useState(defaultPad);
@@ -23,6 +26,7 @@ export function useGamepad(handlers: Handlers) {
     }
     function clear() {
       cancelAnimationFrame(frame);
+      if (stagePoll) stagePoll.current = null;
       frame = 0;
       index = -1;
       id = "";
@@ -52,16 +56,18 @@ export function useGamepad(handlers: Handlers) {
         return; // Gamepad events wake the poller. No idle loop for keyboard players.
       }
       publish("ready");
+      callbacks.current.poll?.();
       const previous = pressed.current;
       const mask = buttonMask(pad.buttons, previous);
       pressed.current = mask;
       if (index >= 0 && mask !== previous) callbacks.current.buttons(mask & ~previous, previous & ~mask);
       index = pad.index;
       id = pad.id;
-      frame = requestAnimationFrame(poll);
+      if (stagePoll) stagePoll.current = poll;
+      else frame = requestAnimationFrame(poll);
     }
     function wake() {
-      if (!frame) poll();
+      if (!frame && !stagePoll?.current) poll();
     }
     function disconnect(event: GamepadEvent) {
       if (event.gamepad.index === index) {
@@ -82,13 +88,14 @@ export function useGamepad(handlers: Handlers) {
     wake();
     return () => {
       cancelAnimationFrame(frame);
+      if (stagePoll) stagePoll.current = null;
       window.removeEventListener("gamepadconnected", wake);
       window.removeEventListener("gamepaddisconnected", disconnect);
       window.removeEventListener("focus", focus);
       window.removeEventListener("blur", blur);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, []);
+  }, [stagePoll]);
 
   function change(next: PadSettings) {
     setSettings(next);

@@ -195,6 +195,45 @@ describe("rhythm-only charts", () => {
 });
 
 describe("playable melodic charts", () => {
+  it("labels transposed chords in every key, including inversions and octave doubles", () => {
+    const roots = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+    const shapes = [
+      ["maj7", [0, 4, 7, 11]], ["7", [0, 4, 7, 10]], ["m7", [0, 3, 7, 10]],
+      ["", [0, 4, 7]], ["m", [0, 3, 7]], ["dim", [0, 3, 6]], ["5", [0, 7]],
+    ] as const;
+    const groups = roots.flatMap((root, index) => shapes.map(([suffix, intervals]) => ({
+      name: root + suffix,
+      pitches: [...intervals, 12].map(i => 60 + index + (i === 7 ? -5 : i)),
+      lanes: intervals.length,
+    })));
+    const notes = groups.flatMap(({ pitches }, time) => pitches.map(pitch => note(time, pitch)));
+    const chart = makeChart({ ...fixture(notes), duration: groups.length }, player("keys"));
+    assert.deepEqual(chart.notes.map(n => n.name), groups.flatMap(g => Array(g.lanes).fill(g.name)));
+  });
+
+  it("keeps the first matching root for ambiguous shapes and ignores unknown pitch sets", () => {
+    const cases = [
+      [[64, 68, 72], "Caug"], // Also Eaug and G♯aug.
+      [[62, 67, 72], "Csus2"], // Also Gsus4.
+      [[65, 67, 72], "Csus4"], // Also Fsus2.
+      [[71, 73, 78], "F♯sus4"], // Also Bsus2.
+      [[60, 72], undefined],
+      [[60, 61], undefined],
+      [[60, 62, 64, 67, 71], undefined],
+      [[60, 63.5, 67], undefined],
+    ] as const;
+    const notes = cases.flatMap(([pitches], time) => pitches.map(pitch => note(time, pitch)));
+    const chart = makeChart(fixture(notes), player("keys"));
+    for (const [time, [, expected]] of cases.entries()) {
+      const group = chart.notes.filter(n => n.time === time);
+      assert.ok(group.length);
+      for (const n of group) {
+        assert.equal(n.name, expected);
+        assert.equal(n.chord, expected ? true : undefined);
+      }
+    }
+  });
+
   it("scores every visible lane of the expert opening chord without hidden octave misses", () => {
     const chart = makeChart(makeOpenStage("expert"), player("keys"), 0, 1);
     assert.equal(chart.notes.length, 4, "five source pitches occupy four playable lanes");

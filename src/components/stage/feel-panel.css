@@ -111,3 +111,10 @@
 }
 .room-performance span:first-child { margin-right: auto; color: var(--color-fg); }
 .room-performance strong { font: 600 .875rem var(--font-mono); color: var(--color-accent); }
+.room-stability { color: var(--color-muted); font-size: var(--text-meta); }
+.room-stability summary { cursor: pointer; padding: 6px 0; color: var(--color-fg); }
+.room-stability summary span { float: right; color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.room-stability summary:hover { color: var(--color-accent); }
+.room-stability dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 8px; }
+.room-stability dl div { background: var(--color-surface); border-radius: var(--radius-sm); padding: 8px 10px; }
+.room-stability dd { font: 600 1rem var(--font-mono); color: var(--color-fg); }

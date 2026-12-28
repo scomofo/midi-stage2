@@ -2,15 +2,17 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Check, ChevronDown, Timer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AudioEngine } from "@/lib/midi-stage/audio";
-import { inputStamp, type InputTime } from "@/lib/midi-stage/input-clock";
+import { TapClock, type InputTime } from "@/lib/midi-stage/input-clock";
 import {
   analyzeTaps, BEAT_SECONDS, COUNT_IN, KEYBOARD_ID, GAMEPAD_ID, MAX_OFFSET_MS, midiProfileId, TAP_COUNT,
-  type InputOffsets, type TapAnalysis,
+  type InputOffsets, type TapAnalysis, type TimedTap,
 } from "@/lib/midi-stage/input-calibration";
 import type { MidiInputInfo } from "./use-stage-midi";
 import "./input-timing.css";
 
 export type TimingCapture = {
+  profile: string;
+  poll?: () => void;
   tap: (id: string, event?: InputTime) => void;
   cancel: () => void;
 };
@@ -28,6 +30,31 @@ type Props = {
 
 function signed(ms: number) {
   return `${ms > 0 ? "+" : ""}${ms} ms`;
+}
+
+function observed(ms?: number) {
+  return ms === undefined ? "—" : ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`;
+}
+
+function TimingReadout({ gamepad, analysis }: { gamepad: boolean; analysis: TapAnalysis | null }) {
+  const delivery = analysis?.delivery;
+  const label = gamepad ? "Gamepad poll interval" : "Browser event delay";
+  const detail = gamepad
+    ? "Time between gamepad checks when Studio detects each press."
+    : "Time from each browser event’s timestamp until Studio reads it.";
+  return (
+    <div className="timing-readout" role="group" aria-label={label}>
+      <div>
+        <strong>{label}</strong>
+        <p>{analysis?.count && !delivery ? "No usable browser timestamps for these taps." : detail} Hardware latency is unknown.</p>
+      </div>
+      <dl>
+        <div><dt>Median</dt><dd>{observed(delivery?.medianMs)}</dd></div>
+        <div><dt>Peak</dt><dd>{observed(delivery?.peakMs)}</dd></div>
+        <div><dt>Measured</dt><dd>{analysis?.count ? `${delivery?.count ?? 0}/${analysis.count}` : "—"}</dd></div>
+      </dl>
+    </div>
+  );
 }
 
 function summary(result: TapAnalysis, saved: number) {
@@ -53,6 +80,7 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
   const running = beat !== null;
   const result = running ? null : analysis;
   const keyboard = profile === KEYBOARD_ID;
+  const gamepad = profile === GAMEPAD_ID;
   const value = Number(draft);
   const valid = draft !== "" && Number.isInteger(value) && Math.abs(value) <= MAX_OFFSET_MS;
 
@@ -63,8 +91,8 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
 
   async function start() {
     if (capture.current || muted) return;
-    const taps: number[] = [];
-    const started = performance.now();
+    const taps: TimedTap[] = [];
+    const clock = new TapClock();
     const voices: { stop: () => void }[] = [];
     let frame = 0;
     let firstBeat = Infinity;
@@ -84,14 +112,16 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
       setMessage("Timing test cancelled. Your setting is unchanged.");
     }
     const test: TimingCapture = {
+      profile,
+      poll: gamepad ? () => clock.poll() : undefined,
       cancel,
       tap(id, event) {
         if (id !== profile || !Number.isFinite(firstBeat)) return;
-        const stamp = inputStamp(event, started);
-        if (stamp === null) return;
-        const now = audio.contextAt(stamp);
-        if (now < firstBeat - BEAT_SECONDS / 2 || taps.length >= 128) return;
-        taps.push(now);
+        const reading = clock.read(event);
+        if (!reading) return;
+        const time = audio.contextAt(reading.stamp);
+        if (time < firstBeat - BEAT_SECONDS / 2 || taps.length >= 128) return;
+        taps.push({ time, gapMs: reading.gapMs });
         setAnalysis(analyzeTaps(firstBeat, taps));
       },
     };
@@ -156,7 +186,7 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
           <span>{analysis ? `${analysis.count}/${TAP_COUNT} taps` : "100 BPM"}</span>
         </div>
         {result ? <p>Each tap compared with the click. Minus means early, plus means late.</p>
-          : <p>Listen for four clicks. Then {keyboard ? <>press <kbd>Space</kbd></> : profile === GAMEPAD_ID ? "tap the bottom face button" : "play any one MIDI note"} on each of the next eight.</p>}
+          : <p>Listen for four clicks. Then {keyboard ? <>press <kbd>Space</kbd></> : gamepad ? "tap the bottom face button" : "play any one MIDI note"} on each of the next eight.</p>}
         <div className="timing-beats" data-result={!!result} role="list" aria-label="Tap offsets in milliseconds" aria-hidden={!result}>
           {Array.from({ length: TAP_COUNT }, (_, i) => {
             const ms = analysis?.samples[i];
@@ -197,6 +227,7 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
               : "This estimates your timing with this setup. Test again if you change speakers or headphones.")}
         </p>
       </div>
+      <TimingReadout gamepad={gamepad} analysis={analysis} />
     </div>
   );
 }
