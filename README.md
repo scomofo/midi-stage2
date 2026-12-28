@@ -50,6 +50,18 @@ Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
 or choose an unlocked venue in **World Tour**. Practice and autoplay leave
 career records alone. Older saves retain previously unlocked rooms.
 
+### Hear the band
+
+Try a light touch on a MIDI keyboard, then dig in. The electric piano rings
+more brightly, the guitar breaks up and the bass has a sharper pluck. On
+drums, play an open hi-hat and close it with the pedal. Headphones make it
+easier to pick out the keys on the left and the guitar on the right.
+
+The garage walls reflect each hit almost immediately. Listen for the longer
+echoes from the stadium seats when you reach World Arena. Saved performances
+use the room where you played. Imported recordings, stems, timing clicks
+and scoring cues stay clear of the room effect.
+
 ### Play a live concert
 
 Select an unlocked stage in **World Tour** and choose **Live concert** to

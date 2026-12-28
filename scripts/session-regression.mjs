@@ -25,9 +25,13 @@ try {
   page.setDefaultTimeout(10000);
   await page.locator('.pad').first().waitFor(); // Wait for the hydrated session, not just SSR controls.
   await page.evaluate(async () => {
-    const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
-    const { Judge, KEYS } = await import('/src/lib/midi-stage/engine.ts');
-    const { StageRenderer } = await import('/src/lib/midi-stage/renderer.ts');
+    // After a live edit Vite may serve a timestamped module. Patch the
+    // classes used by this session instead of loading a second audio engine.
+    const loaded = path => performance.getEntriesByType('resource')
+      .find(entry => entry.name.startsWith(location.origin + path))?.name ?? path;
+    const { AudioEngine } = await import(loaded('/src/lib/midi-stage/audio.ts'));
+    const { Judge, KEYS } = await import(loaded('/src/lib/midi-stage/engine.ts'));
+    const { StageRenderer } = await import(loaded('/src/lib/midi-stage/renderer.ts'));
     const probe = window.sessionProbe = {
       time: -1, ticks: 0, judge: null, audio: null, keys: KEYS.keys,
       beginCalls: 0, beginSettled: 0, blockInit: false, pendingInit: [], tones: [], clicks: [],

@@ -4,6 +4,9 @@ import type { MusicEnergy } from "./concert-cues";
 import { defaultStemMix, stemGain, type StemMix } from "./stem-mix";
 import { PitchStretch } from "./pitch-stretch";
 import { knockBuffer } from "./door-knock";
+import { BandTone, stagePan } from "./band-tone";
+import { StageMix } from "./stage-mix";
+import { kitHit, renderKit } from "./stage-kit";
 
 type Voice = { source: AudioScheduledSourceNode; gain: GainNode; stopped: boolean; stop: () => void };
 
@@ -17,6 +20,7 @@ type Event = {
   pitch?: number;
   velocity?: number;
   duration?: number;
+  age?: number;
   level?: number;
   destination?: AudioNode;
 };
@@ -34,7 +38,11 @@ export class AudioEngine {
   timer: ReturnType<typeof setInterval> | null = null;
   volume = 0.55;
   monitorVoices = new Map<string, Voice>();
-  waves: Partial<Record<Instrument, PeriodicWave>> = {};
+  private tones?: BandTone;
+  private readonly mix = new StageMix();
+  private readonly drums = new Map<string, AudioBuffer>();
+  private readonly hats = new Map<AudioNode, Voice>();
+  private guideTap = false;
   noise: AudioBuffer | null = null;
   generation = 0;
   song: Song | null = null;
@@ -88,16 +96,7 @@ export class AudioEngine {
         if (name === "backing") bus.connect(this.stageAnalyser);
         this.buses[name] = bus;
       }
-      if (this.ctx.createPeriodicWave) {
-        const partials: Record<string, number[]> = {
-          keys: [0, 1, 0.33, 0.16, 0.06, 0.025],
-          guitar: [0, 1, 0.65, 0.36, 0.22, 0.13, 0.08],
-          bass: [0, 1, 0.42, 0.17, 0.08],
-        };
-        for (const [type, p] of Object.entries(partials)) {
-          this.waves[type as Instrument] = this.ctx.createPeriodicWave(new Float32Array(p.length), Float32Array.from(p));
-        }
-      }
+      this.tones = new BandTone(this.ctx);
       this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 2, this.ctx.sampleRate);
       const a = this.noise.getChannelData(0);
       let seed = 12553;
@@ -173,7 +172,8 @@ export class AudioEngine {
     return (this.contextAt(stamp) - this.origin) * this.speed;
   }
 
-  track(source: AudioScheduledSourceNode, gain: GainNode, filter?: BiquadFilterNode) {
+  track(source: AudioScheduledSourceNode, gain: GainNode, start = 0,
+    links: AudioNode[] = [], layers: AudioScheduledSourceNode[] = []) {
     const voice: Voice = {
       source,
       gain,
@@ -182,9 +182,14 @@ export class AudioEngine {
         if (voice.stopped || !this.ctx) return;
         voice.stopped = true;
         try {
-          gain.gain.cancelScheduledValues(this.ctx.currentTime);
-          gain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.012);
-          source.stop(this.ctx.currentTime + 0.05);
+          const now = this.ctx.currentTime;
+          if (gain.gain.cancelAndHoldAtTime) gain.gain.cancelAndHoldAtTime(now);
+          else gain.gain.cancelScheduledValues(now);
+          // Do not let the scheduler's upcoming hits leak through a stop fade.
+          if (start > now) gain.gain.setValueAtTime(0, now);
+          else gain.gain.setTargetAtTime(0.0001, now, 0.012);
+          source.stop(now + 0.05);
+          for (const node of layers) node.stop(now + 0.05);
         } catch {
           /* already stopped */
         }
@@ -196,7 +201,8 @@ export class AudioEngine {
       try {
         source.disconnect();
         gain.disconnect();
-        filter?.disconnect();
+        for (const node of layers) node.disconnect();
+        for (const node of links) node.disconnect();
       } catch {
         /* noop */
       }
@@ -212,94 +218,86 @@ export class AudioEngine {
     duration = 0.3,
     level = 1,
     destination?: AudioNode,
+    age = 0,
   ) {
     const ctx = this.ctx!;
     const start = Math.max(ctx.currentTime, at ?? ctx.currentTime);
     const dest = destination || this.buses.backing || this.master!;
-    const v = Math.max(0.01, velocity / 127) * level;
-    if (type === "drums") return this.drum(pitch, v, start, dest);
+    if (type === "drums") return this.drum(pitch, velocity, start, level, dest);
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    const freq = 440 * Math.pow(2, (pitch - 69) / 12);
-    osc.type = type === "bass" || type === "guitar" ? "sawtooth" : "triangle";
-    osc.frequency.value = freq;
-    const wave = this.waves[type];
-    if (wave) osc.setPeriodicWave(wave);
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(type === "bass" ? 700 : type === "guitar" ? 2200 : 4000, start);
-    filter.frequency.exponentialRampToValueAtTime(type === "bass" ? 160 : 900, start + Math.min(duration, 0.35));
-    filter.Q.value = 0.5;
-    const sustain = Math.max(0.06, Math.min(duration, 10));
-    const amp = v * (type === "bass" ? 0.2 : type === "guitar" ? 0.095 : 0.23);
-    const attack = type === "guitar" ? 0.003 : type === "bass" ? 0.008 : 0.005;
-    const tail = type === "bass" ? 0.15 : 0.24;
-    const body = type === "keys" ? 0.32 : type === "guitar" ? 0.24 : 0.58;
-    gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp), start + attack);
-    gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, amp * body), start + Math.min(0.12, sustain));
-    gain.gain.setValueAtTime(Math.max(0.0002, amp * body * 0.8), start + sustain);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + sustain + tail);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(dest);
-    const voice = this.track(osc, gain, filter);
-    osc.start(start);
-    osc.stop(start + sustain + tail + 0.01);
+    // Isolated pitch review and reward cues keep one clean oscillator.
+    // An on-stage guide, including autoplay, uses the musician's full tone.
+    const stage = dest !== this.buses.crowd && (this.running || dest !== this.buses.guide);
+    this.tones ??= new BandTone(ctx);
+    const note = this.tones.note(ctx, type, pitch, velocity, start, duration, level, age, stage ? this.noise : null);
+    if (stage) this.mix.route(ctx, note.gain, dest, stagePan[type]);
+    else note.gain.connect(dest);
+    const voice = this.track(note.source, note.gain, start, note.links, note.layers);
+    note.source.start(start);
+    note.source.stop(note.end + .01);
     return voice;
   }
 
-  drum(pitch: number, v: number, start: number, destination: AudioNode) {
+  private kitSample(key: string) {
     const ctx = this.ctx!;
-    let freq: number;
-    let duration: number;
-    let kind: "kick" | "noise" | "tom" | "metal";
-    if ([35, 36].includes(pitch)) {
-      freq = 150;
-      duration = 0.27;
-      kind = "kick";
-    } else if ([37, 38, 39, 40].includes(pitch)) {
-      freq = 1500;
-      duration = 0.15;
-      kind = "noise";
-    } else if ([41, 43, 45, 47, 48, 50].includes(pitch)) {
-      freq = 95 + (pitch - 41) * 15;
-      duration = 0.24;
-      kind = "tom";
-    } else {
-      freq = [49, 52, 55, 57].includes(pitch) ? 5000 : 8000;
-      duration = [49, 52, 55, 57].includes(pitch) ? 0.6 : pitch === 46 ? 0.28 : 0.075;
-      kind = "metal";
+    let sample = this.drums.get(key);
+    if (!sample) {
+      const pcm = renderKit(key, ctx.sampleRate);
+      sample = ctx.createBuffer(1, pcm.length, ctx.sampleRate);
+      sample.getChannelData(0).set(pcm);
+      this.drums.set(key, sample);
     }
+    return sample;
+  }
+
+  private drum(pitch: number, velocity: number, start: number, level: number, destination: AudioNode) {
+    const ctx = this.ctx!;
+    const source = ctx.createBufferSource();
     const gain = ctx.createGain();
-    const filter = ctx.createBiquadFilter();
-    let source: AudioScheduledSourceNode;
-    if (kind === "kick" || kind === "tom") {
-      const osc = ctx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
-      osc.frequency.exponentialRampToValueAtTime(kind === "kick" ? 45 : freq * 0.55, start + duration);
-      filter.type = "lowpass";
-      filter.frequency.value = 1000;
-      source = osc;
-    } else {
-      const buf = ctx.createBufferSource();
-      buf.buffer = this.noise;
-      filter.type = kind === "metal" ? "highpass" : "bandpass";
-      filter.frequency.value = freq;
-      filter.Q.value = 0.55;
-      source = buf;
+    // A guide over a recording is a short timing cue, never a second kit.
+    if (this.guideTap && destination === this.buses.guide) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = 8000;
+      filter.Q.value = .55;
+      source.buffer = this.noise;
+      gain.gain.setValueAtTime(.18 * level * velocity / 127, start);
+      gain.gain.exponentialRampToValueAtTime(.0001, start + .075);
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(destination);
+      const voice = this.track(source, gain, start, [filter]);
+      source.start(start);
+      source.stop(start + .085);
+      return voice;
     }
-    const amp = v * (kind === "kick" ? 0.65 : kind === "metal" ? 0.18 : 0.36);
-    gain.gain.setValueAtTime(Math.max(0.0002, amp), start);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(destination);
-    const voice = this.track(source, gain, filter);
+
+    const hit = kitHit(pitch, velocity);
+    source.buffer = this.kitSample(hit.key);
+    source.playbackRate.value = hit.rate;
+    gain.gain.value = hit.level * level;
+    source.connect(gain);
+    this.mix.route(ctx, gain, destination, hit.pan);
+    const voice = this.track(source, gain, start);
+    // The scheduler can run 120 ms ahead. Close the old hat at the new
+    // strike, keeping the monitor and accompaniment independent.
+    if (hit.hat) {
+      const open = this.hats.get(destination);
+      if (open) {
+        open.gain.gain.setTargetAtTime(0, start, .008);
+        open.source.stop(start + .04);
+        this.hats.delete(destination);
+      }
+      if (hit.hat === "open") {
+        this.hats.set(destination, voice);
+        const ended = source.onended;
+        source.onended = event => {
+          if (this.hats.get(destination) === voice) this.hats.delete(destination);
+          ended?.call(source, event);
+        };
+      }
+    }
     source.start(start);
-    source.stop(start + duration + 0.01);
     return voice;
   }
 
@@ -314,7 +312,7 @@ export class AudioEngine {
     gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.045);
     osc.connect(gain);
     gain.connect(this.master);
-    const voice = this.track(osc, gain);
+    const voice = this.track(osc, gain, start);
     osc.start(start);
     osc.stop(start + 0.05);
     return voice;
@@ -367,8 +365,9 @@ export class AudioEngine {
     gain.gain.value = .6 + .7 * Math.max(0, Math.min(127, velocity)) / 127;
     src.connect(gain);
     gain.connect(bus);
-    this.track(src, gain);
-    src.start(Math.max(ctx.currentTime, at ?? ctx.currentTime));
+    const start = Math.max(ctx.currentTime, at ?? ctx.currentTime);
+    this.track(src, gain, start);
+    src.start(start);
   }
 
   crowdCheer(duration: number, intensity: number, at?: number) {
@@ -422,7 +421,7 @@ export class AudioEngine {
     }
     gain.connect(bus);
 
-    const voice = this.track(src, gain, filter);
+    const voice = this.track(src, gain, start, filter ? [filter] : []);
     const until = start + span + 0.05;
     this.activeCrowd = { voice, until, strength };
     const ended = src.onended;
@@ -473,7 +472,7 @@ export class AudioEngine {
     filter.connect(gain);
     gain.connect(this.master!);
 
-    this.track(osc, gain, filter);
+    this.track(osc, gain, start, [filter]);
     osc.start(start);
     osc.stop(start + 0.6);
   }
@@ -491,6 +490,7 @@ export class AudioEngine {
     backingBuffer?: AudioBuffer;
     stemBuffers?: Partial<Record<Instrument, AudioBuffer>>;
     stemMix?: StemMix;
+    venueId?: string;
     /** Captured monitor and audience events, on the same clock as the band. */
     replayEvents?: readonly Event[];
   }) {
@@ -505,6 +505,8 @@ export class AudioEngine {
     const countIn = opts.countIn !== false;
     this.speed = speed;
     this.song = song;
+    this.guideTap = !!(opts.backingBuffer || Object.keys(opts.stemBuffers ?? {}).length || song.matching === "rhythm");
+    if (opts.venueId && !this.guideTap) this.mix.open(this.ctx!, this.master!, opts.venueId);
     const beat = 60 / song.bpm;
     const pre = countIn ? (4 * beat) / speed : opts.replayEvents ? 0 : 0.12;
     this.origin = this.ctx!.currentTime + 0.12 + pre - seek / speed;
@@ -558,7 +560,7 @@ export class AudioEngine {
         if (kind) this.stemGains.set(kind, gain);
         source.connect(gain);
         gain.connect(this.buses.backing!);
-        this.track(source, gain);
+        this.track(source, gain, this.origin + chartStart / speed);
         this.backingSource = source;
         const ended = source.onended;
         source.onended = (event) => {
@@ -599,6 +601,7 @@ export class AudioEngine {
           this.events.push({
             ...n,
             time,
+            age: (time - n.time) / speed,
             type,
             destination,
             level: selected ? 0.42 : 0.65,
@@ -627,7 +630,8 @@ export class AudioEngine {
       else if (e.stomp) this.crowdStomp(e.stomp.room, e.stomp.velocity, at);
       else if (e.click) this.click(at, e.accent);
       else if (e.type != null && e.pitch != null) {
-        this.tone(e.type, e.pitch, e.velocity, at, e.duration, e.level, e.destination);
+        if (e.age) this.tone(e.type, e.pitch, e.velocity, at, e.duration, e.level, e.destination, e.age);
+        else this.tone(e.type, e.pitch, e.velocity, at, e.duration, e.level, e.destination);
       }
     }
   }
@@ -655,7 +659,7 @@ export class AudioEngine {
         // Natural playback rate preserves the frequencies in each grain.
         source.connect(envelope);
         envelope.connect(gains[t]!);
-        this.track(source, envelope);
+        this.track(source, envelope, start + block.start / processor.sampleRate);
         this.backingSource = source;
         const ended = source.onended;
         source.onended = event => {
@@ -672,6 +676,9 @@ export class AudioEngine {
     this.running = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.ctx) this.mix.close(this.ctx);
+    this.hats.clear();
+    this.guideTap = false;
     for (const n of [...this.nodes]) n.stop();
     this.activeCrowd = null;
     const oldGains = this.stretched?.gains;

@@ -6,6 +6,7 @@ import { mkdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { checkedUrl } from './browser-guard.mjs';
+import { checkBandSound } from './band-sound.mjs';
 
 const url = checkedUrl(new URL('/studio', process.argv[2] || 'http://127.0.0.1:8082').href);
 const output = process.env.SESSION_SCREENSHOT_DIR ? resolve(process.env.SESSION_SCREENSHOT_DIR) : null;
@@ -264,7 +265,11 @@ try {
   assert.equal(demo.strikes.keys.grade, 'perfect', 'the house band plays in demo');
   assert.equal(level(demo), 0, 'demo cannot earn applause');
   assert.deepEqual(errors, []);
-  console.log('Concert passed: four live parts, stereo applause, video walls, pause, demo, reduced motion, saved camera and fixed lane targets.');
+  await page.close();
+  const soundPage = await browser.newPage();
+  await soundPage.goto(new URL('/art/venues/garage.jpg', url).href);
+  await checkBandSound(soundPage);
+  console.log('Concert passed: band dynamics, kit, room audio, four live parts, stereo applause, video walls, pause, demo, reduced motion, saved camera and fixed lane targets.');
 } finally {
   await browser.close();
 }

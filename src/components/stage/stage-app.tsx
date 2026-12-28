@@ -991,6 +991,7 @@ export function StageApp() {
       }
       await b.audio.begin({
         ...playback,
+        venueId: venueAtStart.current,
         stemMix,
         song: b.song,
         players: b.players,

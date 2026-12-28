@@ -101,6 +101,15 @@ describe("replay soundtrack", () => {
     assert.equal(replay.position(), 0);
   });
 
+  it("resumes both the backing and the player's note at their elapsed audio time", async t => {
+    const { replay, engine, clock, tones } = session(t, { speed: .5 });
+    await replay.play(1.5);
+    clock.currentTime = engine.origin + 3;
+    engine.schedule();
+    const resumed = tones.mock.calls.map(({ arguments: args }) => [args[1], args[4], args[7]]);
+    assert.deepEqual(resumed, [[42, 3, 1], [72, .75, .75]]);
+  });
+
   it("clips early and extremely short attacks safely, preserving muted guitar strums", async t => {
     const { replay, engine } = session(t, {
       players: defaultPlayers().map(p => ({ ...p, enabled: p.id === "guitar" })),

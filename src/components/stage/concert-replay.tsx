@@ -85,7 +85,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const timelines = chapters.map(c => new ReplayTimeline(c.take));
     const crowd = feel.preset === "calm" ? 0 : feel.crowd;
-    const audio = new ReplayAudio({ ...soundtrack, players, volume, crowd, loadBacking });
+    const audio = new ReplayAudio({ ...soundtrack, players, volume, crowd, loadBacking, venueId: venue.id });
     const base = { players, judges: new Map(), demo: false, feel, activeVenue: venue,
       tour: feel.tour !== false, particles: [], flashes: [], callouts: [], pressed: new Map(), trauma: 0 };
     let valid = true, position = 0, ticket = 0, raf = 0, lastPaint = -Infinity;

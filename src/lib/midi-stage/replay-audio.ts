@@ -22,6 +22,7 @@ export type ReplayAudioOptions = Backing & {
   cheers?: readonly ReplayCheer[];
   stomps?: readonly { time: number; room: string; velocity: number }[];
   volume: number;
+  venueId?: string;
   crowd: number;
   stemMix?: StemMix;
   loadBacking?: () => Promise<Backing>;
@@ -42,7 +43,7 @@ function eventsForSeek(opts: ReplayAudioOptions, seek: number, monitor: AudioNod
     if (onset < seek && (type === "drums" || release <= seek)) continue;
     const time = Math.max(seek, onset);
     events.push({
-      time, type, pitch: rhythm ? 42 : note.pitch, velocity: note.velocity,
+      time, type, pitch: rhythm ? 42 : note.pitch, velocity: note.velocity, age: (time - onset) / opts.speed,
       duration: Math.max(0.001, (release - time) / opts.speed),
       destination: monitor, level: 0.85,
     });
@@ -109,7 +110,7 @@ export class ReplayAudio {
         throw new Error("The backing track is missing. Reimport this song to hear the replay.");
       }
       await this.engine.begin({
-        song, players, speed, backingBuffer, stemBuffers, stemMix, seek: this.offset, countIn: false,
+        song, players, speed, backingBuffer, stemBuffers, stemMix, seek: this.offset, countIn: false, venueId: opts.venueId,
         replayEvents: eventsForSeek(opts, this.offset, this.engine.buses.monitor),
       });
     } catch (error) {

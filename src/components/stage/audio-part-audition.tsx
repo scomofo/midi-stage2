@@ -91,8 +91,9 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
           if (duration > 0) {
             const source = ctx.createBufferSource(), gain = ctx.createGain(); source.buffer = buffer;
             gain.gain.value = previewMix === "recording" ? 0.8 : 0.45;
-            source.connect(gain); gain.connect(engine.buses.backing!); engine.track(source, gain);
-            source.start(cycleAt + chartStart - from, offset, duration);
+            const start = cycleAt + chartStart - from;
+            source.connect(gain); gain.connect(engine.buses.backing!); engine.track(source, gain, start);
+            source.start(start, offset, duration);
           }
         }
         if (previewMix !== "recording") for (const note of previewNotes) {
