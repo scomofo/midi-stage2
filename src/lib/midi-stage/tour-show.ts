@@ -188,7 +188,7 @@ export function paintTourLabel(ctx: Context, w: number, h: number, state: DrawSt
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#c3cbd6";
   ctx.font = '600 14px "IBM Plex Mono", monospace';
-  ctx.fillText(response ? "RIGHT ON TIME" : `WORLD TOUR   /   VENUE 0${index + 1}`, 17, -16);
+  ctx.fillText(response ? "4 ON-TIME HITS" : `WORLD TOUR   /   VENUE 0${index + 1}`, 17, -16);
   ctx.font = '700 23px "IBM Plex Sans", sans-serif';
   ctx.fillStyle = "#faf4e6";
   ctx.fillText(response ? "Crowd claps along" : venue.name, 16, 15);
