@@ -2666,7 +2666,7 @@ export function StageApp() {
               <h2 className="stage-label text-muted">SETLIST</h2>
               <span className="stage-label text-subtle">{String(songs.length).padStart(2, "0")} TRACKS</span>
             </div>
-            <Button ref={importButton} variant="secondary" className="mb-3 w-full" onClick={openSongLibrary}>
+            <Button ref={importButton} variant="secondary" className="mb-3 w-full" disabled={!ready} onClick={openSongLibrary}>
               <Upload className="size-4" /> Import songs
             </Button>
             <div className="setlist-tracks -m-1 flex flex-col gap-2 overflow-y-auto p-1">
