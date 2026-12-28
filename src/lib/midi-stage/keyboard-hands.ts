@@ -46,7 +46,7 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
 // Solve the elbow in the keyboard's frame. She can lean into a phrase
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
-  flourish: number, feature: number) {
+  flourish: number, feature: number, rebound: number) {
   const raised = 1 - Math.min(1, press * 1.25);
   const low = a.sx < 346;
   const sx = 346 + (a.sx - 346) * Math.cos(lean) - (a.sy - 375) * Math.sin(lean);
@@ -55,7 +55,8 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   // little bend at full extension instead of lifting a finger off its key.
   const slope = 0.056;
   const x0 = a.wx - sx;
-  const y0 = a.wy - sy - raised * (5 + flourish * 8);
+  const release = rebound * (1 - flourish);
+  const y0 = a.wy - sy - raised * (5 + flourish * 8 + release * 12);
   const sq = 1 + slope * slope;
   const b = x0 - slope * y0;
   const c = x0 * x0 + y0 * y0 - (a.humerus + a.radius - 0.6) ** 2;
@@ -87,7 +88,7 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.fill(a.upper);
   pivot(ctx, a.ex, a.ey, elbow - (a.elbow - a.shoulder));
   ctx.fill(a.lower);
-  const lift = raised * (0.14 + feature * 0.035 + 0.77 * flourish);
+  const lift = raised * (0.14 + feature * 0.035 + 0.77 * flourish + release * 0.16);
   pivot(ctx, a.wx, a.wy, a.elbow - shoulder - elbow - lift);
   ctx.fill(a.fingers);
   ctx.restore();
@@ -142,7 +143,7 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.fill(hands.keybed);
   ctx.restore();
 
-  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature);
-  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature);
+  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR);
+  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL);
   ctx.restore();
 }

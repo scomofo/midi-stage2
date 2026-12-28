@@ -193,7 +193,8 @@ export function signaturePose(id: Instrument, cue: Frame["signature"], t: number
       break;
     }
   }
-  return { light, lean: lean * strength, nod: nod * strength, dip, left, right, cross, sweep };
+  const shift = (id === "bass" ? -14 : id === "guitar" ? 16 : 0) * light;
+  return { light, lean: lean * strength, nod: nod * strength, dip, shift, left, right, cross, sweep };
 }
 
 /** The song clock freezes every joint on pause. The only wall-time gesture
@@ -204,7 +205,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const player = state.players.find(p => p.enabled && p.id === id);
   const feature = live && state.feature?.id === id ? state.feature.amount : 0;
   let left = 0, right = 0, snare = 0, kick = 0, pick = 0, impact = 0, held = 0, follow = 0;
-  let reboundL = 0, reboundR = 0, ringL = 0, ringR = 0, tom = 0, swing = 0;
+  let reboundL = 0, reboundR = 0, ringL = 0, ringR = 0, tom = 0, floorTom = 0, swing = 0;
   const handL = new PlayingHand(), handR = new PlayingHand();
   const hand = (pitch: number) => id === "keys" && pitch > 60 ? handR : handL;
   const backing = live && (!player || state.demo);
@@ -242,8 +243,16 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
     const settle = force * ease(age / 0.075) * (1 - ease((age - 0.075) / 0.265));
     follow = Math.max(follow, settle);
     if (id === "keys") {
-      if (pitch <= 60) left = Math.max(left, accent);
-      else right = Math.max(right, accent);
+      // Let each wrist spring back on a short chord. A held key keeps
+      // the fingertips seated and cancels its own hand's lift in reach().
+      const lift = force * ease((age - 0.04) / 0.14) * (1 - ease((age - 0.18) / 0.16));
+      if (pitch <= 60) {
+        left = Math.max(left, accent);
+        reboundL = Math.max(reboundL, lift);
+      } else {
+        right = Math.max(right, accent);
+        reboundR = Math.max(reboundR, lift);
+      }
     } else if (id === "drums") {
       // Kick uses the pedal. The other voices have separate contact points
       // so a snare and a closed hat can land together on a backbeat.
@@ -253,8 +262,11 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       } else if (pitch === 42 || pitch === 44 || pitch === 46) {
         left = Math.max(left, drop);
         reboundL = Math.max(reboundL, settle);
+      } else if (pitch === 41 || pitch === 43) {
+        floorTom = Math.max(floorTom, drop);
+        reboundL = Math.max(reboundL, settle);
       } else {
-        if ([41, 43, 45, 47, 48, 50].includes(pitch)) tom = Math.max(tom, drop);
+        if ([45, 47, 48, 50].includes(pitch)) tom = Math.max(tom, drop);
         else if (pitch < 49) snare = Math.max(snare, drop);
         else right = Math.max(right, drop);
         reboundR = Math.max(reboundR, settle);
@@ -341,9 +353,18 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
   const lean = clamp(sway[id] * drive * push + (response.lean + pose.lean) * free, -limit, limit) + (move?.lean ?? 0);
   const dip = (move?.dip ?? 0) + pose.dip * free;
+  // Shift weight between the boots over a bar. Let the knees take the
+  // weight just after the stroke, with a deeper pocket for the bass.
+  let shift = 0, sink = 0;
+  if (live && (id === "guitar" || id === "bass")) {
+    const bass = id === "bass";
+    const step = Math.sin(beat * Math.PI / 2 + phase[id] - 0.55);
+    shift = (bass ? 15 : 19) * drive * step * free + (move?.shift ?? 0);
+    sink = ((1 + pulse) * 2 + (bass ? 11 : 8) * follow + 4 * step * step) * free;
+  }
   const nod = clamp(drive * (pulse * 0.048 + follow * 0.107 - phrase * 0.038 - held * 0.041)
     + (response.nod + pose.nod) * free + (move?.nod ?? 0), -0.41, 0.35);
-  return { lean, nod, dip, left, right, snare, kick, tom, reboundL, reboundR, ringL, ringR, pick, swing,
+  return { lean, nod, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
     travelL: handL.travel(), travelR: handR.travel(), impact, held, follow, feature, move };
 }
 

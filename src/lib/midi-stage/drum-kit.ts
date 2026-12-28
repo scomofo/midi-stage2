@@ -89,7 +89,10 @@ function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand:
   }
 
   if (hand === 0) {
-    strike(left, 144 - 3 * ringL, 310 + 8 * ringL, -0.2);
+    // Carry the fill across the kit. The free stick sweeps in over the
+    // hat to the low drum while the other can still land on the rack.
+    strike(motion.floorTom, 248, 440, 1.86, true);
+    strike(left * (1 - motion.floorTom), 144 - 3 * ringL, 310 + 8 * ringL, -0.2);
   } else {
     // Give a snare strike priority over the tail of an overlapping fill.
     strike(snare, 435, 433, -1.63);

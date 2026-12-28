@@ -188,8 +188,11 @@ try {
           calls.length = 0;
           bank.image = atlasImage;
           delayed.paintBand(state);
-          if (calls.length !== 4 || calls.some((call) => !call.atlas || call.args.length !== 8)) throw Error('Decoded artwork must replace cached fallback on the next frame');
-          const sources = calls.map((call) => call.args.slice(0, 4));
+          // The band pass also draws cached light shafts. Count the four
+          // musician crops independently of the number of active lights.
+          const portraits = calls.filter(call => call.atlas);
+          if (portraits.length !== 4 || portraits.some(call => call.args.length !== 8)) throw Error('Decoded artwork must replace cached fallback on the next frame');
+          const sources = portraits.map((call) => call.args.slice(0, 4));
           if (JSON.stringify(sources) !== JSON.stringify([[0, 0, cell, cell], [cell, 0, cell, cell], [0, cell, cell, cell], [cell, cell, cell, cell]])) throw Error('Performer crop order is incorrect');
         } finally {
           delayed.ctx.drawImage = originalDrawImage;

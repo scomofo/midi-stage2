@@ -1,4 +1,6 @@
 import { createTourArt } from "./tour-art";
+import { createApron, createFootprints, paintApron, projectPlane } from "./stage-depth";
+import { VenueRim } from "./venue-rim";
 import type { Signature } from "./band-cues";
 import type { Ovation } from "./ovation";
 import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
@@ -184,6 +186,9 @@ export class StageRenderer {
   private cue: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, lift: 0.26, bass: 0, level: 0, primary: "#8fd4c4", secondary: "#c4a882", sectionProgress: null };
   private sceneryKey = "";
   private clubArt: HTMLCanvasElement | null = null;
+  private apron?: HTMLCanvasElement;
+  private reflections?: { source: HTMLImageElement; width: number; height: number; image: HTMLCanvasElement };
+  private rim = new VenueRim();
   private stillStage: { key: string; image: HTMLCanvasElement } | null = null;
   private stillReplay = "";
   private noteArt = new Map<string, HTMLCanvasElement>();
@@ -246,6 +251,7 @@ export class StageRenderer {
         ? createClubArt(this.w, this.h, this.dpr)
         : createTourArt(key, this.w, this.h, this.dpr);
       this.sceneryKey = key;
+      this.apron = state.tour === false ? undefined : createApron(key, this.w * this.dpr);
       this.stillStage = null;
     }
     return this.clubArt;
@@ -336,11 +342,15 @@ export class StageRenderer {
     ctx.save();
     // Tour scenery is composed for a shallow stage above the lanes. Move
     // the floor down to the apron, then draw each musician at uniform scale.
-    if (tour) ctx.scale(frame.width / w, frame.height / h);
-    else ctx.translate((frame.width - w) / 2, 0);
+    const pivot = (w / 2 - frame.x) / (frame.width * frame.zoom);
+    if (tour) {
+      ctx.scale(frame.width / w, frame.height / h);
+      projectPlane(ctx, w, h, frame.zoom, pivot, "wall", Math.max(0, -frame.y / (frame.height * frame.zoom)));
+    } else ctx.translate((frame.width - w) / 2, 0);
     const lighting = this.paintRoom(state, this.scenery(state), quiet, tour, frame);
     ctx.restore();
     this.paintBand(state, frame);
+    if (this.apron && !frame.close) paintApron(ctx, this.apron, frame.width, frame.height, frame.zoom, pivot);
     ctx.restore();
     paintIris(ctx, w, frame.height, lighting);
     if (!frame.close) {
@@ -371,14 +381,21 @@ export class StageRenderer {
     // Move the room and band together around the downstage edge. Audience
     // silhouettes in the foreground stay close to the player for parallax.
     ctx.save();
+    let zoom = 1, pivot = 0.5;
     if (tour && !quiet && state.feel.camera !== false && (state.status === "playing" || state.status === "paused")) {
       const shot = concertShot(state.song, state.t, state.speed, state.feel.preset === "arena");
+      zoom = shot.zoom;
+      pivot = shot.pivot;
       if (shot.feature && !state.ovation) state = { ...state, feature: shot.feature };
       ctx.translate(w * shot.pivot * (1 - shot.zoom), h * 0.342 * (1 - shot.zoom));
       ctx.scale(shot.zoom, shot.zoom);
     }
+    ctx.save();
+    projectPlane(ctx, w, h, zoom, pivot, "wall");
     const lighting = this.paintRoom(state, backdrop, quiet, tour);
+    ctx.restore();
     this.paintBand(state);
+    if (this.apron) paintApron(ctx, this.apron, w, h, zoom, pivot);
     ctx.restore();
     paintIris(ctx, w, h, lighting);
     this.paintCrowd(state);
@@ -1118,7 +1135,21 @@ export class StageRenderer {
     const beat = state.song.beats.length ? this.cue.beatPosition : state.t * state.song.bpm / 60;
     const atlas = this.bandAtlas.image;
     if ((film || state.tour !== false) && atlas) {
-      paintTourBand(ctx, film?.width ?? w, film?.height ?? h, state, beat, atlas, !film);
+      const width = film?.width ?? w, height = film?.height ?? h;
+      const venue = state.activeVenue?.id;
+      const lit = state.tour !== false && venue && state.feel.lights > 0;
+      if (lit && !film?.close) {
+        if (this.reflections?.source !== atlas || this.reflections.width !== width || this.reflections.height !== height) {
+          this.reflections = { source: atlas, width, height, image: createFootprints(atlas, width, height) };
+        }
+        ctx.save();
+        ctx.globalAlpha = (venue === "garage" ? 0.38 : 0.84) * state.feel.lights;
+        ctx.drawImage(this.reflections.image, 0, 0.31 * height, width, height * 80 / 790);
+        ctx.restore();
+      }
+      const exposure = lit && !state.reduced && state.feel.preset !== "calm"
+        ? this.rim.texture(atlas, venue, state.feel.lights) : undefined;
+      paintTourBand(ctx, width, height, state, beat, atlas, !film, exposure);
       return;
     }
     const animated = (state.status === "playing" || (film && state.status === "paused"))

@@ -72,7 +72,13 @@ async function checkCanvas() {
   // Isolate the song-driven camera from transient punch, shake and hit flashes.
   const scene = { ...frame, t: 5, now: 10, bloom: 0, trauma: 0, music: undefined, crowdReaction: null,
     particles: [], flashes: [], callouts: [], pressed: new Map() };
-  let camera, feature, targets;
+  let camera, feature, targets, wallPlane, lipPlane;
+  const drawImage = ctx.drawImage;
+  ctx.drawImage = function (image, ...args) {
+    if (image === renderer.clubArt) wallPlane = ctx.getTransform();
+    if (image === renderer.apron) lipPlane = ctx.getTransform();
+    return drawImage.call(this, image, ...args);
+  };
   const paintBand = renderer.paintBand;
   renderer.paintBand = function (state) {
     camera = ctx.getTransform();
@@ -85,7 +91,7 @@ async function checkCanvas() {
     return paintHighways.call(this, state);
   };
   function render(changes = {}) {
-    camera = null;
+    camera = wallPlane = lipPlane = null;
     renderer.draw({ ...scene, ...changes });
     const points = [];
     for (const [id, judge] of scene.judges) {
@@ -102,17 +108,29 @@ async function checkCanvas() {
     return camera;
   }
   const moving = render();
+  if (!(wallPlane?.a > 1 && wallPlane.a < moving.a && lipPlane?.a > moving.a)) {
+    throw Error('Expected a slower wall and faster stage lip during the camera push');
+  }
+  const depth = () => [wallPlane, lipPlane].join('/');
+  const planes = depth();
   if (feature?.id !== 'keys' || !(feature.amount > 0)) throw Error('Intro did not feature the keyboard player');
   if (moving.isIdentity || render({ t: 6 }).toString() === moving.toString()) throw Error('Camera never moved');
   if (render({ status: 'paused', now: 100 }).toString() !== moving.toString()) throw Error('Camera drifted on pause');
+  if (depth() !== planes) throw Error('Stage depth drifted on pause');
   for (const changes of [{ feel: { ...scene.feel, camera: false } }, { t: -1 }, { status: 'ready' },
     { tour: false }, { reduced: true }, { feel: { ...scene.feel, preset: 'calm' } }]) {
     if (!render(changes).isIdentity) throw Error('Camera moved when parked: ' + JSON.stringify(changes));
+    if (changes.tour !== false && (!wallPlane?.isIdentity || !lipPlane?.isIdentity)) throw Error('Depth moved while parked');
   }
+
+  const atlas = renderer.bandAtlas.image;
+  const rim = renderer.rim;
+  const exposed = rim.texture(atlas, 'neon-club', 1);
+  if (!exposed || exposed === atlas || rim.texture(atlas, 'neon-club', 1) !== exposed) throw Error('Missing cached rim light');
+  if (rim.texture(atlas, 'neon-club', 0) || rim.texture(atlas, 'music-hall', 1) === exposed) throw Error('Stale rim light');
 
   // The wall redraws the featured musician from the same atlas at portrait
   // scale. Inspect the actual draw calls, independent of lighting changes.
-  const drawImage = ctx.drawImage;
   let portraits = 0;
   ctx.drawImage = function (image, ...args) {
     if (image === renderer.bandAtlas.image) portraits++;

@@ -24,15 +24,26 @@ The desktop design keeps the notes, targets and feedback readable while the
 room responds to the song. React owns the [performance HUD](performance-hud.md)
 and controls. Canvas2D draws the stage in two passes.
 
-1. `StageRenderer` pans and zooms the room, lights and performers together.
-   The front rows stay in place during a pan. Each venue has its own
-   architecture, palette and audience.
+1. `StageRenderer` gives the back wall a slower push than the band. The
+   monitors, cables and pedals at the front move a little faster. All three
+   layers share the same floor mark. The front rows stay in place during a pan.
    `tour-art.ts` paints the static scenery once per venue, viewport and device
    pixel ratio, capped at 2×. The renderer keeps one backdrop at a time.
 2. The renderer restores the transform before drawing the highways and judgments.
    Camera shake and punch stay behind the notes. The same projection drives
    strike targets and pointer hit testing. Changing venues leaves the timing
    windows and scoring rules intact.
+
+The same stage appears in a replay. The lighting follows song time so a seek
+returns to the same cue. Each renderer keeps the current room’s edge lighting
+on a copy of the band artwork. The Lights slider dims the beams, edge colour
+and reflections. Calm and reduced motion keep the room still. Switching off
+Concert camera parks all three layers while the band keeps playing.
+
+During a phrase the guitar and bass players shift their weight through the
+hips and knees with both feet planted. Watch the fretting hand move up the
+neck in a close-up. The keyboard player releases each wrist separately and
+the drummer can reach the floor tom with the free stick.
 
 Venue previews come from `public/art/venues/`. The setlist and tickets add a
 local pattern based on note counts per bar, grouping adjacent bars on long

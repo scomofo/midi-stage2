@@ -4,8 +4,9 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · The band now moves together on strong
-entrances. The crowd can clap along to your playing, including on imported songs.
+[Development roadmap](docs/roadmap.md) · Play **Open Stage** with Tour scenery
+and Concert camera enabled. Watch the replay for close-ups of the musicians
+and a full-band view of the [new stage lighting](docs/concert-graphics.md).
 
 ## Play House Lights
 

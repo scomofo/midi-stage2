@@ -532,19 +532,43 @@ function speaker(brush: Brush, x: number, y: number, scale: number) {
 }
 
 function paintStage(brush: Brush, room: Room) {
-  const { ctx, rect, gradient, polygon, line, glow, wings, truss } = brush;
+  const { ctx, rect, gradient, line, glow, wings, truss } = brush;
 
-  // The floor starts immediately below the performers. The LEDs at y=461
-  // are the anchor points for the section-change sweep.
-  rect(0, 382, WIDTH, 530, gradient(0, 382, 0, 709, "#252335", "#0f0d1e", "#070916", "#070911"));
-  for (let i = 0; i < 34; i++)
-    line(720 + (i - 16) * 33, 382, 720 + (i - 16) * 196, 804, "#53465f55", 1);
-  for (let j = 0; j < 17; j++)
-    line(0, 384 + Math.pow(j, 1.63), 1440, 384 + Math.pow(j, 1.63), "#070a1270");
-  rect(0, 381, WIDTH, 6, "#0c0b17");
+  // The back edge runs behind the drum riser. Keep the stage lip at
+  // y=452 so section-change lights still land on the physical LED strip.
+  const timber = room === rooms.garage || room === rooms.hall || room === rooms.amphitheater;
+  rect(0, 348, WIDTH, 554, gradient(0, 348, 0, 650, "#121322", "#080811", "#070914"));
+  rect(0, 349, WIDTH, 103, gradient(0, 349, 0, 452, "#0e101b", timber ? "#725048" : "#344161",
+    timber ? "#3c2a2c" : "#16243d", "#0c0c19"));
+  const count = timber ? 17 : 8;
+  for (let i = -count; i <= count; i++) {
+    const x = 720 + 740 * i / count;
+    const end = x + (x - 720) * 0.31;
+    line(x, 349, end, 452, "#00021199", 1.4);
+    line(x + 1, 349, end + 2, 452, "#fee4db30", 0.8);
+  }
+  for (let j = 0; j < (timber ? 560 : 180); j++) {
+    const x = noise(44 + j) * WIDTH;
+    const y = 350 + 99 * noise(901 + j);
+    const length = Math.min(451 - y, 2 + 17 * noise(576 + j));
+    line(x, y, x + (x - 720) * length / 395, y + length, j % 2 ? "#00021239" : "#fff8da24", 0.7);
+  }
+  for (const y of [357, 370, 392, 424]) {
+    line(0, y, WIDTH, y, "#02041266", 1);
+    line(0, y + 1, WIDTH, y + 1, "#fff2df22", 0.8);
+  }
   wings((i) => {
     const hue = room.colors[i];
-    glow(281, 407, 341, 52, hue, 0.65);
+    glow(281, 390, 358, 54, hue, 0.54);
+    for (const x of [132, 261, 484, 606]) {
+      glow(x, 377, 47, 68, hue, 0.34);
+      for (let n = 0; n < 21; n++) {
+        const offset = noise(x + n) - 0.5;
+        const y = 362 + noise(x * n + 4) * 80;
+        const left = x + (x - 720) * (y - 378) / 400 + offset * 89;
+        line(left, y, left + 2 + 14 * noise(x + 5 * n), y, alpha(hue, 0.17 * (1 - Math.abs(offset))), 1.3);
+      }
+    }
     rect(0, 453, 720, 45, "#090912");
     rect(0, 452, 720, 2, alpha(hue, 0.63));
     for (let j = 0; j < 13; j++) {
@@ -576,29 +600,6 @@ function paintStage(brush: Brush, room: Room) {
       const x = 221 + 72 * j;
       rect(x - 12, 374, 24, 14, "#090913", 4);
       rect(x - 10, 373, 20, 5, alpha(hue, 0.72), 2);
-    }
-    for (const x of [198, 412, 566]) {
-      polygon(
-        [
-          [x - 39, 431],
-          [x - 19, 401],
-          [x + 33, 401],
-          [x + 43, 431],
-        ],
-        "#11141c",
-        "#49444a",
-      );
-      polygon(
-        [
-          [x - 37, 429],
-          [x - 17, 404],
-          [x + 28, 404],
-          [x + 38, 429],
-        ],
-        "#090b12",
-      );
-      rect(x - 39, 431, 82, 5, "#070711");
-      rect(x - 6, 425, 11, 2, "#777060");
     }
   });
   rect(0, 97, WIDTH, 85, gradient(0, 98, 0, 182, "#070810ab", "#06081600"));

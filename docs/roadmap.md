@@ -9,6 +9,7 @@
 | 3 | Band performance, crowd reactions and feedback on player timing | Implemented, awaiting player feedback |
 | 4 | Career progression and reasons to revisit venues | Implemented, awaiting player feedback |
 | 5 | Final controller, accessibility and performance checks | Desktop changes implemented, physical controller playtest pending |
+| 6 | Concert art, musician animation and lighting | Implemented across five venues, desktop playtest pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -89,3 +90,17 @@ before signing off the desktop release.
   imported song. Verify the return focus with a desktop screen reader.
 - Measure frame times on a lower-spec desktop during a dense four-part import.
   Include a seek, a long sustain, a band entrance and an Overdrive burst.
+
+## 6. Concert art and animation
+
+Use [the concert guide](concert-graphics.md) to compare a wide shot, a
+solo and a busy four-player chart in House and Arena.
+
+- Watch Open Stage in replay. Check the keys player's wrist releases, the
+  drummer's floor tom and the planted feet of both string players. Seek
+  across a cut, pause, then return to the same phrase.
+- Compare the wood floor of the garage with the arena under show lights.
+  Check the edge light on faces, contact shadows and the front monitors.
+- Ask a player to follow a sustain through a lighting change on their
+  own imported song. Repeat with the camera off and in Calm. Confirm that
+  the strike targets stay fixed and the player can still read each lane.

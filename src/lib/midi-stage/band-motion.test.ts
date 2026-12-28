@@ -27,6 +27,46 @@ function frame(id: Instrument, pitch: number): Parameters<typeof bandMotion>[0] 
 }
 
 describe("tour musician articulation", () => {
+  it("shifts weight across the strings players' stance and compresses after a real hit", () => {
+    for (const id of ["guitar", "bass"] as const) {
+      const state = frame(id, 50);
+      const pose = bandMotion({ ...state, t: 1.125 }, id, 2.25)!;
+      const miss = bandMotion({ ...state, strikes: {}, t: 1.125 }, id, 2.25)!;
+      assert.ok(pose.sink > miss.sink + 6);
+      assert.ok(pose.shift * bandMotion({ ...state, t: 2.125 }, id, 4.25)!.shift < 0);
+      assert.deepEqual(bandMotion({ ...state, status: "paused", t: 1.125, now: 500 }, id, 2.25), pose);
+      assert.deepEqual(bandMotion({ ...state, speed: 0.5, t: 1.0625 }, id, 2.25), pose);
+      assert.equal(bandMotion({ ...state, reduced: true }, id, 2), null);
+    }
+    for (const id of ["keys", "drums"] as const) {
+      const fixed = bandMotion(frame(id, 60), id, 2)!;
+      assert.equal(fixed.shift, 0);
+      assert.equal(fixed.sink, 0);
+    }
+  });
+
+  it("releases the striking wrist independently on staccato keys", () => {
+    const state = frame("keys", 54);
+    const after = bandMotion({ ...state, t: 1.18 }, "keys", 2.36)!;
+    assert.ok(after.reboundL > .99 && after.reboundR === 0 && after.left < .1);
+    assert.equal(bandMotion({ ...state, t: 1.35 }, "keys", 2.7)!.reboundL, 0);
+    state.strikes!.keys!.pitches = [54, 68];
+    assert.equal(bandMotion({ ...state, t: 1.18 }, "keys", 2.36)!.reboundR, after.reboundL);
+  });
+
+  it("routes low and rack toms to separate sticks with independent rebounds", () => {
+    for (const pitch of [41, 43]) {
+      const state = frame("drums", pitch);
+      const low = bandMotion(state, "drums", 2)!;
+      assert.deepEqual([low.floorTom, low.tom, low.left, low.right], [1, 0, 0, 0]);
+      const after = bandMotion({ ...state, t: 1.15 }, "drums", 2.3)!;
+      assert.ok(after.reboundL > 0 && after.reboundR === 0 && after.floorTom === 0);
+      state.strikes!.drums!.pitches = [pitch, 45];
+      const both = bandMotion(state, "drums", 2)!;
+      assert.deepEqual([both.floorTom, both.tom], [1, 1]);
+    }
+  });
+
   it("follows actual strikes in playback seconds and freezes every joint when paused", () => {
     const state = frame("keys", 53);
     state.flashes.push({ player: "keys", lane: 1, kind: "hit", until: 10.1 });

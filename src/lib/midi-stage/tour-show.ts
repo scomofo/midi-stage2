@@ -1,7 +1,8 @@
+import { paintLightShaft } from "./light-shaft";
 import { VENUES } from "./career";
 import { beatsBetween } from "./tempo-clock.ts";
 import type { ConcertCue, OverdriveCue } from "./concert-cues";
-import { paintConcertWing, type Lighting } from "./concert-lighting";
+import { paintConcertWing, studioLighting, type Lighting } from "./concert-lighting";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
@@ -10,51 +11,53 @@ const ivory = "#fff6da";
 
 export { paintTourAudience } from "./tour-audience";
 
-// Only the finite set of venue and fixture colors reaches this unit gradient.
-const lightsByColor = new Map<string, CanvasGradient>();
+// Rasterize each lamp color once. The same falloff projects onto lens flares,
+// haze and floor pools, even when the fixtures move or change brightness.
+const lightsByColor = new Map<string, HTMLCanvasElement>();
 
 function glow(ctx: Context, x: number, y: number, rx: number, ry: number, tint: string, intensity: number) {
   if (intensity < 0.01) return;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(rx, ry);
-  ctx.globalAlpha *= Math.min(1, intensity);
   let light = lightsByColor.get(tint);
   if (!light) {
-    light = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    light.addColorStop(0, tint);
-    light.addColorStop(0.32, tint + "70");
-    light.addColorStop(1, tint + "00");
+    light = ctx.canvas.ownerDocument.createElement("canvas");
+    light.width = light.height = 128;
+    const brush = light.getContext("2d")!;
+    const radial = brush.createRadialGradient(64, 64, 0, 64, 64, 64);
+    radial.addColorStop(0, tint);
+    radial.addColorStop(0.32, tint + "70");
+    radial.addColorStop(1, tint + "00");
+    brush.fillStyle = radial;
+    brush.fillRect(0, 0, 128, 128);
     lightsByColor.set(tint, light);
   }
-  ctx.fillStyle = light;
-  ctx.fillRect(-1, -1, 2, 2);
-  ctx.restore();
+  const alpha = ctx.globalAlpha;
+  ctx.globalAlpha = alpha * Math.min(1, intensity);
+  ctx.drawImage(light, x - rx, y - ry, rx * 2, ry * 2);
+  ctx.globalAlpha = alpha;
 }
 
-function beam(ctx: Context, x: number, y: number, foot: number, spread: number, tint: string, power: number) {
-  ctx.fillStyle = "#0d101a";
-  ctx.fillRect(x - 12, y - 22, 24, 23);
-  ctx.fillStyle = ivory;
-  ctx.fillRect(x - 9, y - 1, 18, 4);
-  ctx.globalAlpha = Math.min(1, power);
-  const gradient = ctx.createLinearGradient(x, y, foot, 425);
-  gradient.addColorStop(0, tint + "ca");
-  gradient.addColorStop(0.44, tint + "50");
-  gradient.addColorStop(1, tint + "00");
-  ctx.fillStyle = gradient;
-  for (let i = 0; i < 2; i++) {
-    const half = spread * (i ? 0.28 : 1);
-    ctx.beginPath();
-    ctx.moveTo(x - 6, y);
-    ctx.lineTo(x + 6, y);
-    ctx.lineTo(foot + half, 425);
-    ctx.lineTo(foot - half, 425);
-    ctx.fill();
-  }
-  glow(ctx, x, y, 32, 27, tint, 0.9);
-  glow(ctx, foot, 414, spread * 1.5, 21, tint, 0.45);
-  ctx.globalAlpha = 1;
+// The yoke stays attached to the truss. Only the head tilts, with the lens
+// at the optical origin of its beam. Unlit heads still silhouette the rig.
+function fixture(ctx: Context, x: number, y: number, aim: number, tint: string, power: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = "#090c16";
+  ctx.fillRect(-4, -28, 8, 14);
+  ctx.fillRect(-15, -19, 30, 9);
+  ctx.rotate(-0.62 * Math.atan2(aim - x, 425 - y));
+  ctx.fillStyle = "#272a3c";
+  ctx.fillRect(-11, -20, 22, 19);
+  ctx.fillStyle = "#090b13";
+  ctx.fillRect(-8, -19, 16, 17);
+  ctx.fillRect(-13, -8, 26, 8);
+  ctx.globalAlpha = Math.min(1, power * 2.4);
+  ctx.fillStyle = tint;
+  ctx.fillRect(-10, -5, 20, 6);
+  ctx.restore();
+  if (power < 0.01) return;
+  glow(ctx, x, y, 56, 50, tint, power * 0.94);
+  glow(ctx, x, y, 83, 5, tint, power * 0.76);
+  glow(ctx, x, y, 16, 9, ivory, Math.min(1, power * 2.2));
 }
 
 // All positions share the poster's design coordinates. Put the musical cues on
@@ -66,12 +69,14 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
   const { lights, heads } = state.feel;
   if (!lights) return;
   const still = state.reduced || state.feel.preset === "calm";
-  const beat = cue.beatPosition;
+  const parked = still || heads === "park" || state.t < 0;
+  const beat = parked ? 0 : cue.beatPosition;
+  const wing = lighting ?? studioLighting(id, cue, lights, !!boost, parked);
   const lead = !still && state.t < 0;
   // Pull the white wash down when the venue's own fixtures take the lead.
   const power = lights * (lighting ? 0.16 + lighting.iris * (0.1 + cue.lift * 0.13 + cue.pulse * 0.08)
     : lead ? 0.16 : 0.35 + cue.pulse * 0.2 + cue.lift * 0.31 + cue.level * 0.14);
-  const ending = still ? 0 : Math.min(1, Math.max(0, 1 - beatsBetween(state.song, state.t, state.song.duration) / 2));
+  const ending = parked ? 0 : Math.min(1, Math.max(0, 1 - beatsBetween(state.song, state.t, state.song.duration) / 2));
   ctx.save();
   ctx.scale(w / 1440, h / 790);
   ctx.translate(0, -110);
@@ -80,18 +85,33 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     const tint = colors[side];
     const warm = side ? "#be99ff" : "#ffc064";
-    if (lighting) paintConcertWing(ctx, lighting, side, tint);
+    if (!still && !lead) paintConcertWing(ctx, wing, side, tint);
     for (let n = 0; n < 5; n++) {
       const x = 133 + n * 121;
       const phase = n * 0.87 + beat * Math.PI / 8;
-      const swing = heads === "park" || still ? 0
+      const swing = parked ? 0
         : heads === "cross" ? (720 - x) * (1 + Math.cos(phase))
         : heads === "circle" ? Math.sin(phase) * 183
         : heads === "chase" ? Math.sin(phase * 2) * 158
         : Math.cos(phase) * 95 + cue.lift * (203 - n * 83);
       const aim = (x + swing) * (1 - ending) + (500 + n * 41) * ending;
-      const width = (n % 2 ? 57 : 98) * (id === "garage" ? 0.56 : 1) * (0.66 + cue.lift * 0.58);
-      beam(ctx, x, 136 + (n % 2) * 6, aim, width, n % 2 ? tint : ivory, power * (id === "garage" ? 0.65 : 1));
+      // Leave space for the garage pendants and the sunset. Larger venues
+      // bring in more pairs with a gentle four-bar crossfade between banks.
+      const y = n % 2 ? 142 : 136;
+      const active = id === "world-arena" ? n !== 2 : id === "amphitheater" ? n < 2
+        : id === "garage" ? n === 0 || n === 3 : n % 2 === 0;
+      const color = id === "garage" ? (n === 0 ? "#ffb051" : "#91efdc")
+        : id === "music-hall" ? (n === 2 ? tint : "#ffce79")
+        : n === 2 || n === 1 ? ivory : tint;
+      const bank = 0.78 + 0.22 * Math.cos(phase + side * Math.PI);
+      const amount = active ? power * bank * (id === "garage" ? 0.61 : 1) : 0;
+      fixture(ctx, x, y, aim, color, amount);
+      if (!active) continue;
+      const width = (n % 2 ? 63 : 106) * (0.72 + cue.lift * 0.52);
+      ctx.globalAlpha = amount;
+      paintLightShaft(ctx, x, y, aim, 425, width, color);
+      glow(ctx, aim, 414, width * 1.5, 21, color, 0.45);
+      ctx.globalAlpha = 1;
     }
     glow(ctx, 166, 343, 225, 170, tint, power * 0.5);
     glow(ctx, 304, 426, 338, 51, tint, lights * (0.1 + cue.bass * 0.65 + cue.pulse * 0.2));
@@ -104,17 +124,6 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
       ctx.fillRect(x - 25, 461, 50, 4);
       ctx.globalAlpha = 1;
       glow(ctx, x, 462, 64, 31, tint, lights * shine * (boost ? 0.25 : 0.88));
-    }
-    if (!lighting && (id === "neon-club" || id === "world-arena")) {
-      ctx.strokeStyle = tint;
-      ctx.globalAlpha = power * 0.62;
-      for (let j = 0; j < 6; j++) {
-        ctx.beginPath();
-        ctx.moveTo(311, 386);
-        ctx.lineTo(10 + j * 70, 128 + j * 18 + Math.sin(beat * Math.PI / 4) * 17);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
     }
     if (boost) {
       const phase = boost.phase ?? 0;

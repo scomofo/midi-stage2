@@ -1,3 +1,4 @@
+import { paintLightShaft } from "./light-shaft";
 import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
@@ -70,9 +71,9 @@ const FIGURES = [
   },
 ] as const;
 
-function makeRig(ctx: Context, atlas: HTMLImageElement) {
+function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasElement) {
   return FIGURES.map((figure) => {
-    const texture = ctx.createPattern(atlas, "no-repeat");
+    const texture = ctx.createPattern(exposure ?? atlas, "no-repeat");
     const [col, row] = PERFORMER_CELLS[figure.id];
     const scale = 1536 / atlas.naturalWidth;
     texture?.setTransform(new DOMMatrix([scale, 0, 0, scale, -768 * col, -768 * row]));
@@ -98,29 +99,27 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
     // Separate the guitarist's upper arm for the overhead sweep. The
     // shoulder and elbow have different axes and different ranges.
     let sleeve: Path2D | undefined, noSleeve: Path2D | undefined;
-    let wood: CanvasGradient | undefined;
+    const bridge = fret ? makeBridge(ctx, figure.id === "bass") : undefined;
+    const legs = fret ? makeLegs(figure.id === "bass") : undefined;
     if (figure.id === "guitar") {
       sleeve = new Path2D("M160 194 H239 Q267 212 252 246 L240 306 Q222 331 208 325 H160Z");
       noSleeve = new Path2D(sleeve);
       noSleeve.rect(0, 0, 768, 768);
-      wood = ctx.createLinearGradient(0, -48, 0, 17);
-      wood.addColorStop(0, "#643606");
-      wood.addColorStop(0.45, "#a9711a");
-      wood.addColorStop(1, "#c7943a");
     }
-    return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, wood };
+    return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, bridge, legs };
   });
 }
 
 type Rig = ReturnType<typeof makeRig>[number];
-const rigs = new WeakMap<HTMLImageElement, Rig[]>();
+const rigs = new WeakMap<HTMLImageElement | HTMLCanvasElement, Rig[]>();
 const pools = new Map<string, CanvasGradient>();
 
-function getRig(ctx: Context, atlas: HTMLImageElement) {
-  let rig = rigs.get(atlas);
+function getRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasElement) {
+  const key = exposure ?? atlas;
+  let rig = rigs.get(key);
   if (!rig) {
-    rig = makeRig(ctx, atlas);
-    rigs.set(atlas, rig);
+    rig = makeRig(ctx, atlas, exposure);
+    rigs.set(key, rig);
   }
   return rig;
 }
@@ -171,6 +170,86 @@ function wrist(ctx: Context, rig: Rig, arm: number, x: number, y: number, angle:
   ctx.restore();
 }
 
+// Work in coordinates parallel to the strings. Continue the lacquer edge,
+// pickguard, bridge pickup and strings beyond the cut, so an open strum
+// doesn't show a hand-shaped patch or a second, stationary hand shadow.
+function makeBridge(ctx: Context, bass: boolean) {
+  const wood = ctx.createLinearGradient(0, -47, 0, 24);
+  wood.addColorStop(0, bass ? "#6a966b" : "#885010");
+  wood.addColorStop(0.22, bass ? "#95bf94" : "#b37923");
+  wood.addColorStop(1, bass ? "#90bc8e" : "#a46a14");
+  const edge = new Path2D(bass
+    ? "M-24 -42 Q-5 -46 23 -36"
+    : "M-52 -48 C-34 -57 -15 -44 16 -33");
+  const body = new Path2D(edge);
+  if (bass) {
+    body.lineTo(17, -8);
+    body.lineTo(9, 24);
+    body.lineTo(-18, 23);
+    body.lineTo(-27, -4);
+  } else {
+    body.lineTo(23, -15);
+    body.lineTo(-16, 18);
+    body.lineTo(-20, -6);
+    body.lineTo(-47, -9);
+  }
+  body.closePath();
+  const plate = new Path2D(bass
+    ? "M2 35 Q0 -10 8 -10 L25 -10 V0 Q19 1 19 8 V18 H12 V35Z"
+    : "M-19 34 Q-17 -7 -13 -10 Q9 -13 28 -18 Q29 -10 38 -10 V29 Q4 33 -19 34Z");
+  const guard = ctx.createLinearGradient(-16, 0, 33, 24);
+  guard.addColorStop(0, "#debe8d");
+  guard.addColorStop(0.48, "#ffeac9");
+  guard.addColorStop(1, "#fbe8c6");
+  const pickup = new Path2D();
+  pickup.roundRect(-16, bass ? 8 : -5, 10, bass ? 33 : 31, 3);
+  const strings = new Path2D();
+  const poles = new Path2D();
+  const count = bass ? 4 : 6;
+  for (let i = 0; i < count; i++) {
+    const y = (bass ? 11 : 0) + i * 24 / (count - 1);
+    strings.moveTo(bass ? -38 : -53, y);
+    strings.lineTo(bass ? 72 : 55, y - 1);
+    poles.moveTo(-9.5, y - 0.5);
+    poles.arc(-11, y - 0.5, 1.5, 0, Math.PI * 2);
+  }
+  return { wood, edge, body, plate, guard, pickup, poles, strings };
+}
+
+function playBridge(ctx: Context, rig: Rig, bass: boolean) {
+  const b = rig.bridge!;
+  ctx.save();
+  ctx.clip(rig.arms[0]);
+  ctx.fillStyle = "#211a18";
+  ctx.fillRect(bass ? 204 : 248, 290, 80, 118);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(bass ? 230 : 278, bass ? 370 : 368);
+  ctx.rotate(-0.38);
+  ctx.fillStyle = b.wood;
+  ctx.fill(b.body);
+  ctx.strokeStyle = bass ? "#d4edcf" : "#4f260d";
+  ctx.lineWidth = 1.2;
+  ctx.stroke(b.edge);
+  ctx.fillStyle = b.guard;
+  ctx.fill(b.plate);
+  ctx.fillStyle = bass ? "#211818" : "#ebcb97";
+  ctx.fill(b.pickup);
+  ctx.strokeStyle = bass ? "#110e0e" : "#684019";
+  ctx.lineWidth = 1.6;
+  ctx.stroke(b.pickup);
+  ctx.fillStyle = bass ? "#544736" : "#80552b";
+  ctx.fill(b.poles);
+  ctx.strokeStyle = "#5931168c";
+  ctx.lineWidth = bass ? 1.35 : 0.83;
+  ctx.stroke(b.strings);
+  ctx.translate(0, -0.75);
+  ctx.strokeStyle = "#fff3d1bb";
+  ctx.lineWidth = bass ? 0.82 : 0.6;
+  ctx.stroke(b.strings);
+  ctx.restore();
+}
+
 function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
   const { follow, swing, feature, move } = motion;
   switch (id) {
@@ -184,52 +263,7 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
     case "bass": {
       const bass = id === "bass";
       playFretHand(ctx, rig.fret!, rig.texture!, motion.travelL, Math.max(motion.impact, motion.held));
-      ctx.save();
-      ctx.clip(rig.arms[0]);
-      ctx.fillStyle = "#211a18";
-      ctx.fillRect(244, 290, 80, 118);
-      ctx.beginPath();
-      if (bass) {
-        ctx.moveTo(157, 347);
-        ctx.quadraticCurveTo(199, 319, 245, 330);
-      } else {
-        ctx.moveTo(215, 338);
-        ctx.quadraticCurveTo(232, 324, 261, 329);
-      }
-      ctx.lineTo(321, 326);
-      ctx.lineTo(321, 411);
-      ctx.lineTo(157, 411);
-      ctx.clip();
-      ctx.translate(bass ? 230 : 278, bass ? 370 : 368);
-      ctx.rotate(-0.38);
-      ctx.fillStyle = rig.wood ?? "#649e81";
-      ctx.fillRect(-64, -52, 91, 86);
-      // Continue the curved pickguard and the pickup behind the player's
-      // hand. Keep the strings fixed while the forearm clears the bridge.
-      ctx.beginPath();
-      ctx.moveTo(38, -23);
-      if (bass) ctx.bezierCurveTo(6, -23, -5, -19, 1, 29);
-      else ctx.bezierCurveTo(-13, -22, -18, -18, -16, 31);
-      ctx.lineTo(38, 33);
-      ctx.closePath();
-      ctx.strokeStyle = "#593720";
-      ctx.lineWidth = 1.25;
-      ctx.stroke();
-      ctx.fillStyle = "#eed6ad";
-      ctx.fill();
-      ctx.fillStyle = bass ? "#2b2423" : "#674324";
-      ctx.fillRect(bass ? -16 : -23, -17, 10, 36);
-      ctx.fillStyle = bass ? "#56473e" : "#c49d68";
-      ctx.fillRect(bass ? -15 : -22, -16, 2, 34);
-      const strings = bass ? 4 : 6;
-      for (let i = 0; i < strings; i++) {
-        const y = -9 + i * 18 / (strings - 1);
-        ctx.fillStyle = "#62432c";
-        ctx.fillRect(-49, y, 87, bass ? 1.6 : 1.1);
-        ctx.fillStyle = "#ffeda377";
-        ctx.fillRect(-49, y - 0.65, 87, 0.7);
-      }
-      ctx.restore();
+      playBridge(ctx, rig, bass);
       if (bass) wrist(ctx, rig, 0, 192, 326, (0.235 + feature * 0.06) * swing - 0.04 * follow);
       else if (move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
         const angle = move.sweep * Math.PI * 2;
@@ -270,22 +304,8 @@ export function tourBandFocus(song: Pick<Song, "id" | "sections">, time: number,
 function spotlight(ctx: Context, x: number, top: number, target: number, floor: number, width: number, color: string, power: number) {
   if (power < 0.01) return;
   ctx.save();
-  const shaft = ctx.createLinearGradient(x, top, target, floor);
-  shaft.addColorStop(0, color + "f0");
-  shaft.addColorStop(0.38, color + "84");
-  shaft.addColorStop(1, color + "0d");
-  ctx.fillStyle = shaft;
-  ctx.globalAlpha = Math.min(1, power * 0.36);
-  const source = width * 0.08;
-  for (let i = 0; i < 3; i++) {
-    const radius = width * (1 - i * 0.21);
-    ctx.beginPath();
-    ctx.moveTo(x - source, top);
-    ctx.lineTo(x + source, top);
-    ctx.lineTo(target + radius, floor);
-    ctx.lineTo(target - radius, floor);
-    ctx.fill();
-  }
+  ctx.globalAlpha = Math.min(1, power * 0.84);
+  paintLightShaft(ctx, x, top, target, floor, width, color);
   pool(ctx, color, x, top, width * 0.6, width * 0.39, power);
   pool(ctx, "#fff8dc", x, top, width * 0.28, width * 0.07, power);
   pool(ctx, color, target, floor, width * 1.62, width * 0.23, power * 0.86);
@@ -342,21 +362,75 @@ function riser(ctx: Context, tint: string, level: number) {
 
 type Figure = typeof FIGURES[number];
 
+// Each trouser leg overlaps the next segment at a fold in the cloth.
+// Keep the shoe layer separate so even the deepest crouch stays grounded.
+function makeLegs(bass: boolean) {
+  function leg(hx: number, hy: number, kx: number, ky: number, ax: number, ay: number, thigh: string, shin: string) {
+    return {
+      hx, hy, kx, ky, ax, ay, thigh: new Path2D(thigh), shin: new Path2D(shin),
+      hip: Math.atan2(ky - hy, kx - hx), ankle: Math.atan2(ky - ay, kx - ax),
+      upper: Math.hypot(ky - hy, kx - hx), lower: Math.hypot(ky - ay, kx - ax),
+    };
+  }
+  const shoes = new Path2D();
+  shoes.rect(0, bass ? 650 : 663, 768, 105);
+  const pair = bass ? [
+    leg(260, 426, 222, 530, 198, 650, "M184 408H312L298 443L272 542Q221 554 167 532Z", "M158 526Q234 501 276 528V658H131Z"),
+    leg(342, 418, 390, 530, 415, 650, "M281 368H453V539Q388 548 343 532L296 444Z", "M332 522Q386 508 450 524L473 658H350Z"),
+  ] : [
+    leg(293, 431, 259, 528, 220, 663, "M208 406H342L327 438L304 537Q238 551 205 528Z", "M194 518Q250 511 305 522V669H160Z"),
+    leg(365, 418, 417, 528, 442, 663, "M312 365H482V532Q415 547 368 535L326 435Z", "M359 521Q419 508 473 524L507 669H371Z"),
+  ];
+  return { shoes, pair };
+}
+
+// Foreshorten along the bone only. Preserve the width of the knee where
+// the two segments meet, including in Sol's double dip.
+function pointAtKnee(ctx: Context, x: number, y: number, dx: number, dy: number, rest: number, length: number) {
+  ctx.translate(x, y);
+  ctx.rotate(Math.atan2(dy, dx));
+  ctx.scale(Math.hypot(dx, dy) / length, 1);
+  ctx.rotate(-rest);
+  ctx.translate(-x, -y);
+}
+
+function playLegs(ctx: Context, pose: Rig, shift: number, drop: number) {
+  ctx.fillStyle = pose.texture!;
+  for (const a of pose.legs!.pair) {
+    // Project both links onto a shared knee. A little outward travel
+    // during compression gives the crouch depth without scaling the boots.
+    const x = a.kx + shift * 0.58 + Math.sign(a.ax - a.hx) * drop * 0.32;
+    const y = a.ky + drop * 0.5;
+    ctx.save();
+    pointAtKnee(ctx, a.ax, a.ay, x - a.ax, y - a.ay, a.ankle, a.lower);
+    ctx.fill(a.shin);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(shift, drop);
+    pointAtKnee(ctx, a.hx, a.hy, x - a.hx - shift, y - a.hy - drop, a.hip, a.upper);
+    ctx.clip(pose.base);
+    ctx.fill(a.thigh);
+    ctx.restore();
+  }
+}
+
 // The lead runs from the moving jack to a point behind Sol's planted knee.
 // Keep the bend slack through his dip instead of splitting it at the hip.
 function bassCable(ctx: Context, motion: BandMotion) {
-  const x = 303 - 125 * Math.cos(motion.lean);
-  const y = 421 - 125 * Math.sin(motion.lean) + motion.dip;
+  const drop = motion.dip + motion.sink;
+  const x = 303 - 125 * Math.cos(motion.lean) + motion.shift;
+  const y = 421 - 125 * Math.sin(motion.lean) + drop;
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(x, y);
-  ctx.bezierCurveTo(x - 2, y + 28, 166 - motion.dip * 0.7, 506, 216, 509);
+  ctx.bezierCurveTo(x - 2, y + 28, 166 - drop * 0.7 + motion.shift, 506, 216 + motion.shift * 0.6, 509 + drop * 0.5);
   ctx.strokeStyle = "#131114";
   ctx.lineWidth = 4;
   ctx.stroke();
   ctx.strokeStyle = "#433429";
   ctx.lineWidth = 1;
   ctx.stroke();
+  ctx.translate(motion.shift, drop);
   ctx.beginPath();
   ctx.moveTo(210, 439);
   ctx.lineTo(275, 417);
@@ -373,15 +447,22 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
   ctx.save();
   if (motion && pose.texture) {
     if (figure.id === "bass") bassCable(ctx, motion);
-    ctx.clip(pose.base);
-    if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
-    ctx.clip(pose.body, "evenodd");
+    if (pose.legs) ctx.clip(pose.legs.shoes);
+    else {
+      ctx.clip(pose.base);
+      if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
+      ctx.clip(pose.body, "evenodd");
+    }
   }
   ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
   ctx.restore();
   if (motion && pose.texture) {
     ctx.save();
-    if (motion.dip) ctx.translate(0, motion.dip);
+    const drop = motion.dip + motion.sink;
+    if (pose.legs) {
+      playLegs(ctx, pose, motion.shift, drop);
+      ctx.translate(motion.shift, drop);
+    }
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     ctx.save();
     ctx.clip(pose.body, "evenodd");
@@ -422,8 +503,9 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     const motion: BandMotion = {
       move, lean: move?.lean ?? 0, dip: move?.dip ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
-      travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, swing: 0,
+      travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0,
+      shift: move?.shift ?? 0, sink: 0,
     };
     // Reserve the full reach of the windmill on the picking side.
     const x = duo ? (id === actor ? 120 : 360) + (actor === "guitar" ? 31 : 0) : 240;
@@ -507,10 +589,11 @@ export function paintTourBand(
   beat: number,
   atlas: HTMLImageElement,
   videoWall = true,
+  exposure?: HTMLCanvasElement,
 ) {
   const react = !state.reduced && state.feel.preset !== "calm" && state.t >= 0;
   const moving = react && (state.status === "playing" || state.status === "paused");
-  const rig = getRig(ctx, atlas);
+  const rig = getRig(ctx, atlas, exposure);
   const colors = tourColors(state.activeVenue?.id ?? "garage");
   // The top 6% includes the count-in lamps. The highways begin at 34.5%.
   // Uniformly scale each cell inside that space and keep each foot planted.
