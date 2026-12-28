@@ -176,6 +176,7 @@ type Bag = {
   reduced: boolean;
   position: number;
   lastFrame: number;
+  paintedStatus?: Status;
   sounding: Set<number>;
   wrong: Set<number>;
   padFlash: Map<string, number>;
@@ -505,6 +506,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.paintedStatus = undefined;
     b.crowdReaction = null;
     b.audience = undefined;
     b.performance = new ConcertPerformance();
@@ -1664,7 +1666,9 @@ export function StageApp() {
       }
       // Leave the audio clock and active play on every animation frame. An
       // obscured preview can redraw less often, while input keeps polling.
-      if (b.status !== "playing" && !b.feelOpen && !b.flashes.length && !b.pressed.size) {
+      // Always present a new passage or transport state on its first frame.
+      // Throttling applies only to subsequent previews of that same state.
+      if (b.paintedStatus === b.status && b.status !== "playing" && !b.feelOpen && !b.flashes.length && !b.pressed.size) {
         const gap = b.libraryOpen || b.finderOpen ? 150 : b.status === "paused" || b.reduced ? 80 : 32;
         if (stamp - b.lastFrame < gap) {
           raf = requestAnimationFrame(loop);
@@ -1774,6 +1778,7 @@ export function StageApp() {
         music: b.status === "playing" && !b.reduced && b.feel.preset !== "calm" && b.feel.lights > 0
           ? b.audio.readStageEnergy() : undefined,
       });
+      b.paintedStatus = timingCapture.current ? undefined : b.status;
 
       if (stamp - lastHud > 80) {
         lastHud = stamp;

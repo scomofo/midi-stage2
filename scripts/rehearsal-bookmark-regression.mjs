@@ -169,7 +169,18 @@ try {
   await section.selectOption(await section.locator('option').nth(1).getAttribute('value'));
   await begin(true);
   assert.deepEqual(await readBookmark(), saved, 'Watching a different passage must not overwrite human practice');
-  await reset.click();
+  // A fast desktop can deliver several callbacks during the 80 ms idle
+  // delay. Reset right after a live frame and check the *next* presentation.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.waitForFunction(() => window.rehearsalProbe.live.reduced);
+  const afterReset = await reset.evaluate(button => new Promise(resolve => {
+    requestAnimationFrame(() => {
+      button.click();
+      requestAnimationFrame(() => resolve(window.rehearsalProbe.live.status));
+    });
+  }));
+  assert.equal(afterReset, 'ready', 'reset must refresh the highway on the next frame');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await section.selectOption('');
 
   phase = 'reload and keyboard card restore without starting';
