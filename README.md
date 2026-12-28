@@ -396,6 +396,8 @@ For MIDI, choose **Play as** when the song has several parts. Press **Listen**
 to hear the band and watch your part, or drag the slider to check a passage.
 The keys under the strike line are the ones to press. **Add to setlist**
 loads your selection. Press **Start set** when you're ready to play.
+MIDI and recording previews use the tempo you set in Studio. If a rhythm
+chart has no recording attached, **Listen** plays a tap for each target.
 
 For a recording, start with **Rhythm**. The highway follows the original
 audio player, including when you seek. Choose an instrument draft for more

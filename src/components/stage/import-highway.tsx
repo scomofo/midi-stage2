@@ -121,7 +121,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
       if (stamp - last >= 30) {
         const player = engine.current;
         const at = audio.current ? audio.current.currentTime + (song.audioOffset ?? 0)
-          : player?.ctx ? player.ctx.currentTime - player.origin : 0;
+          : player?.running ? player.songAt() : -1;
         if (at >= song.duration) {
           pause();
           setTime(song.duration);
@@ -137,12 +137,16 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
   }, [running, song]);
 
   async function play() {
+    if (!selected) return;
     const playback = engine.current ??= new AudioEngine();
     setFailed(false);
     setRunning(true);
     try {
       // A private transport plays every part without grades, saves or MIDI.
-      await playback.begin({ song, players: [], speed: 1, countIn: false, replayEvents: [],
+      // Rhythm files without their recording only contain timing targets.
+      const guide = song.matching === "rhythm";
+      await playback.begin({ song, players: guide ? [{ ...selected, enabled: true }] : [], guide,
+        speed, countIn: false, replayEvents: [],
         seek: time >= song.duration ? 0 : time });
     } catch {
       if (engine.current !== playback) return;
@@ -188,7 +192,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
       </div>}
       {first - time >= 4 * 60 / song.bpm && <button type="button" className="text-xs text-accent underline"
         disabled={disabled} onClick={() => changeTime(Math.max(0, first - .75))}>Jump to the first note</button>}
-      {native && <AudioSourcePreview file={file} disabled={disabled} sourceRef={audio}
+      {native && <AudioSourcePreview file={file} disabled={disabled} sourceRef={audio} speed={speed}
         onPlayingChange={setRunning} onSeek={at => setTime(at + (song.audioOffset ?? 0))} />}
       {failed && <p role="status" className="text-xs text-tungsten">Preview audio couldn’t start. You can still browse the chart.</p>}
     </div>

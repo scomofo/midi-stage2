@@ -8,12 +8,13 @@ type AudioSourcePreviewProps = {
   file: File;
   disabled?: boolean;
   sourceRef?: React.RefObject<HTMLAudioElement | null>;
+  speed?: number;
   onPlayingChange?: (playing: boolean) => void;
   onSeek?: (time: number) => void;
   review?: { chart: SharedChart; instrument: AudioReviewInstrument; buffer?: AudioBuffer; pending: boolean } & AudioAuditionOptions;
 };
 
-export function AudioSourcePreview({ file, disabled = false, review, sourceRef, onPlayingChange, onSeek }: AudioSourcePreviewProps) {
+export function AudioSourcePreview({ file, disabled = false, review, sourceRef, speed, onPlayingChange, onSeek }: AudioSourcePreviewProps) {
   const localRef = useRef<HTMLAudioElement>(null);
   const audioRef = sourceRef ?? localRef;
   const titleId = useId();
@@ -37,6 +38,14 @@ export function AudioSourcePreview({ file, disabled = false, review, sourceRef, 
       URL.revokeObjectURL(url);
     };
   }, [file, audioRef]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio && speed !== undefined) {
+      audio.defaultPlaybackRate = speed;
+      audio.playbackRate = speed;
+    }
+  }, [audioRef, file, speed]);
 
   useEffect(() => {
     if (disabled) audioRef.current?.pause();

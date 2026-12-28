@@ -101,7 +101,7 @@ try {
     };
     const begin = AudioEngine.prototype.begin;
     AudioEngine.prototype.begin = function (options) {
-      if (options.players.length === 0) {
+      if (options.replayEvents && document.querySelector('svg[aria-label="Note highway"]')) {
         probe.preview = this;
         return begin.call(this, options);
       }
@@ -356,14 +356,28 @@ try {
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Reset set', exact: true }).click();
 
-  phase = 'taking a selected bass highway into the game';
+  const tempo = page.getByRole('combobox', { name: /TEMPO/ });
+  await tempo.selectOption('0.5');
   await openLibrary();
+  const rhythmFile = chartFile('Just the Beat', 'drums');
+  rhythmFile.buffer = Buffer.from(JSON.stringify({ ...JSON.parse(rhythmFile.buffer), version: 2, matching: 'rhythm' }));
+  await upload(rhythmFile);
+  phase = 'listening to a rhythm chart without a recording at half tempo';
+  await dialog.getByRole('button', { name: 'Play highway', exact: true }).click();
+  await page.waitForFunction(() => window.importProbe.preview?.running);
+  assert.deepEqual(await page.evaluate(() => {
+    const preview = window.importProbe.preview;
+    return [preview.speed, ...preview.events.filter(e => e.destination === preview.buses.guide).map(e => e.time)];
+  }), [0.5, 1, 2, 3], 'a rhythm chart without a recording needs audible cues at the selected tempo');
+  await dialog.getByRole('button', { name: 'Pause highway', exact: true }).click();
   await upload(midiFile('Pocket MIDI.mid'));
+  phase = 'taking a selected bass highway into the game';
   await playAs.selectOption('bass');
   await add('Pocket MIDI');
   assert.ok(await page.getByRole('button', { name: /^Bass .* key$/ }).count() > 0);
   assert.equal(await page.getByRole('button', { name: /^Keys .* key$/ }).count(), 0,
     'the selected highway must replace the previous keys player');
+  await tempo.selectOption('1');
 
   await openLibrary();
   await upload(midiFile('Bass Line.mid', false));
