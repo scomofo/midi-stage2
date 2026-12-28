@@ -1,10 +1,11 @@
 import { ENCORES, FINALE_ID } from "./career";
+import { closingLight, paintClosingWing } from "./curtain-lights";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 
 type Context = CanvasRenderingContext2D;
 const encoreIds = new Set<string>(ENCORES.map(({ songId }) => songId));
-type Show = Pick<DrawState, "t" | "speed" | "status" | "demo" | "tour" | "reduced" | "feel" | "crowdReaction">
+type Show = Pick<DrawState, "t" | "speed" | "status" | "demo" | "tour" | "practice" | "reduced" | "feel" | "crowdReaction">
   & { song: Pick<DrawState["song"], "id" | "original" | "bpm" | "duration" | "sections"> };
 
 // The chart owns the encore choreography. Only real streaks and Overdrive
@@ -32,7 +33,7 @@ export function celebrationCue(state: Show, sectionProgress: number | null) {
 
   // A practice slice keeps the song ID, but contains only its own marker.
   // Save the curtain call for the last four beats of a complete arrangement.
-  if (encore && song.sections.length > 1) {
+  if (encore && !state.practice && !state.demo && song.sections.length > 1) {
     const beatsLeft = (song.duration - t) * song.bpm / 60;
     if (beatsLeft <= 4) {
       phase = 1 - beatsLeft / 4;
@@ -162,7 +163,8 @@ function burst(ctx: Context, x: number, y: number, radius: number, age: number, 
 }
 
 export function paintTourCelebration(ctx: Context, w: number, h: number, state: DrawState, sectionProgress: number | null) {
-  const cue = celebrationCue(state, sectionProgress);
+  const closing = closingLight(state);
+  const cue = closing ?? celebrationCue(state, sectionProgress);
   if (!cue) return;
   const { phase, light, particles, finale } = cue;
   const id = state.activeVenue?.id ?? "garage";
@@ -178,7 +180,8 @@ export function paintTourCelebration(ctx: Context, w: number, h: number, state: 
   for (let side = 0; side < 2; side++) {
     if (side) { ctx.translate(1440, 0); ctx.scale(-1, 1); }
     fixtures(ctx, id, colors[side], phase, light);
-    if (finale && particles) {
+    if (closing) paintClosingWing(ctx, id, side, colors[side], closing);
+    if (closing && finale && particles) {
       burst(ctx, 175, 211, 110, phase / 0.78, colors[side], particles);
       burst(ctx, 326, 202, 78, (phase - 0.24) / 0.76, gold, particles);
     }

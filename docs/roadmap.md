@@ -10,6 +10,7 @@
 | 4 | Career progression and reasons to revisit venues | Implemented, awaiting player feedback |
 | 5 | Final controller, accessibility and performance checks | Desktop changes implemented, physical controller playtest pending |
 | 6 | Concert art, musician animation and lighting | Implemented across five venues, desktop playtest pending |
+| 7 | Audience movement, crowd camera and concert finales | Implemented in live sets and replays, desktop playtest pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -104,3 +105,17 @@ solo and a busy four-player chart in House and Arena.
 - Ask a player to follow a sustain through a lighting change on their
   own imported song. Repeat with the camera off and in Calm. Confirm that
   the strike targets stay fixed and the player can still read each lane.
+
+## 7. Audience and concert finales
+
+Play a scored full song in House or Arena. At the results screen, choose
+**Watch performance** and switch to **Crowd view**. Press **C** while paused
+to check that the timestamp stays fixed. Select **Finale** to see the
+closing sequence, then seek back to an earned clap and watch it again.
+
+- Try a short imported song and a MIDI chart with a tempo change near the end.
+  In a full concert, check the ending of a middle track and the final encore.
+- Ask a player to follow a four-part chart through the last bar. Check the
+  lanes during the stadium light formation, with Calm on and off.
+- Check the crowd on desktop hardware with headphones. Watch for late palms,
+  gestures crossing the band’s faces or visible pauses while changing views.

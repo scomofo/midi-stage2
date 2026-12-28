@@ -97,6 +97,28 @@ body:has(.replay-viewer[open]) { overflow: hidden; }
   background: color-mix(in srgb, var(--color-elevated) 86%, transparent);
 }
 .replay-viewer button:hover { background: color-mix(in srgb, var(--color-fg) 14%, var(--color-elevated)); }
+.replay-slate .replay-views {
+  display: flex;
+  gap: 8px;
+  flex: none;
+  text-shadow: none;
+}
+.replay-views button:not(:last-child) {
+  gap: 9px;
+  padding-inline: 14px;
+  font-size: var(--text-meta);
+  border: 1px solid var(--color-border-strong);
+}
+.replay-views button[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-accent-fg);
+}
+.replay-views kbd {
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font: 500 .8rem/1.25 var(--font-mono);
+}
 @media (prefers-reduced-motion: no-preference) {
   .replay-viewer button { transition: color 160ms ease-out, background-color 160ms ease-out, transform 160ms ease-out; }
   .replay-viewer button:active { transform: translateY(1px); }

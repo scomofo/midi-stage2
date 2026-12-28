@@ -16,12 +16,17 @@ export function bandMark(w: number, h: number, id: Instrument) {
   };
 }
 
-type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation">;
+type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation" | "crowdView">;
 
 /** Resolve from song position alone, so a seek has the same framing as a
  * continuous take. Reserve the apron for the front rows in ensemble shots.
  * Use a cut into a slow push for a solo instead of racing past other faces. */
 export function replayFrame(w: number, h: number, state: Scene) {
+  // From the pit the stage is farther away. Keep the entire band in frame
+  // even during a solo and leave the lower half for the closest spectators.
+  if (state.crowdView && state.tour !== false) {
+    return { width: w * 1.12, height: h * 1.49, x: -w * .06, y: 0, zoom: 1, feature: undefined, close: false };
+  }
   const width = w * 1.36, height = h * 1.88;
   const moving = !state.reduced && state.feel.preset !== "calm" && state.feel.camera !== false
     && state.tour !== false && !state.overdriveActive && !state.ovation;

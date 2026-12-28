@@ -63,6 +63,9 @@ type Geom = {
 
 export type DrawState = {
   tour?: boolean;
+  practice?: boolean;
+  /** A viewer-selected wide lens, used only in concert films. */
+  crowdView?: boolean;
   controller?: { id: Instrument; labels: readonly string[] };
   song: Song;
   players: Player[];
@@ -326,7 +329,7 @@ export class StageRenderer {
     const tour = state.tour !== false;
     // Unlike play mode, a parked replay has no moving notes. Leave the
     // canvas alone until the artwork, viewport, venue or lighting changes.
-    const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id,
+    const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id, state.crowdView,
       state.players.filter(p => p.enabled).length, !!this.bandAtlas.image]) : "";
     if (still && still === this.stillReplay) return;
     this.stillReplay = still;
@@ -357,7 +360,9 @@ export class StageRenderer {
       ctx.save();
       // The garage has no raised stands. Frame the clapping hands above
       // the playback controls while keeping the band’s faces unobstructed.
-      ctx.translate(0, h * (state.activeVenue?.id === "garage" ? .175 : .225));
+      const garage = state.activeVenue?.id === "garage";
+      const offset = state.crowdView ? .041 : .225;
+      ctx.translate(0, h * (offset - (garage ? .05 : 0)));
       paintTourAudience(ctx, w, h, state, this.cue, true);
       ctx.restore();
     }

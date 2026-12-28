@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Film, Pause, Play, RotateCcw, Star, Users, Volume2, VolumeX, X } from "lucide-react";
+import { Camera, Film, Pause, Play, RotateCcw, Sparkles, Star, Users, Volume2, VolumeX, X } from "lucide-react";
+import { finaleLeadIn } from "@/lib/midi-stage/curtain-call";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
 import { VENUES } from "@/lib/midi-stage/career";
 import { concertCut, cutAt, singleCut, type CutChapter } from "@/lib/midi-stage/concert-cut";
@@ -24,6 +25,7 @@ export type ReplayProps = Pick<ReplayAudioOptions, "song" | "players" | "volume"
 
 type Phase = "loading" | "playing" | "paused" | "ended" | "error";
 type Transport = {
+  redraw: () => void;
   toggle: () => void;
   seek: (t: number, play?: boolean) => void;
   mute: (quiet: boolean) => void;
@@ -67,6 +69,9 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
   const [muted, setMuted] = useState(volume === 0);
   const [error, setError] = useState("");
   const [idle, setIdle] = useState(false);
+  const [crowdView, setCrowdView] = useState(false);
+  const pitCamera = useRef(false);
+  const hasCrowd = feel.tour !== false && feel.crowd >= .03;
   const lastActive = useRef(performance.now());
   const { chapters, soundtrack } = cut;
   const { speed, song: { duration } } = soundtrack;
@@ -85,6 +90,12 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
   const response = responses.find(cue => cue.start > time + .1 * speed) ?? responses[0];
   const playing = phase === "playing";
   const reveal = () => { lastActive.current = performance.now(); setIdle(false); };
+  function switchCamera() {
+    if (!hasCrowd) return;
+    pitCamera.current = !pitCamera.current;
+    setCrowdView(pitCamera.current);
+    transport.current?.redraw();
+  }
 
   useLayoutEffect(() => {
     const modal = dialog.current!;
@@ -113,6 +124,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       if (cue.bridge) frame.concertEnergy = cue.bridge.energy;
       const running = state === "playing";
       renderer.drawReplay({ ...base, ...frame, song: cue.chapter.song, speed: cue.chapter.take.speed,
+        crowdView: pitCamera.current,
         status: running ? "playing" : "paused", reduced: motion.matches,
         applause: crowd && !motion.matches ? frame.applause : undefined,
         ovation: crowd >= .03 && !motion.matches && feel.tour !== false && !cue.bridge ? frame.ovation : undefined,
@@ -170,6 +182,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       draw();
     }
     transport.current = {
+      redraw: draw,
       toggle: () => state === "playing" || state === "loading" ? pause() : void play(state === "ended" ? 0 : position),
       seek,
       mute: quiet => { audio.setVolume(quiet ? 0 : volume || 0.55); setMuted(quiet); },
@@ -220,7 +233,10 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
         reveal();
         if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") e.preventDefault();
         if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
+        if (e.code === "KeyC" && hasCrowd) {
+          e.preventDefault();
+          if (!e.repeat) switchCamera();
+        } else if (e.code === "Space" && !(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
           if (!e.repeat) transport.current?.toggle();
         } else if (!(e.target instanceof HTMLInputElement) && (e.code === "ArrowLeft" || e.code === "ArrowRight")) {
@@ -236,9 +252,19 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           <span><Film size={15} aria-hidden="true" />{film ? "Full concert" : "Concert replay"} <b>/</b> {venue.name}</span>
           <h2>{song.name}</h2>
         </div>
-        <button type="button" aria-label="Close replay" title="Close replay (Esc)" aria-keyshortcuts="Escape" onClick={onClose}>
-          <X size={20} aria-hidden="true" />
-        </button>
+        <div className="replay-views">
+          {hasCrowd && <button type="button" aria-pressed={crowdView} title="Toggle crowd view (C)" aria-keyshortcuts="C"
+            onClick={switchCamera}>
+            <Camera size={18} aria-hidden="true" />Crowd view <kbd aria-hidden="true">C</kbd>
+          </button>}
+          <button type="button" aria-label="Jump to finale" title="Play the end of this song"
+            onClick={() => transport.current?.seek(chapter.start + finaleLeadIn(song) / chapter.rate, true)}>
+            <Sparkles size={18} aria-hidden="true" />Finale
+          </button>
+          <button type="button" aria-label="Close replay" title="Close replay (Esc)" aria-keyshortcuts="Escape" onClick={onClose}>
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
       </header>
       <footer className="replay-deck">
         {film ? <nav className="replay-chapters" aria-label="Concert setlist">

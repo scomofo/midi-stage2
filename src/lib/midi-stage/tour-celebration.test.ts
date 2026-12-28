@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { concertCue, nextCrowdReaction } from "./concert-cues.ts";
+import { closingLight } from "./curtain-lights.ts";
 import { makeEncoreSongs } from "./encore-songs.ts";
 import { withPreset } from "./feel.ts";
 import { practiceSections, practiceSong } from "./practice.ts";
@@ -14,6 +15,7 @@ const frame = {
   },
 };
 const lastBar = { ...frame, t: 31, song: { ...frame.song, id: "encore-headliner" } };
+const scored = { ...lastBar, strikes: { keys: { time: 8, lane: 0, count: 1, pitch: 64, grade: "great" as const } } };
 
 describe("tour light cues", () => {
   it("plays the same wave for a streak or boost, at any playback speed", () => {
@@ -57,5 +59,37 @@ describe("tour light cues", () => {
     const dim = celebrationCue({ ...lastBar, feel: { ...frame.feel, lights: 0.5, juice: 0 } }, null)!;
     assert.equal(dim.light, 0.5);
     assert.equal(dim.particles, 0);
+  });
+
+  it("builds the scored closing lights over the last four beats and restores the exact pose on seek", () => {
+    const mid = closingLight(scored)!;
+    assert.equal(mid.light, 1);
+    assert.equal(mid.finale, true);
+    assert.equal(closingLight({ ...scored, t: 30 })!.light, 0);
+    assert.ok(closingLight({ ...scored, t: 30.12 })!.light < mid.light);
+    assert.ok(closingLight({ ...scored, t: 31.92 })!.light < mid.light);
+    assert.equal(closingLight({ ...scored, t: 32 }), null);
+    assert.deepEqual(closingLight({ ...scored, status: "paused", speed: .75 }), mid);
+    const song = makeEncoreSongs("standard")[0];
+    const encore = closingLight({ ...scored, song, t: song.duration - 120 / song.bpm })!;
+    assert.equal(encore.tier, "encore");
+    assert.equal(encore.finale, false);
+    const imported = closingLight({ ...scored, song: { ...scored.song, original: false } })!;
+    assert.equal(imported.tier, "set");
+    assert.ok(imported.light > 0 && imported.light < mid.light);
+    assert.deepEqual(closingLight(scored), mid);
+  });
+
+  it("requires a played set, dims the installation and lets players disable all flying effects", () => {
+    for (const changes of [{ practice: true }, { demo: true }, { strikes: {} }, { reduced: true },
+      { tour: false }, { feel: withPreset("calm") }, { feel: { ...frame.feel, lights: 0 } }]) {
+      assert.equal(closingLight({ ...scored, ...changes }), null);
+    }
+    const dim = closingLight({ ...scored, feel: { ...frame.feel, lights: .25, juice: .4 } })!;
+    assert.equal(dim.light, .25);
+    assert.equal(dim.particles, .1);
+    const still = closingLight({ ...scored, feel: { ...frame.feel, juice: 0 } })!;
+    assert.equal(still.light, 1);
+    assert.equal(still.particles, 0);
   });
 });

@@ -1715,6 +1715,7 @@ export function StageApp() {
       // The transport is stopped, and Soundcheck paints its own beat counter.
       if (!timingCapture.current) b.renderer.draw({
         controller: controller.current,
+        practice: !!b.practice,
         song: b.song,
         players: b.players,
         judges: b.judges,

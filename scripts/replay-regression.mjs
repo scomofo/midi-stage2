@@ -29,7 +29,7 @@ async function observeStudio() {
   const drawReplay = StageRenderer.prototype.drawReplay;
   StageRenderer.prototype.drawReplay = function (state) {
     drawReplay.call(this, state);
-    probe.frame = { t: state.t, status: state.status, keys: state.strikes?.keys, ovation: state.ovation };
+    probe.frame = { t: state.t, status: state.status, keys: state.strikes?.keys, ovation: state.ovation, pit: state.crowdView };
   };
   const highways = StageRenderer.prototype.paintHighways;
   StageRenderer.prototype.paintHighways = function (...args) {
@@ -161,6 +161,35 @@ try {
   if (output) await page.screenshot({ path: join(output, 'replay-results.png') });
 
   await openPaused('Watch performance');
+  const view = button('Crowd view');
+  const parked = await seek(5);
+  const pixels = () => canvas.evaluate(source => {
+    const thumbnail = document.createElement('canvas');
+    thumbnail.width = 64;
+    thumbnail.height = 36;
+    const ctx = thumbnail.getContext('2d');
+    ctx.drawImage(source, 0, 0, 64, 36);
+    return [...new Uint32Array(ctx.getImageData(0, 0, 64, 36).data.buffer)];
+  });
+  const solo = await pixels();
+  await view.click();
+  assert.equal(await view.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await frame(), { ...parked, pit: true }, 'Changing lens changed playback');
+  assert.notDeepEqual(await pixels(), solo, 'The audience lens did not redraw the paused frame');
+  if (output) await page.screenshot({ path: join(output, 'replay-audience.png') });
+  await page.keyboard.press('c');
+  assert.deepEqual(await frame(), parked);
+  assert.deepEqual(await pixels(), solo, 'The original camera did not return to the same pose');
+  await view.click();
+  await button('Jump to finale').click();
+  await page.waitForFunction(() => window.replayCheck.frame.status === 'playing' && window.replayCheck.frame.t >= 86.24);
+  const ending = await frame();
+  assert.ok(ending.pit && ending.t < 90);
+  await clickDuringPlayback('Pause replay');
+  await seek(88.75);
+  if (output) await page.screenshot({ path: join(output, 'replay-finale.png') });
+  await view.click();
+  await seek(0);
   await button('Jump to crowd response').click();
   await page.waitForFunction(() => window.replayCheck.frame.t >= 32.8);
   await clickDuringPlayback('Pause replay');

@@ -57,6 +57,30 @@ above the band. The effects follow the song clock and freeze during pause.
 Calm, reduced motion, disabled Tour scenery and zero light intensity suppress
 these cues. The unlock melody and final cadence use the crowd volume control.
 
+### From the audience
+
+Choose **Crowd view** in a song replay or full concert to keep the entire
+band in the shot. Press **C** again to restore the previous camera. **Finale**
+plays from six beats before the song ends, or from the start of a shorter song.
+
+Twelve portraits share one cached sheet with the hand poses. Each spectator
+keeps the same seat, rhythm and delay through a seek. A successful strike
+in a full set earns a closing response, including on one-section imports.
+The stage and spectators use the same final four beats from the song’s
+tempo map. Practice and autoplay skip the earned response.
+
+| Venue | What to watch for |
+| --- | --- |
+| Rehearsal Garage | Friends jump and raise scarves under the warm bulbs. |
+| Neon Circuit Club | The two banks answer with batons and equaliser lights. |
+| Metropolis Music Hall | The hall claps in time as the brass fan opens. |
+| Sunburst Amphitheater | A wave moves outwards under the pennants and gold trails. |
+| World Arena Stadium | Phone lights sweep inwards as the drum emblem forms overhead. |
+
+Calm and reduced motion hold the audience still. Lower Crowd to hide
+the audience and its replay camera. Lights controls the closing fixtures,
+while the hit effects setting controls the falling foil.
+
 ## From record sleeve to stage
 
 House Lights starts with a record sleeve. During a take the illustrations

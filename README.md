@@ -4,9 +4,9 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · Play **Open Stage** with Tour scenery
-and Concert camera enabled. Watch the replay for close-ups of the musicians
-and a full-band view of the [new stage lighting](docs/concert-graphics.md).
+[Development roadmap](docs/roadmap.md) · Finish a scored set with Tour scenery
+on. Choose **Watch performance**, press **C** for **Crowd view** and select
+**Finale** to see the [last four beats](docs/concert-graphics.md) from the pit.
 
 ## Play House Lights
 
@@ -358,6 +358,12 @@ strongest passage. **Jump to highlight** goes straight there. Pause to inspect
 a moment, drag the timeline to scrub, or use the arrow keys to skip five
 seconds. Press **Esc** to go back to the results. **Play again** starts a
 fresh scored set.
+
+**Crowd view** or **C** switches between the band camera and a wide view
+from the pit, even while paused. It is available with Tour scenery and
+the crowd turned on. **Finale** starts playback two beats before the last
+four beats of the current song. It follows tempo changes on imported MIDI
+and works on each song of a saved concert. Neither control changes scores.
 
 When you match or beat your personal best, **Watch best take** becomes
 available for the same song, arrangement, difficulty, tempo and lineup.
