@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AudioSourcePreview } from "./audio-source-preview";
+import { ImportHighway } from "./import-highway";
 import { GuitarImportReview } from "./guitar-import-review";
 import { AudioStemImport } from "./audio-stem-import";
 import { FullBandStemImport } from "./full-band-stem-import";
@@ -26,7 +26,7 @@ import { importWorkflowState } from "@/lib/midi-stage/import-workflow";
 import { scoreChartQuality } from "@/lib/midi-stage/chart-quality";
 import { formatTime } from "@/lib/midi-stage/engine";
 import { LABELS } from "@/lib/midi-stage/songs";
-import { INSTRUMENTS, type Instrument } from "@/lib/midi-stage/types";
+import { INSTRUMENTS, type Instrument, type Player } from "@/lib/midi-stage/types";
 import { cn } from "@/lib/utils";
 
 // Opening the game or browsing songs doesn't need the transcription editors.
@@ -35,6 +35,8 @@ const AudioDraftStudio = lazy(async () => ({ default: (await import("./audio-dra
 const FullBandDraftReview = lazy(async () => ({ default: (await import("./full-band-draft-review")).FullBandDraftReview }));
 
 type SongLibraryPanelProps = {
+  players: Player[];
+  speed: number;
   candidate: {
     kind?: "audio" | "midi" | "chart" | "musicxml";
     chart?: SharedChart;
@@ -59,7 +61,7 @@ type SongLibraryPanelProps = {
   libraryWarning: string | null;
   songs: { id: string; name: string; fileName: string }[];
   onFile: (file: File) => void;
-  onAdd: () => void;
+  onAdd: (solo?: Instrument) => void;
   onClose: () => void;
   onSelect: (id: string) => void;
   onRemove: (id: string) => void;
@@ -74,6 +76,8 @@ type SongLibraryPanelProps = {
 };
 
 export function SongLibraryPanel({
+  players,
+  speed,
   candidate,
   reading,
   readingLabel = "Reading your song…",
@@ -98,6 +102,8 @@ export function SongLibraryPanel({
   onFullBandStems,
 }: SongLibraryPanelProps) {
   const [dragging, setDragging] = useState(false);
+  const [choice, setChoice] = useState<{ key?: number; part?: Instrument }>({});
+  const [expanded, setExpanded] = useState<number>();
   const [fileNotice, setFileNotice] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
   const dragDepth = useRef(0);
@@ -122,6 +128,11 @@ export function SongLibraryPanel({
   const estimatedDraft = audioDraft || fullBandDraft || guitarDraft || bassDraft;
   const quality = candidate?.chart ? scoreChartQuality(candidate.chart) : null;
   const reviewRequired = Boolean(candidate?.chart?.guitarMode === "strings" || audioDraft || fullBandDraft);
+  const solo = choice.key === reviewKey && choice.part && candidate?.counts[choice.part] ? choice.part : undefined;
+  const add = <Button type="button" className="mt-4 w-full" disabled={busy || reviewPending}
+    aria-busy={saving} onClick={() => onAdd(solo)}>
+    {saving ? "Saving song…" : "Add to setlist"} <ArrowRight className="size-4" aria-hidden="true" />
+  </Button>;
   const workflow = importWorkflowState({
     mode: audioMode,
     reading,
@@ -167,7 +178,7 @@ export function SongLibraryPanel({
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5">
         <div className="min-w-0">
-          <div className="text-xs font-medium tracking-widest text-accent">MAKE THE SET YOURS</div>
+          <div className="text-xs font-medium tracking-widest text-accent">IMPORT SONGS</div>
           <h2
             id="song-library-title"
             className="mt-1 font-display text-3xl font-semibold tracking-tight"
@@ -175,7 +186,7 @@ export function SongLibraryPanel({
             Your songs
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Audio, MIDI, guitar tablature or a Stage chart. Bring your own track to the stage.
+            Drop in a song to build a playable note highway. Your files stay in this browser.
           </p>
         </div>
         <Button
@@ -204,13 +215,10 @@ export function SongLibraryPanel({
               </li>;
             })}
           </ol>
-          <p className="mt-2 text-center text-xs text-muted">
-            Song → instrument/stem → local analysis → correction → save and play.
-          </p>
         </nav>
         <div>
           {onAudioMode ? <fieldset disabled={busy} className="mb-4 space-y-2">
-            <legend className="mb-2 text-sm font-medium">Audio highway</legend>
+            <legend className="mb-2 text-sm font-medium">Choose a highway for audio files</legend>
             <div className="flex flex-wrap gap-2">
               <Button type="button" variant={audioMode === "rhythm" ? "primary" : "secondary"} aria-pressed={audioMode === "rhythm"} disabled={busy} onClick={() => onAudioMode("rhythm")}>Rhythm</Button>
               <Button type="button" variant={audioMode === "drums" ? "primary" : "secondary"} aria-pressed={audioMode === "drums"} disabled={busy} onClick={() => onAudioMode("drums")}>Drums (draft)</Button>
@@ -229,7 +237,7 @@ export function SongLibraryPanel({
               ? "Experimental phrase lane from an isolated vocal stem. It follows sung phrase timing only—no lyric alignment or karaoke pitch scoring yet."
               : audioMode === "drums"
               ? "Estimate kick, snare and hi-hat from a recording, then review each hit. A drum-only track works best. Changing mode rebuilds the audio preview."
-              : "One rhythm lane from detected attacks, with your original recording. This choice applies to audio files only."}</p>
+              : "Tap along to your recording in one lane. MIDI files use their own instrument parts."}</p>
           </fieldset> : null}
           {onFullBandStems ? <div className="mb-4"><FullBandStemImport disabled={busy} onImport={onFullBandStems} /></div> : null}
           {audioMode !== "rhythm" && onStemFiles ? <div className="mb-4"><AudioStemImport key={audioMode} instrument={audioMode} disabled={busy} onImport={onStemFiles} /></div> : null}
@@ -279,7 +287,7 @@ export function SongLibraryPanel({
             <span className="text-sm font-medium">
               {dragging ? "Drop your song here" : "Choose a song file"}
             </span>
-            <span className="text-xs leading-relaxed text-muted">or drop one here</span>
+            <span className="text-xs leading-relaxed text-muted">or drop audio, MIDI, guitar TAB or a Stage chart here</span>
           </label>
           <p id="song-file-help" className="mt-3 text-xs leading-relaxed text-muted">
             MP3, WAV, FLAC and other browser-supported audio. Rhythm hits are detected from your
@@ -390,7 +398,7 @@ export function SongLibraryPanel({
                     key={instrument}
                     className="flex flex-wrap items-baseline justify-between gap-x-2"
                   >
-                    <dt className="text-muted">{LABELS[instrument]}</dt>
+                    <dt className="text-muted">{vocalDraft ? "Vocal phrases" : candidate.chart?.matching === "rhythm" ? "Rhythm" : LABELS[instrument]}</dt>
                     <dd className="font-mono text-xs tabular-nums">
                       {candidate.counts[instrument].toLocaleString()}{" "}
                       {candidate.chart?.matching === "rhythm" || instrument === "drums" ? "hit" : "note"}
@@ -400,9 +408,16 @@ export function SongLibraryPanel({
                 ),
               )}
             </dl>
-            {!fullBandDraft && !estimatedDraft && candidate.kind === "audio" && candidate.audioFile ? (
-              <AudioSourcePreview file={candidate.audioFile} disabled={busy} />
-            ) : null}
+            {!reviewRequired && add}
+            {reviewRequired && <button type="button" className="mt-2 block min-h-9 text-xs text-accent underline underline-offset-4"
+              aria-expanded={expanded === reviewKey} onClick={() => setExpanded(expanded === reviewKey ? undefined : reviewKey)}>
+              {expanded === reviewKey ? "Hide note highway" : "Preview note highway"}
+            </button>}
+            {candidate.chart && (!reviewRequired || expanded === reviewKey) && (
+              reviewPending ? <p className="text-xs text-muted">Apply your edits to update the highway.</p> :
+                <ImportHighway key={reviewKey} chart={candidate.chart} players={players} speed={speed} disabled={busy}
+                  review={reviewRequired} file={candidate.audioFile} solo={solo} onSolo={part => setChoice({ key: reviewKey, part })} />
+            )}
             <Suspense fallback={<p role="status" className="text-sm text-muted">Loading the chart editor…</p>}>
               {fullBandDraft && candidate.chart && onReviewApply && onReviewPending ? (
                 <FullBandDraftReview key={reviewKey} chart={candidate.chart} guitarCandidates={candidate.guitarCandidates} guitarReviewDecisions={candidate.guitarReviewDecisions} audioFile={candidate.audioFile} buffer={candidate.buffer}
@@ -429,16 +444,7 @@ export function SongLibraryPanel({
                 ))}
               </ul>
             ) : null}
-            <Button
-              type="button"
-              className="mt-4 w-full"
-              disabled={busy || reviewPending}
-              aria-busy={saving}
-              onClick={onAdd}
-            >
-              {saving ? "Saving song…" : "Add to setlist"}{" "}
-              <ArrowRight className="size-4" aria-hidden="true" />
-            </Button>
+            {reviewRequired && add}
           </section>
           </>
         ) : null}

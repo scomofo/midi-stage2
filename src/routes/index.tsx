@@ -8,6 +8,7 @@ function Home() {
   return (
     <HouseLights
       onStudio={() => void navigate({ to: "/studio" })}
+      onImport={() => void navigate({ to: "/studio", hash: "import" })}
       onGig={(riff) => void navigate({ to: "/studio", hash: "gig-" + riff.join("") })}
     />
   );

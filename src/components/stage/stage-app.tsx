@@ -84,7 +84,7 @@ import { openDoors, cueTrack, closeTrack, SetCrowd, type ConcertBreak, type Perf
 import { finishFilm, loadFilm, saveFilm, type ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { PORTRAITS } from "@/lib/midi-stage/bandmates";
 import { LiveBreak } from "./live-break";
-import { catalog } from "@/lib/midi-stage/songs";
+import { catalog, replayArrangement } from "@/lib/midi-stage/songs";
 import { nextCrowdReaction, type CrowdReaction } from "@/lib/midi-stage/concert-cues";
 import { ConcertPerformance } from "@/lib/midi-stage/concert-direction";
 import { BandCues } from "@/lib/midi-stage/band-cues";
@@ -197,6 +197,7 @@ export function StageApp() {
   const importTicket = useRef(0);
   const importController = useRef<AbortController | null>(null);
   const libraryRef = useRef<HTMLDivElement>(null);
+  const importButton = useRef<HTMLButtonElement>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [importedCharts, setImportedCharts] = useState<SavedChart[]>([]);
   const audioBuffers = useRef(new Map<string, AudioBuffer>());
@@ -895,7 +896,7 @@ export function StageApp() {
     b.audio.stop();
     midiOwners.current.clear();
     setMovie({
-      take, song: b.song, players: b.players, feel: b.feel, volume: b.volume,
+      take, song: replayArrangement(b.song, take.arrangementVersion), players: b.players, feel: b.feel, volume: b.volume,
       loadBacking: () => playbackForSong(b.song, take.mix, () => watching.current && bag.current === b),
       onClose: () => {
         watching.current = false;
@@ -1304,6 +1305,7 @@ export function StageApp() {
     tempoPlansRef.current = plans;
     setTempoPlans(plans);
     const { riff, enterGig } = loadGig(window.location.hash);
+    if (window.location.hash === "#import") setLibraryOpen(true);
     setHouseRiff(riff);
     const career = loadCareerData();
     careerDataRef.current = career;
@@ -1346,6 +1348,13 @@ export function StageApp() {
     if (!resolved) clearRehearsalBookmark();
     setPreferencesHydrated(true);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!preferencesHydrated) return;
+    if (libraryOpen && location.hash === "#import") {
+      window.history.replaceState(window.history.state, "", location.pathname + location.search);
+    }
+  }, [preferencesHydrated, libraryOpen]);
 
   useLayoutEffect(() => {
     if (!preferencesHydrated) return;
@@ -1973,7 +1982,8 @@ export function StageApp() {
     const panel = libraryOpen ? libraryRef.current : feelOpen ? panelRef.current : menuRef.current;
     if (!panel) return;
     const previous = document.activeElement as HTMLElement | null;
-    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), [tabindex="0"]')].filter((el) => el.getClientRects().length);
+    const fallback = libraryOpen && importButton.current?.getClientRects().length ? importButton.current : finderTriggerRef.current;
+    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, audio[controls]:not([tabindex="-1"]), a[href], [tabindex="0"]')].filter((el) => el.getClientRects().length);
     focusable()[0]?.focus();
     const trap = (e: KeyboardEvent) => {
       if (e.key !== "Tab") return;
@@ -1987,7 +1997,7 @@ export function StageApp() {
       document.removeEventListener("keydown", trap);
       // A finder command can open this panel after its search field unmounts.
       // Return to the visible launcher if that original focus target is gone.
-      const target = previous?.isConnected && previous !== document.body ? previous : finderTriggerRef.current;
+      const target = previous?.isConnected && previous !== document.body ? previous : fallback;
       target?.focus({ preventScroll: true });
     };
   }, [feelOpen, libraryOpen, menu]);
@@ -2117,10 +2127,11 @@ export function StageApp() {
     setLibraryOpen(true);
   }
 
-  function selectSong(next: Song) {
+  function selectSong(next: Song, solo?: Instrument) {
     resetReady();
     setPracticeSelection(null);
-    setPlayers((current) => lineupForSong(next, current));
+    setPlayers((current) => lineupForSong(next, solo
+      ? current.map(player => ({ ...player, enabled: player.id === solo })) : current));
     setSongId(next.id);
     setSongMapOpen(false);
     setMenu(false);
@@ -2260,7 +2271,7 @@ export function StageApp() {
     return message;
   }
 
-  async function addImportedSong() {
+  async function addImportedSong(solo?: Instrument) {
     if (!importCandidate || readingImport || savingImport || chartReviewPending) return;
     const candidate = importCandidate;
     const ticket = importTicket.current;
@@ -2301,7 +2312,8 @@ export function StageApp() {
         const message = publishLibrary(stored.warning);
         const selected = visitChartEdits.current.get(id) ?? savedEntry ?? visitEntry;
         const imported = songFromSavedChart(selected);
-        selectSong(imported);
+        selectSong(imported, solo);
+        focusTransport();
         setToast(message ?? `${imported.name} ${duplicate ? "is already in your setlist" : "is ready"}. Start the set when you’re ready.`);
       });
     } catch (error) {
@@ -2520,6 +2532,9 @@ export function StageApp() {
               <h2 className="text-[10px] font-semibold tracking-[0.18em] text-muted">SETLIST</h2>
               <span className="text-[9px] tracking-[0.14em] text-subtle">{String(songs.length).padStart(2, "0")} TRACKS</span>
             </div>
+            <Button ref={importButton} variant="secondary" className="mb-3 w-full" onClick={openSongLibrary}>
+              <Upload className="size-4" /> Import songs
+            </Button>
             <div className="-m-1 flex max-h-[390px] flex-col gap-2 overflow-y-auto p-1">
               {songs.map((s) => (
                 <button
@@ -2544,9 +2559,6 @@ export function StageApp() {
                 </button>
               ))}
             </div>
-            <Button variant="secondary" className="mt-3 w-full" onClick={openSongLibrary}>
-              <Upload className="size-4" /> Import songs
-            </Button>
             {libraryWarning ? <p className="mt-2 text-[11px] leading-relaxed text-tungsten">{libraryWarning}</p> : null}
           </div>
 
@@ -3149,6 +3161,8 @@ export function StageApp() {
           <button type="button" className="fixed inset-0 z-40 bg-bg/55" aria-label="Dismiss song library" onClick={closeSongLibrary} />
           <div ref={libraryRef} role="dialog" aria-modal="true" aria-labelledby="song-library-title" className={cn("feel-sheet fixed inset-y-0 right-0 z-50 flex w-[min(480px,96vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]", (importCandidate?.entry.chart.guitarMode === "strings" || isReviewableDrumDraft(importCandidate?.entry.chart) || isReviewableKeyboardDraft(importCandidate?.entry.chart) || isReviewableBassDraft(importCandidate?.entry.chart)) && "guitar-library-sheet", importCandidate?.entry.chart.origin.startsWith("audio-") && (importCandidate.entry.chart.guitarMode === "strings" || isReviewableDrumDraft(importCandidate.entry.chart) || isReviewableKeyboardDraft(importCandidate.entry.chart) || isReviewableBassDraft(importCandidate.entry.chart)) && "audio-review-library-sheet")}>
             <SongLibraryPanel
+              players={players}
+              speed={speed}
               candidate={importCandidate ? {
                 kind: importCandidate.kind,
                 chart: importCandidate.entry.chart,
@@ -3182,7 +3196,6 @@ export function StageApp() {
               onFullBandStems={(original, stems) => void readFullBandStemSet(original, stems)}
               onAudioMode={(mode) => {
                 if (readingImport || savingImport || (mode === audioImportMode && !importCandidate?.stemFiles)) return;
-                setAudioImportMode(mode);
                 if (importCandidate?.kind === "audio" && importCandidate.audioFile) {
                   const selectedStem = mode !== "rhythm" && mode !== "vocals" ? importCandidate.stemFiles?.[mode] : undefined;
                   if (importCandidate.stemFiles && mode !== "rhythm" && !selectedStem) {
@@ -3191,8 +3204,9 @@ export function StageApp() {
                   }
                   void readSongFile(importCandidate.audioFile, mode, selectedStem ?? importCandidate.stemFile, selectedStem && mode !== "rhythm" ? mode : importCandidate.stemMode);
                 }
+                setAudioImportMode(mode);
               }}
-              onAdd={() => void addImportedSong()}
+              onAdd={(solo) => void addImportedSong(solo)}
               onClose={closeSongLibrary}
               onSelect={(id) => { const selected = songs.find((entry) => entry.id === id); if (selected) selectSong(selected); }}
               onRemove={removeImportedSong}

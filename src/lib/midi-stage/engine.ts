@@ -236,12 +236,11 @@ export function makeChart(song: Song, player: Player, start = 0, end = song.dura
     }
   }
 
-  if (player.type === "drums") return { lanes, notes };
+  if (player.type === "drums" && song.original) return { lanes, notes };
 
-  // One attack per visible lane: melodic octave doubles share a pitch-class
-  // lane, while authored buttons and physical strings stay separate at the same pitch.
-  // Keep full voicing above and the longest tail for each lane. The source
-  // arrangement remains untouched for backing audio and piano guidance.
+  // One attack per visible lane. Imported drum layers (e.g. snare and clap)
+  // can share a pad just as octave doubles share a pitch-class lane. Keep
+  // all source notes for backing audio and merge only exact onsets here.
   const playable: ChartNote[] = [];
   const byTime = new Map<number, Map<number, ChartNote>>();
   for (const note of notes) {
@@ -265,7 +264,7 @@ export function makeChart(song: Song, player: Player, start = 0, end = song.dura
     }
   }
 
-  if (!strings && !fretStrum) {
+  if (player.type !== "drums" && !strings && !fretStrum) {
     // A laptop key has to come up before it can attack again. End its
     // visible tail at the next head on that lane. The normal 90 ms release
     // tolerance gives time to lift, even when the two pitches are octaves.

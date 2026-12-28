@@ -42,6 +42,7 @@ export function validTake(t: Take, key: string, song: Song, speed: number, score
       (!i || item.time >= items[i - 1].time));
   const pitch = (p: number) => Number.isInteger(p) && p >= 0 && p <= 127;
   return !!t && t.version === 1 && t.songId === song.id && t.key === key && t.speed === speed && t.duration === song.duration &&
+    (t.arrangementVersion === undefined || t.arrangementVersion === song.arrangementVersion) &&
     t.score === score && (score > 0 || silent) && typeof t.venue === "string" &&
     (t.partner === undefined || INSTRUMENTS.includes(t.partner)) &&
     (t.crowd === undefined || (!!t.crowd && Number.isFinite(t.crowd.energy) && t.crowd.energy >= 0 &&

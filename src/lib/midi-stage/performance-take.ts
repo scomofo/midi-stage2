@@ -15,6 +15,7 @@ export type Cue = {
 
 export type Take = {
   version: 1;
+  arrangementVersion?: Song["arrangementVersion"];
   key: string;
   songId: string;
   duration: number;
@@ -97,6 +98,7 @@ export class TakeRecorder {
     // The score includes a brief grace period at the end. Keep the movie on
     // the song clock even when a late miss arrives during that grace period.
     return { version: 1, key, songId: song.id, duration: song.duration, score, venue, speed, mix, ...(partner && { partner }),
+      ...(song.arrangementVersion && { arrangementVersion: song.arrangementVersion }),
       ...(crowd && { crowd }), events: this.events, notes: this.notes, cheers: this.cheers, boosts: this.boosts };
   }
 }

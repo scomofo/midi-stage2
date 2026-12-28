@@ -7,7 +7,7 @@ import { INTERVAL_SECONDS, rallyEnergy, type ConcertBreak, type Performance } fr
 import type { LiveBill, LiveResult } from "./live-set";
 import { bestKey, type Take } from "./performance-take";
 import { isPracticeSpeed } from "./practice-tempo";
-import { catalog } from "./songs";
+import { catalog, replayArrangement } from "./songs";
 import { parseStemMix } from "./stem-mix";
 import { replayTransaction, validTake } from "./take-store";
 import { INSTRUMENTS, type Difficulty, type Instrument, type Player, type Song } from "./types";
@@ -91,7 +91,7 @@ export function restoreFilm(raw: unknown): ConcertFilmData | null {
         !unit(result.accuracy) || !unit(result.energy) || (i > 0 && !validBreak(breaks[i - 1], results[i - 1].energy)) ||
         take.venue !== venue.id || take.partner !== first.partner || take.crowd?.energy !== (i ? results[i - 1].energy : .4) ||
         !validTake(take, bestKey(song, difficulty, first.speed, players), song, first.speed, result.score, true)) return null;
-    chapters.push({ song, take: { ...take, mix: parseStemMix(take.mix) } });
+    chapters.push({ song: replayArrangement(song, take.arrangementVersion), take: { ...take, mix: parseStemMix(take.mix) } });
   }
   const tracks = chapters.map(({ song: { id, name, bpm, duration } }) => ({ id, name, bpm, duration }));
   const bill = { venueId: venue.id, venueName: venue.name, partner: first.partner, riff, tracks };

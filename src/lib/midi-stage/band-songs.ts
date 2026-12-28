@@ -296,11 +296,11 @@ export function makeSatelliteHeart(difficulty: Difficulty): Song {
   });
 }
 
-export function makeVoltageRun(difficulty: Difficulty): Song {
+export function makeVoltageRun(difficulty: Difficulty, legacy = false): Song {
   const Em: Chord = ["Em", "i", 28], C: Chord = ["C", "VI", 36], D: Chord = ["D", "VII", 38];
   const G: Chord = ["G", "III", 31], Am: Chord = ["Am", "iv", 33], B: Chord = ["B", "V", 35];
   const easy = difficulty === "chill", expert = difficulty === "expert";
-  return scoreBandSong({
+  const song = scoreBandSong({
     id: "voltage-run", name: "Voltage Run", bpm: 144, key: "E minor", art: "voltage",
     tag: "HIGH ENERGY", subtitle: "Three, three, two. Ride the riff through the breakdown.",
   }, difficulty, {
@@ -312,7 +312,7 @@ export function makeVoltageRun(difficulty: Difficulty): Song {
     ["IN THE POCKET", [Em, C, G, D, Em, Am, C, B]],
     ["TURN IT UP", [C, G, D, Em, Am, C, D, B]],
     ["BRING IT HOME", [Em, D, C, B, Em, G, B, Em]],
-  ], (bar) => {
+  ], legacy ? (bar) => {
     const { keys, drum, bass, guitar, root, section, index: i, last } = bar;
     const half = section === "TURN IT UP" && i < 4;
     const final = section === "BRING IT HOME";
@@ -349,5 +349,136 @@ export function makeVoltageRun(difficulty: Difficulty): Song {
     if (turn) toms(bar, expert);
     else drum(3, 38, 102);
     cymbals(bar, easy ? 1 : 0.5, final, !i, turn);
-  });
+  } : bar => voltageBar(bar, difficulty));
+  if (!legacy) song.arrangementVersion = 2;
+  return song;
+}
+
+// A three-note call descends from the high E. Pass it to guitar in the
+// verse, hold the top line over half-time drums, then put both in unison.
+function voltageBar(bar: Bar, difficulty: Difficulty) {
+  const { keys, guitar, bass, drum, root, section, index: i, last } = bar;
+  const easy = difficulty === "chill", expert = difficulty === "expert";
+  const intro = section === "INTRO", verse = section === "IN THE POCKET";
+  const half = section === "TURN IT UP" && i < 4;
+  const final = section === "BRING IT HOME";
+  const call: [number, number, number] = root === 35 ? [71, 69, 63] : root === 38 ? [74, 69, 66]
+    : root === 36 ? [76, 74, 72] : root === 31 ? [79, 76, 71]
+    : root === 33 ? [76, 72, 69] : [76, 74, 71];
+  const [top, step, end] = call;
+  const power = [root + 12, root + 19];
+  if (final && last) return ringOut(bar, easy ? 64 : [59, 64, 67]);
+
+  if (intro) {
+    // Start with the keys exposed. Answer in the space they leave, then
+    // lock the two phrases together before the first full backbeat.
+    const soft = i < 4;
+    keys(0, top, i % 2 ? 1.27 : .79, 82 + 3 * i);
+    if (!easy && (!soft || !(i % 2))) keys(1.5, step, .61, 84);
+    if (!(i % 2) || !soft) keys(3, end, .58, 86 + 2 * i);
+    if (expert && i % 2) keys(2.5, step, .31, 74);
+    if (i % 2) {
+      guitar(1.5, step - 12, .89, soft ? 79 : 92);
+      guitar(3, end - 12, .67, 95);
+    } else if (!soft) {
+      guitar(0, power, 1.1, 97);
+      guitar(1.5, root + 12, .4, 76);
+    }
+    if (i < 2) return;
+    bass(0, root, soft ? 2.73 : 1.21, soft ? 82 : 97);
+    if (!soft) bass(1.5, root + 7, 1.1, 84);
+    bass(3, root, .65, 90);
+    drum(0, 36, soft ? 85 : 106);
+    if (soft) {
+      drum(2, 37, 74);
+      if (i === 3) toms(bar, expert);
+      return;
+    }
+    drum(1, 38, 94);
+    drum(1.5, 36, 87);
+    cymbals(bar, easy ? 1 : .5, false, i === 4, last);
+    if (last) toms(bar, expert);
+    else drum(3, 38, 97);
+    return;
+  }
+
+  if (verse) {
+    const answer = i % 2 === 1;
+    const lead = top - 12;
+    keys(0, answer ? end - 12 : lead, answer ? 1.87 : .68, 84);
+    if (!easy && !answer) keys(1.5, step - 12, .65, 87);
+    if (expert) keys(2.5, answer ? step : lead, .32, 71);
+    keys(3, answer ? top : end - 12, .7, 94);
+    guitar(.5, power[0]!, .39, 81);
+    guitar(1.5, answer ? step - 12 : power[1]!, .66, 98);
+    if (answer) guitar(2.5, end - 12, .4, 92);
+    else if (expert) guitar(3.5, power, .33, 84);
+    bass(0, root, 1.16, 99);
+    bass(1.5, root + 7, .76, 86);
+    bass(3, answer ? root + 12 : root, .68, 98);
+    drum(0, 36, 105);
+    drum(1, 38, 94);
+    drum(1.5, 36, 93);
+    if (answer && !easy) drum(2.5, 36, 84);
+    if (last) toms(bar, expert);
+    else drum(3, 38, 98);
+    cymbals(bar, easy ? 1 : .5, false, !i, last);
+    return;
+  }
+
+  if (half) {
+    const melody = [76, 79, 78, 76][i]!;
+    keys(0, easy ? melody : [[60, 59, 62, 59][i]!, melody], 2.55, 98);
+    if (!i || i === 2) keys(3, step, .67, 86);
+    if (expert) keys(2.75, end, .17, 74);
+    bass(0, root, 3.16, 94);
+    guitar(0, power, 2.61, 89);
+    if (i % 2) guitar(3, end - 12, .71, 86);
+    drum(0, 36, 108);
+    if (!i) drum(0, 49, 95);
+    drum(2, 38, 106);
+    if (i === 3) toms(bar, expert);
+    return;
+  }
+
+  // Cut the band on beat three before the last chorus. The final bar
+  // of B tightens the accents to eighths and resolves on the next one.
+  const breakBar = !final && last;
+  const pickup = final && i === 6;
+  keys(0, expert ? [end, top] : top, .81, 110);
+  if (!easy) keys(1.5, step, .41, 99);
+  if (expert && !breakBar) keys(1, top, .32, 77);
+  guitar(0, power, 1.02, 107);
+  guitar(1.5, root + 12, .42, 94);
+  bass(0, root, 1.24, 110);
+  bass(1.5, root, .42, 98);
+  drum(0, 36, 114);
+  drum(1, 38, 109);
+  drum(1.5, 36, 103);
+  if (breakBar) {
+    drum(0, 49, 100);
+    drum(1.5, 38, 108);
+    return;
+  }
+  if (pickup) {
+    keys(2, 67, .36, 99);
+    if (!easy) keys(2.5, 66, .37, 92);
+    keys(3, 63, .63, 108);
+    for (const t of [2, 2.5, 3]) {
+      bass(t, root, .36, 104);
+      guitar(t, root + 12, .31, 98);
+      drum(t, 36, 110);
+    }
+    toms(bar, expert);
+    return;
+  }
+  if (expert) keys(2.5, step, .34, 79);
+  keys(3, end, .68, 105);
+  guitar(3, i % 2 ? end - 12 : power, .7, 99);
+  if (!easy) bass(2.5, root + 7, .33, 89);
+  bass(3, root + 12, .7, 99);
+  drum(3, 36, 104);
+  if (final && i === 3) toms(bar, expert);
+  else drum(3, 38, 108);
+  cymbals(bar, easy ? 1 : .5, true, i === 0 || i === 4, final && i === 3);
 }

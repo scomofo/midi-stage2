@@ -7,11 +7,15 @@ import type { AudioReviewInstrument } from "@/lib/midi-stage/audio-part-review";
 type AudioSourcePreviewProps = {
   file: File;
   disabled?: boolean;
+  sourceRef?: React.RefObject<HTMLAudioElement | null>;
+  onPlayingChange?: (playing: boolean) => void;
+  onSeek?: (time: number) => void;
   review?: { chart: SharedChart; instrument: AudioReviewInstrument; buffer?: AudioBuffer; pending: boolean } & AudioAuditionOptions;
 };
 
-export function AudioSourcePreview({ file, disabled = false, review }: AudioSourcePreviewProps) {
-  const audioRef = useRef<HTMLAudioElement>(null);
+export function AudioSourcePreview({ file, disabled = false, review, sourceRef, onPlayingChange, onSeek }: AudioSourcePreviewProps) {
+  const localRef = useRef<HTMLAudioElement>(null);
+  const audioRef = sourceRef ?? localRef;
   const titleId = useId();
   const descriptionId = useId();
   const [failed, setFailed] = useState(false);
@@ -32,11 +36,11 @@ export function AudioSourcePreview({ file, disabled = false, review }: AudioSour
       audio.load();
       URL.revokeObjectURL(url);
     };
-  }, [file]);
+  }, [file, audioRef]);
 
   useEffect(() => {
     if (disabled) audioRef.current?.pause();
-  }, [disabled]);
+  }, [disabled, audioRef]);
 
   return (
     <div className="space-y-3 border-t border-border pt-4">
@@ -60,7 +64,11 @@ export function AudioSourcePreview({ file, disabled = false, review }: AudioSour
         className={cn("block w-full min-w-0 max-w-full", disabled && "pointer-events-none opacity-60")}
         onPlay={(event) => {
           if (disabled) event.currentTarget.pause();
+          else onPlayingChange?.(true);
         }}
+        onPause={() => onPlayingChange?.(false)}
+        onSeeked={event => onSeek?.(event.currentTarget.currentTime)}
+        onEnded={event => onSeek?.(event.currentTarget.currentTime)}
         onError={() => setFailed(true)}
       />
       {failed ? (

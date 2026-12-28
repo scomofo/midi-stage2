@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Pause, Piano, Play, RotateCcw, Volume2 } from "lucide-react";
+import { ArrowUpRight, AudioLines, Pause, Piano, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { useStageMidi } from "./use-stage-midi";
 import { HouseSession, openingFrame, type HouseFrame } from "@/lib/midi-stage/house-session";
@@ -239,9 +239,11 @@ const clock = (seconds: number) => "00:" + String(seconds).padStart(2, "0");
 
 export function HouseLights({
   onStudio,
+  onImport,
   onGig,
 }: {
   onStudio: () => void;
+  onImport: () => void;
   onGig: (riff: Riff) => void;
 }) {
   const [frame, setFrame] = useState(openingFrame);
@@ -355,9 +357,20 @@ export function HouseLights({
             <AudioLines aria-hidden="true" />
             MIDI / STAGE
           </div>
-          <button type="button" className="studio" onClick={onStudio}>
-            Open Studio <ArrowUpRight size={18} />
-          </button>
+          <div className="hl-destinations">
+            <button
+              type="button"
+              className="hl-import"
+              aria-haspopup="dialog"
+              title="Build a playable note highway from an audio, MIDI or chart file"
+              onClick={onImport}
+            >
+              <Upload size={18} aria-hidden="true" /> Import songs
+            </button>
+            <button type="button" className="studio" onClick={onStudio}>
+              Open Studio <ArrowUpRight size={18} />
+            </button>
+          </div>
         </header>
         <div className="jacket">
           <Sleeve feature={feature} />

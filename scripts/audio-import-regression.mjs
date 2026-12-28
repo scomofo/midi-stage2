@@ -85,8 +85,10 @@ try {
     }
   };
   const installProbe = () => page.evaluate(async () => {
-    const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
-    const { Judge } = await import('/src/lib/midi-stage/engine.ts');
+    const loaded = path => performance.getEntriesByType('resource')
+      .find(entry => entry.name.startsWith(location.origin + path))?.name ?? path;
+    const { AudioEngine } = await import(loaded('/src/lib/midi-stage/audio.ts'));
+    const { Judge } = await import(loaded('/src/lib/midi-stage/engine.ts'));
     const probe = window.audioImportProbe = { audio: null, judge: null, time: -1, beginCalls: 0, backingStarts: [], releases: [] };
     const begin = AudioEngine.prototype.begin;
     AudioEngine.prototype.begin = function (options) {
@@ -255,6 +257,8 @@ try {
   assert.equal(await page.evaluate(() => window.audioImportProbe.beginCalls), 0, 'preview must not autoplay');
   assert.equal(await page.evaluate(() => window.audioMidi.requests), 0, 'audio analysis must not request MIDI permission');
   const sourcePreview = dialog.locator('audio');
+  const highway = dialog.locator('svg[aria-label="Note highway"]');
+  assert.equal(Number(await highway.getAttribute('data-targets')), Number.parseInt(notes[0], 10));
   await sourcePreview.waitFor();
   assert.equal(await sourcePreview.getAttribute('preload'), 'none');
   assert.equal(await sourcePreview.evaluate((audio) => audio.paused), true, 'source audition must never autoplay');
@@ -279,6 +283,9 @@ try {
       throw Error('Leaving or replacing the preview must stop media and revoke its local URL');
   });
   await playPreview();
+  await page.waitForFunction(() => Number(document.querySelector('svg[aria-label="Note highway"]')?.dataset.time) > .05);
+  await sourcePreview.evaluate(audio => { audio.pause(); audio.currentTime = 3.25; });
+  await page.waitForFunction(() => document.querySelector('svg[aria-label="Note highway"]')?.dataset.time === '3.250');
   assert.equal(await page.evaluate(() => window.audioImportProbe.beginCalls), 0, 'audition must not start the game');
   await dialog.getByRole('button', { name: 'Close song library', exact: true }).click();
   await dialog.waitFor({ state: 'hidden' });

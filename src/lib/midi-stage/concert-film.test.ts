@@ -7,7 +7,7 @@ import { withPreset } from "./feel.ts";
 import { closeTrack, cueTrack, openDoors } from "./live-performance.ts";
 import { liveBill } from "./live-set.ts";
 import { bestKey, TakeRecorder } from "./performance-take.ts";
-import { catalog } from "./songs.ts";
+import { catalog, replayArrangement } from "./songs.ts";
 import { defaultStemMix } from "./stem-mix.ts";
 import { validTake } from "./take-store.ts";
 
@@ -42,6 +42,33 @@ function recordNight() {
 }
 
 describe("latest full concert", () => {
+  it("restores the score that accompanied the captured notes before and after a rearrangement", () => {
+    const archive = archiveFilm(finishFilm(recordNight(), settings)!);
+    const track = archive.takes.findIndex(take => take.songId === "voltage-run");
+    assert.equal(archive.takes[track].arrangementVersion, 2);
+    const current = restoreFilm(archive)!.chapters[track].song;
+    assert.equal(current.arrangementVersion, 2);
+    delete archive.takes[track].arrangementVersion;
+    const previous = restoreFilm(archive)!.chapters[track].song;
+    assert.deepEqual(previous, replayArrangement(current));
+    assert.notDeepEqual(previous.parts, current.parts);
+    assert.deepEqual(previous.sections, current.sections);
+    assert.equal(previous.duration, current.duration);
+    assert.equal(previous.parts.find(p => p.id === "keys")!.notes[0].pitch, 64);
+    assert.equal(current.parts.find(p => p.id === "keys")!.notes[0].pitch, 76);
+  });
+
+  it("keeps the original accompaniment available for both earlier pocket songs", () => {
+    for (const song of catalog("standard").filter(s => ["neon-circuit", "after-hours"].includes(s.id))) {
+      const previous = replayArrangement(song);
+      assert.equal(replayArrangement(song, 2), song);
+      assert.deepEqual(previous.sections, song.sections);
+      assert.equal(previous.duration, song.duration);
+      assert.notDeepEqual(previous.parts, song.parts);
+      assert.equal(previous.parts.find(p => p.id === "keys")!.notes[0].pitch, 60);
+    }
+  });
+
   it("round trips the actual lineup, tempo, a silent song, intermissions and original stadium variation", () => {
     const original = recordNight();
     const archive = archiveFilm(finishFilm(original, settings)!);

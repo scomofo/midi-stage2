@@ -33,6 +33,13 @@
   }
   header {
     padding: 0 0 18px;
+    flex-wrap: wrap;
+  }
+  .hl-destinations {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-left: auto;
   }
   .logo {
     display: flex;
@@ -313,12 +320,18 @@
     }
   }
 
+  .hl-import,
   .studio,
   .midi {
     border: 1px solid #576073;
     background: transparent;
     font-size: 15px;
     min-height: 44px;
+  }
+  .hl-import {
+    color: var(--ink);
+    background: var(--mint);
+    border-color: var(--mint);
   }
   .studio:hover,
   .midi:hover {

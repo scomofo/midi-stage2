@@ -49,6 +49,8 @@ export type Song = {
   harmony?: Harmony[];
   /** Disambiguates best scores and rehearsals without multiplying tour credit. */
   variation?: string;
+  /** Omitted on the original edition of a score. */
+  arrangementVersion?: 2;
   arrangement?: string;
   arrangementDescription?: string;
   key?: string;

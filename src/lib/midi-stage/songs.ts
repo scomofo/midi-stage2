@@ -1,3 +1,4 @@
+import { arrangePocketSong, POCKET_SONGS, POCKET_DESCRIPTION } from "./pocket-arrangements";
 import { makeHouseLive } from "./house-encore";
 import type { Riff } from "./house-lights";
 import type { Harmony, Instrument, Part, Song } from "./types";
@@ -133,26 +134,21 @@ export function makeOpenStage(difficulty: "chill" | "standard" | "expert" = "sta
 
 export function makePocketSong(id: 0 | 1 | 2): Song {
   if (id === 2) return makeVoltageRun("standard");
-  const info = [
-    {
-      id: "neon-circuit",
-      name: "Neon Circuit",
-      subtitle: "A driving pocket. A little electricity.",
-      bpm: 112,
-      bars: 32,
-      tag: "SYNTH ROCK",
-      art: "circuit" as const,
-    },
-    {
-      id: "after-hours",
-      name: "After Hours",
-      subtitle: "Room to breathe. Space to find your groove.",
-      bpm: 88,
-      bars: 24,
-      tag: "DOWNTEMPO",
-      art: "hours" as const,
-    },
-  ][id];
+  return { ...arrangePocketSong(id), arrangementVersion: 2 };
+}
+
+// Version-one saves contain the played notes only. Rebuild the matching
+// backing parts so an older performance still fits its accompaniment.
+export function replayArrangement(song: Song, version?: 2): Song {
+  if (!song.original || song.arrangementVersion === version) return song;
+  if (song.id === "voltage-run") return makeVoltageRun(song.arrangement === "expert" || song.arrangement === "chill" ? song.arrangement : "standard", true);
+  if (song.id === "neon-circuit") return originalPocketSong(0);
+  if (song.id === "after-hours") return originalPocketSong(1);
+  return song;
+}
+
+function originalPocketSong(id: 0 | 1): Song {
+  const info = POCKET_SONGS[id];
   const beat = 60 / info.bpm;
   const parts = emptyParts();
   const add = (type: Instrument, b: number, p: number, d = 0.18, v = 100) => {
@@ -195,7 +191,7 @@ export function makePocketSong(id: 0 | 1 | 2): Song {
       { time: 16 * 4 * beat, name: "TURN IT UP" },
       { time: 24 * 4 * beat, name: "BRING IT HOME" },
     ].filter((x) => x.time < duration),
-    arrangementDescription: "Difficulty changes timing windows. The arrangement stays the same.",
+    arrangementDescription: POCKET_DESCRIPTION,
   };
 }
 

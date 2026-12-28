@@ -86,23 +86,41 @@ try {
     await frames();
   };
   const installProbe = () => page.evaluate(async () => {
-    const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
-    const { Judge, KEYS } = await import('/src/lib/midi-stage/engine.ts');
-    const probe = window.importProbe = { time: -1, audio: null, judge: null, beginCalls: 0, hitCalls: 0, keys: KEYS };
+    // Use the same modules as Studio, including Vite's live-edit suffix.
+    const loaded = path => performance.getEntriesByType('resource')
+      .find(entry => entry.name.startsWith(location.origin + path))?.name ?? path;
+    const { AudioEngine } = await import(loaded('/src/lib/midi-stage/audio.ts'));
+    const { Judge, KEYS } = await import(loaded('/src/lib/midi-stage/engine.ts'));
+    const probe = window.importProbe = {
+      time: -1, audio: null, judge: null, initCalls: 0, beginCalls: 0, hitCalls: 0, keys: KEYS, preview: null,
+    };
+    const init = AudioEngine.prototype.init;
+    AudioEngine.prototype.init = function () {
+      probe.initCalls++;
+      return init.call(this);
+    };
     const begin = AudioEngine.prototype.begin;
     AudioEngine.prototype.begin = function (options) {
+      if (options.players.length === 0) {
+        probe.preview = this;
+        return begin.call(this, options);
+      }
       probe.audio = this;
       probe.lastOptions = options;
       probe.beginCalls++;
       return begin.call(this, options);
     };
-    AudioEngine.prototype.songAt = function () { return probe.time; };
+    const songAt = AudioEngine.prototype.songAt;
+    AudioEngine.prototype.songAt = function (...args) {
+      return this === probe.preview ? songAt.apply(this, args) : probe.time;
+    };
     const tick = Judge.prototype.tick;
     Judge.prototype.tick = function (time) { probe.judge = this; return tick.call(this, time); };
     const hit = Judge.prototype.hit;
     Judge.prototype.hit = function (...args) { probe.hitCalls++; return hit.apply(this, args); };
   });
   const dialog = page.getByRole('dialog', { name: 'Your songs', exact: true });
+  const highway = dialog.locator('svg[aria-label="Note highway"]');
   const start = page.getByRole('button', { name: 'Start set', exact: true });
   const openLibrary = async (keyboard = false) => {
     phase = 'opening song library';
@@ -146,9 +164,20 @@ try {
     if (screenshotDir) await page.screenshot({ path: join(screenshotDir, name), fullPage: true });
   };
 
-  phase = 'loading stage';
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  phase = 'opening the library from House Lights';
+  await page.goto(new URL('/', url).href, { waitUntil: 'domcontentloaded' });
+  await page.locator('.hl-go:enabled').waitFor();
+  await page.getByRole('button', { name: 'Import songs', exact: true }).click();
+  await dialog.waitFor();
+  await page.waitForURL(url);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.midiPermissionRequests), 0);
+
+  phase = 'reloading Studio after closing the import link';
+  await page.reload({ waitUntil: 'domcontentloaded' });
   await hydrated();
+  assert.equal(await dialog.count(), 0, 'the one-shot import link must not reopen the library on reload');
   await installProbe();
   await openLibrary(true);
   assert.equal(await page.evaluate(() => window.importProbe.beginCalls), 0,
@@ -176,6 +205,9 @@ try {
   await upload(keysFile);
   await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).waitFor();
   await assertPreviewFocused('Imported Rehearsal');
+  await highway.waitFor();
+  assert.equal(await highway.getAttribute('data-part'), 'keys');
+  assert.equal(await page.evaluate(() => window.importProbe.initCalls), 0, 'a chart preview must start silent');
   await page.keyboard.press('Tab');
   assert.equal(await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).evaluate((button) => document.activeElement === button), true,
     'the next Tab after the preview heading must reach Add to setlist');
@@ -265,6 +297,21 @@ try {
     'raw MIDI preview must retain both keys chord notes');
   assert.match(await dialog.locator('dt').filter({ hasText: /^Bass$/ }).locator('..').locator('dd').innerText(), /^1 notes?$/,
     'raw MIDI preview must keep the bass channel in its own part');
+  phase = 'switching and auditioning MIDI highways';
+  await highway.waitFor();
+  const playAs = dialog.getByRole('combobox', { name: 'Play as', exact: true });
+  for (const part of ['bass', 'keys']) {
+    await playAs.selectOption(part);
+    assert.equal(await highway.getAttribute('data-part'), part, 'the highway must follow the playable part');
+  }
+  assert.equal(await page.evaluate(() => window.importProbe.initCalls), 0,
+    'selecting a file or switching highways must not initialize audio');
+  await dialog.getByRole('button', { name: 'Play highway', exact: true }).click();
+  await page.waitForFunction(() => window.importProbe.preview?.running);
+  await dialog.getByRole('button', { name: 'Pause highway', exact: true }).click();
+  await page.waitForFunction(() => !window.importProbe.preview.running);
+  assert.equal(await page.evaluate(() => window.importProbe.beginCalls), 0,
+    'preview playback must leave the game transport stopped');
   await add('Pocket MIDI');
   assert.ok(await page.getByRole('button', { name: /^Keys .* key$/ }).count() > 0,
     'raw MIDI must enter the playable setlist');
@@ -308,6 +355,15 @@ try {
   });
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.getByRole('button', { name: 'Reset set', exact: true }).click();
+
+  phase = 'taking a selected bass highway into the game';
+  await openLibrary();
+  await upload(midiFile('Pocket MIDI.mid'));
+  await playAs.selectOption('bass');
+  await add('Pocket MIDI');
+  assert.ok(await page.getByRole('button', { name: /^Bass .* key$/ }).count() > 0);
+  assert.equal(await page.getByRole('button', { name: /^Keys .* key$/ }).count(), 0,
+    'the selected highway must replace the previous keys player');
 
   await openLibrary();
   await upload(midiFile('Bass Line.mid', false));

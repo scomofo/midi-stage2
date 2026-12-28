@@ -25,6 +25,9 @@ The riff strip replaces Overdrive for this song. The latest live riff and setup
 stay in this browser when storage is available. Each variation has its own
 personal best and they share one set of tour stars.
 
+Choose **Import songs** on the opening screen to build a note highway from a
+file on your computer. The same button sits above the Studio setlist.
+
 **Open Studio** or **/studio** goes straight to the full setlist, practice,
 imports, instrument routing and saved setup. The **House Lights** link at the
 top of Studio returns to the opener when a set is stopped. Connect MIDI once
@@ -388,8 +391,17 @@ the real-string arrangement and the existing songs.
 
 ## Imported songs
 
-Choose **Import songs** in the setlist, select a file, review the detected parts
-and warnings, then choose **Add to setlist**. Nothing starts until you press Start.
+From the opening screen or Studio, choose **Import songs**. Drop in one file.
+For MIDI, choose **Play as** when the song has several parts. Press **Listen**
+to hear the band and watch your part, or drag the slider to check a passage.
+The keys under the strike line are the ones to press. **Add to setlist**
+loads your selection. Press **Start set** when you're ready to play.
+
+For a recording, start with **Rhythm**. The highway follows the original
+audio player, including when you seek. Choose an instrument draft for more
+detail. Use **Preview note highway** to check the applied edits. On drums,
+simultaneous hits on one pad count once and the backing keeps both sounds.
+
 The importer reports checking, decoding and rhythm-analysis progress. Close the
 library to cancel; long analysis yields so the controls remain responsive.
 
