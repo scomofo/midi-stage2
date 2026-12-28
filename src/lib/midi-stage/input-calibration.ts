@@ -56,6 +56,7 @@ export function analyzeTaps(firstBeat: number, taps: readonly number[]): TapAnal
 
 export type InputOffsets = Record<string, number>;
 export const KEYBOARD_ID = "keyboard";
+export const GAMEPAD_ID = "gamepad";
 export const INPUT_OFFSETS_KEY = "midi-stage/input-offsets/v1";
 const MIDI_PREFIX = "midi:";
 
@@ -67,7 +68,7 @@ function validOffsets(value: unknown): InputOffsets {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const offsets: InputOffsets = {};
   for (const [id, ms] of Object.entries(value)) {
-    if (id !== KEYBOARD_ID && !(id.startsWith(MIDI_PREFIX) && id.slice(MIDI_PREFIX.length).trim())) continue;
+    if (id !== KEYBOARD_ID && id !== GAMEPAD_ID && !(id.startsWith(MIDI_PREFIX) && id.slice(MIDI_PREFIX.length).trim())) continue;
     if (Number.isInteger(ms) && ms !== 0 && Math.abs(ms) <= MAX_OFFSET_MS) offsets[id] = ms;
   }
   return offsets;

@@ -8,7 +8,7 @@
 | 2 | More accurate highways for imported songs | Implemented, awaiting player feedback |
 | 3 | Band performance, crowd reactions and feedback on player timing | Implemented, awaiting player feedback |
 | 4 | Career progression and reasons to revisit venues | Implemented, awaiting player feedback |
-| 5 | Final controller, accessibility and performance checks | Next |
+| 5 | Final controller, accessibility and performance checks | Desktop changes implemented, physical controller playtest pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -66,3 +66,26 @@ can find both the next venue and the return show. Try the two-key part of
 **Basement Tapes** on Chill. Ask the player to add the new song to a live
 bill, then restore the career in a second browser. Check that the first
 pass, earned songs and band memories survive the transfer.
+
+## 5. Desktop controls and readability
+
+One [standard gamepad](../README.md#play-with-a-controller) can play the
+opening riff and an assigned Studio part. Soundcheck shows incoming buttons
+and stores a separate timing offset. High contrast works with each lighting
+preset. Keyboard navigation covers Soundcheck, World Tour, The room and
+Your songs. The [piano guide](performance-hud.md#long-songs-and-idle-previews)
+now looks up the nearby notes and sounding holds on long imports.
+
+The browser tests simulate controller input. Complete these checks on hardware
+before signing off the desktop release.
+
+- Try one wired and one Bluetooth controller. Check the labels, both analog
+  triggers and the timing offset at 75% and 100% tempo. Unplug during a hold,
+  reconnect and resume. Check for stuck notes and unintended attacks.
+- Play First Rehearsal and Backline Drive · Arcade. Ask a player to identify
+  the next lane and distinguish a missed hold from a completed one using Calm
+  and Arena, with high contrast on and off.
+- With only a keyboard, enable sound, restore a tour and cancel removal of an
+  imported song. Verify the return focus with a desktop screen reader.
+- Measure frame times on a lower-spec desktop during a dense four-part import.
+  Include a seek, a long sustain, a band entrance and an Overdrive burst.

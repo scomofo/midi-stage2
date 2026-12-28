@@ -27,6 +27,26 @@ The **Boost active** label remains visible even when [stage lights](concert-grap
 are disabled. Overdrive cannot start during count-in, autoplay, pause or an
 existing boost. The shortcut ignores repeated presses and respects focused
 forms and dialogs. **Enter** keeps its transport and focused-control behavior.
+On a gamepad, use **View** or **Share** for Overdrive.
+
+## Long songs and idle previews
+
+The piano guide indexes the latest note release in blocks of 32 notes.
+This lets it skip past sections while still finding a sustained note after
+a seek. Upcoming pitches and current harmony use the sorted score times.
+The index belongs to the note array, so a practice slice gets its own.
+
+In a synthetic 60,000-note chart with 20,000 chords and a full-song sustain,
+one guide update at 2,400 seconds read 204 timestamps after indexing. The
+original full scans read 199,202. These counts measure lookup work only.
+The first lookup builds the index. Run the piano window tests in
+`src/lib/midi-stage/engine.test.ts` to check the results and read budget.
+
+During play the stage draws on every animation frame. Idle previews wait
+at least 32 ms between draws, or 80 ms while paused or with reduced motion.
+Behind the library or finder the interval is 150 ms. Active input feedback
+and room adjustments bypass this delay. Gamepad polling sleeps when no
+standard controller is available.
 
 ## Pause and results
 

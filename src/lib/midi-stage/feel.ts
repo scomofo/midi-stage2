@@ -35,6 +35,7 @@ export type Feel = {
   tour?: boolean;
   camera?: boolean;
   gradeSounds?: boolean;
+  highContrast?: boolean;
   preset: FeelPreset | "custom";
   shake: number;
   hitsShake: boolean;
@@ -142,8 +143,17 @@ export function matchFeelPreset(feel: Omit<Feel, "preset">): FeelPreset | "custo
   return "custom";
 }
 
-export function withPreset(name: FeelPreset): Feel {
-  return { preset: name, ...FEEL_PRESETS[name] };
+export function withPreset(name: FeelPreset, previous?: Feel): Feel {
+  const next = { preset: name, ...FEEL_PRESETS[name] };
+  // A lighting preset shouldn't change how someone reads or hears the chart.
+  if (!previous) return next;
+  return {
+    ...next,
+    tour: previous.tour !== false,
+    camera: previous.camera !== false,
+    gradeSounds: previous.gradeSounds,
+    highContrast: previous.highContrast,
+  };
 }
 
 export function loadFeel(): Feel {
@@ -164,6 +174,7 @@ export function parseFeel(parsed: Partial<Feel>): Feel {
     tour: parsed.tour !== false,
     camera: parsed.camera !== false,
     gradeSounds: parsed.gradeSounds === true,
+    highContrast: parsed.highContrast === true,
     shake: clamp01(Number(parsed.shake ?? house.shake)),
     juice: clamp01(Number(parsed.juice ?? house.juice)),
     bloom: clamp01(Number(parsed.bloom ?? house.bloom)),

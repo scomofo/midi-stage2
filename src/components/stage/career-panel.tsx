@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Save } from "lucide-react";
+import { bindDrawerFocus } from "./drawer-focus";
 import { ReturnShows } from "./return-shows";
 import { TourSave } from "./tour-save";
 import { RETURN_SHOWS } from "@/lib/midi-stage/return-shows";
@@ -105,12 +106,11 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
   const destination = booking && VENUES.find(v => v.id === booking.venueId);
   const panel = useRef<HTMLDivElement>(null);
 
+  const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    const trigger = document.activeElement;
-    panel.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
-    return () => {
-      if (trigger instanceof HTMLElement) trigger.focus({ preventScroll: true });
-    };
+    if (!panel.current) return;
+    const trigger = document.querySelector<HTMLElement>('[aria-label="World Tour Career"]');
+    return bindDrawerFocus(panel.current, trigger, () => close.current?.click());
   }, []);
 
   return (
@@ -120,19 +120,6 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
       role="dialog"
       aria-modal="true"
       aria-labelledby="tour-heading"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          onClose();
-        }
-        if (event.key !== "Tab") return;
-        const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled");
-        const first = buttons[0], last = buttons[buttons.length - 1];
-        if (event.target === (event.shiftKey ? first : last)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first)?.focus();
-        }
-      }}
     >
       <header className="tour-heading">
         <div>
@@ -153,7 +140,7 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
             <dd>{data.totalScore.toLocaleString()}</dd>
           </div>
         </dl>
-        <Button size="icon" variant="ghost" aria-label="Close World Tour" onClick={onClose}>
+        <Button ref={close} size="icon" variant="ghost" aria-label="Close World Tour" aria-keyshortcuts="Escape" onClick={onClose}>
           <X size={20} />
         </Button>
       </header>

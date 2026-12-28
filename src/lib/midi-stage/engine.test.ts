@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { approachingPitches, defaultPlayers, expectedPitches, Judge, laneForPitch, makeChart } from "./engine.ts";
+import { approachingPitches, currentHarmony, defaultPlayers, expectedPitches, Judge, laneForPitch, makeChart } from "./engine.ts";
+import { practiceSong } from "./practice.ts";
 import { makeOpenStage } from "./songs.ts";
 import type { Instrument, Note, Player, Song } from "./types.ts";
 
@@ -14,6 +15,77 @@ function fixture(notes: Note[], type: Instrument = "keys"): Song {
 function note(time: number, pitch: number, duration = 1, velocity = 80): Note {
   return { time, pitch, duration, velocity };
 }
+
+describe("piano and harmony windows", () => {
+  const keys = player("keys");
+  const chord = (time: number, roman: string) => ({ time, name: "C", roman, duration: 1 });
+
+  it("matches the complete score across seeks, exact attack and release boundaries, and practice slices", () => {
+    const notes = Array.from({ length: 276 }, (_, i) =>
+      note(Math.floor(i / 3) * 0.125, 40 + i % 16, i % 51 === 0 ? 4.5 : i % 2 ? 0.02 : 0.38));
+    const full = { ...fixture(notes), harmony: [chord(1, "I"), chord(1, "V"), chord(3, "IV")] };
+    const slice = practiceSong(full, { id: "a", name: "A", start: 1.25, end: 3.5 });
+    for (const song of [full, slice, fixture([])]) {
+      const source = song.parts[0]!.notes;
+      const times = source.flatMap(n => [n.time - 0.04, n.time, n.time + Math.max(0.12, n.duration)]);
+      for (const t of [13, 0, -1, 1, 0.96, 2.25, ...times.reverse()]) {
+        const sounding = source.filter(n => t >= n.time - 0.04 && t <= n.time + Math.max(n.duration, 0.12));
+        assert.deepEqual(expectedPitches(song, t, keys), sounding.map(n => n.pitch));
+        for (const look of [0.04, 0.55, 1.25]) {
+          const incoming = source.filter(n => n.time > t + 0.04 && n.time <= t + look);
+          assert.deepEqual(approachingPitches(song, t, keys, look), incoming.map(n => n.pitch));
+        }
+        assert.equal(currentHarmony(song, t), song.harmony?.filter(h => h.time <= t).at(-1) ?? null);
+      }
+    }
+  });
+
+  it("keeps the first nearby harmony for each chord, excluding markers exactly 80 ms away", () => {
+    const starts = [0, 0.08, 0.12, 1, 1.25, 1.5, 3];
+    const harmony = [chord(0, "I"), chord(0.08, "IV"), chord(0.08, "V"), chord(1.06, "vi"), chord(2.97, "ii")];
+    const song = { ...fixture(starts.flatMap(t => [note(t, 60), note(t, 64), note(t, 67)])), harmony };
+    const chart = makeChart(song, keys);
+    assert.equal(chart.notes.length, 3 * starts.length);
+    for (const n of chart.notes) {
+      assert.equal(n.roman, harmony.find(h => Math.abs(h.time - n.time) < 0.08)?.roman);
+    }
+    assert.equal(currentHarmony(song, 0.08)?.roman, "V", "the live chord uses the last marker at the playhead");
+  });
+
+  it("bounds the work after indexing 60,000 notes even with a hold spanning the entire chart", () => {
+    let reads = 0;
+    const notes = Array.from({ length: 60000 }, (_, i) => ({
+      ...note(i / 20, i === 0 ? 36 : 60, i === 0 ? 3000 : 0.03),
+      get time() { reads++; return i / 20; },
+    }));
+    const harmony = Array.from({ length: 20000 }, (_, i) => ({
+      ...chord(i / 8, "I"),
+      get time() { reads++; return i / 8; },
+    }));
+    const song = { ...fixture(notes), harmony, duration: 3000 };
+    expectedPitches(song, 0, keys);
+    for (const t of [2400, 45, 1500]) {
+      reads = 0;
+      assert.deepEqual(expectedPitches(song, t, keys), [36, 60, 60, 60]);
+      assert.equal(approachingPitches(song, t, keys).length, 11);
+      assert.equal(currentHarmony(song, t), harmony[t * 8]);
+      assert.ok(reads < 250, `read ${reads} timestamps at ${t} seconds`);
+    }
+  });
+
+  it("walks harmony once while building a dense chord chart", () => {
+    let reads = 0;
+    const harmony = Array.from({ length: 500 }, (_, i) => ({
+      ...chord(i / 10, "V"),
+      get time() { reads++; return i / 10; },
+    }));
+    const notes = harmony.flatMap((_, i) => [note(i / 10, 60), note(i / 10, 64), note(i / 10, 67)]);
+    const chart = makeChart({ ...fixture(notes), harmony, duration: 51 }, keys);
+    assert.equal(chart.notes.length, 1500);
+    assert.ok(chart.notes.every(n => n.roman === "V"));
+    assert.ok(reads <= harmony.length * 3, `read ${reads} harmony timestamps`);
+  });
+});
 
 it("remembers successful Overdrive activation after it expires", () => {
   const chart = makeChart(fixture([note(1, 60)]), player("keys"));

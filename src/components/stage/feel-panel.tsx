@@ -161,7 +161,7 @@ export function FeelPanel({
                 type="button"
                 aria-pressed={active}
                 onClick={() => {
-                  onChange({ ...withPreset(name), tour: feel.tour !== false, camera: feel.camera !== false, gradeSounds: feel.gradeSounds });
+                  onChange(withPreset(name, feel));
                   onPreview("perfect");
                 }}
                 className={cn(
@@ -188,6 +188,16 @@ export function FeelPanel({
             Your system asked for less motion. Sparks and shake stay off.
           </p>
         ) : null}
+
+        <label className="room-scenery">
+          <span>
+            <strong>High-contrast highway</strong>
+            <small id="room-contrast-help">Bright notes, striped holds and a white strike line on dark lanes.</small>
+          </span>
+          <input type="checkbox" aria-label="High-contrast highway" aria-describedby="room-contrast-help"
+            checked={feel.highContrast === true}
+            onChange={(event) => patch({ highContrast: event.target.checked })} />
+        </label>
 
         <div className="grid grid-cols-2 gap-3 rounded-lg bg-surface px-3 py-3 shadow-[0_0_0_1px_rgba(239,232,220,0.08)]">
           <LiveMeter label="LIVE BLOOM" value={live.bloom} tone="accent" />

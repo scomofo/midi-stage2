@@ -8,11 +8,13 @@ import type {
   JudgeResult,
   JudgeStats,
   Lane,
+  Note,
   Player,
   Song,
 } from "./types";
 import { INSTRUMENTS } from "./types";
 import { LABELS } from "./songs";
+import { preceding } from "./concert-cues";
 
 export const PC = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
 
@@ -219,13 +221,20 @@ export function makeChart(song: Song, player: Player, start = 0, end = song.dura
       list.push(n);
       grouped.set(key, list);
     }
+    // Groups and harmony are both in onset order. Keep the first match in
+    // the open 80 ms window, even when several chords share a timestamp.
+    const harmony = song.harmony ?? [];
+    let chord = 0;
     for (const group of grouped.values()) {
       if (group.length < 2) continue;
       const pitches = group.map((n) => n.pitch);
       const name = chordName(pitches);
       if (!name && !fretStrum && !strings) continue;
       const laneIds = [...new Set(group.map((n) => n.lane))];
-      const roman = song.harmony?.find((h) => Math.abs(h.time - group[0]!.time) < 0.08)?.roman;
+      const time = group[0]!.time;
+      while (chord < harmony.length && time - harmony[chord]!.time >= 0.08) chord++;
+      const target = harmony[chord];
+      const roman = target && Math.abs(target.time - time) < 0.08 ? target.roman : undefined;
       for (const n of group) {
         n.chord = true;
         n.name = name ?? undefined;
@@ -684,30 +693,66 @@ export function formatTime(t: number) {
   return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`;
 }
 
+// A held bass note may start thousands of piano attacks before the playhead.
+// Index the latest release per block, then per pair of blocks, so a single
+// long sustain doesn't force a scan of every note that followed it. The
+// immutable score and each practice slice own their own sorted note arrays.
+const PIANO_BLOCK = 32;
+const pianoTails = new WeakMap<readonly Note[], Float64Array>();
+const releaseTime = (note: Note) => note.time + Math.max(note.duration, 0.12);
+
+function releaseIndex(notes: readonly Note[]) {
+  const cached = pianoTails.get(notes);
+  if (cached) return cached;
+  let leaves = 1;
+  while (leaves * PIANO_BLOCK < notes.length) leaves *= 2;
+  const tails = new Float64Array(2 * leaves).fill(-Infinity);
+  for (let i = 0; i < notes.length; i++) {
+    const leaf = leaves + Math.floor(i / PIANO_BLOCK);
+    tails[leaf] = Math.max(tails[leaf]!, releaseTime(notes[i]!));
+  }
+  for (let i = leaves - 1; i > 0; i--) tails[i] = Math.max(tails[2 * i]!, tails[2 * i + 1]!);
+  pianoTails.set(notes, tails);
+  return tails;
+}
+
 export function expectedPitches(song: Song, t: number, player: Player): number[] {
   if (song.matching === "rhythm") return [];
-  const part = sourceFor(song, player);
-  const window = 0.12;
-  return part.notes.filter((n) => t >= n.time - 0.04 && t <= n.time + Math.max(n.duration, window)).map((n) => n.pitch);
+  const { notes } = sourceFor(song, player);
+  const tails = releaseIndex(notes);
+  const pitches: number[] = [];
+  function visit(node: number, start: number, size: number) {
+    if (start >= notes.length || t > tails[node]! || t < notes[start]!.time - 0.04) return;
+    if (size > PIANO_BLOCK) {
+      visit(2 * node, start, size / 2);
+      visit(2 * node + 1, start + size / 2, size / 2);
+      return;
+    }
+    const end = Math.min(notes.length, start + size);
+    for (let i = start; i < end; i++) {
+      const note = notes[i]!;
+      if (t < note.time - 0.04) break;
+      if (t <= releaseTime(note)) pitches.push(note.pitch);
+    }
+  }
+  visit(1, 0, tails.length / 2 * PIANO_BLOCK);
+  return pitches;
 }
 
 export function approachingPitches(song: Song, t: number, player: Player, look = 0.55): number[] {
   if (song.matching === "rhythm") return [];
-  const part = sourceFor(song, player);
-  return part.notes.filter((n) => n.time > t + 0.04 && n.time <= t + look).map((n) => n.pitch);
+  const { notes } = sourceFor(song, player);
+  const pitches: number[] = [];
+  for (let i = preceding(notes, t + 0.04) + 1; i < notes.length && notes[i]!.time <= t + look; i++) {
+    pitches.push(notes[i]!.pitch);
+  }
+  return pitches;
 }
 
 export function currentHarmony(song: Song, t: number) {
-  if (!song.harmony?.length) return null;
-  let found: Harmony | null = null;
-  for (const h of song.harmony) {
-    if (h.time <= t) found = h;
-    else break;
-  }
-  return found;
+  const harmony = song.harmony;
+  return harmony?.[preceding(harmony, t)] ?? null;
 }
-
-type Harmony = NonNullable<Song["harmony"]>[number];
 
 export function stars(accuracy: number) {
   if (accuracy >= 97) return 5;

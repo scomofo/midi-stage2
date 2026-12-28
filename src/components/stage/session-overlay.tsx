@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, type CSSProperties } from "react";
 import { Activity, ArrowLeft, ArrowRight, Cable, Check, Crosshair, Disc3, Eye, Film, Keyboard, Lock, Pause, Play, RotateCcw, Star, Trophy } from "lucide-react";
 import type { Take } from "@/lib/midi-stage/performance-take";
 import { Button } from "@/components/ui/button";
+import { Gamepad2 } from "lucide-react";
 import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
 import type { PracticeRecommendation } from "@/lib/midi-stage/practice-recommendation";
@@ -155,6 +156,7 @@ type SessionOverlayProps = {
   bestTake?: Take | null;
   onWatch?: (take: Take) => void;
   controls: { label: string; keys: string[] }[];
+  gamepad?: { layout: readonly string[]; part: string; labels: string[] };
   onStart: () => void;
   onDemo: () => void;
   onRestart: () => void;
@@ -358,8 +360,22 @@ function RecommendedPractice({
   );
 }
 
-function KeyGuide({ controls, rhythm, guitarMode, realGuitar }: Pick<SessionOverlayProps, "controls" | "rhythm" | "guitarMode" | "realGuitar">) {
+function KeyGuide({ controls, rhythm, guitarMode, realGuitar, gamepad }: Pick<SessionOverlayProps, "controls" | "rhythm" | "guitarMode" | "realGuitar" | "gamepad">) {
   if (realGuitar) return null;
+  if (gamepad && gamepad.labels.length) return (
+    <div className="session-controls" aria-label="Gamepad controls">
+      <div className="session-controls-heading"><Gamepad2 size={18} className="text-accent" aria-hidden /> Gamepad · {gamepad.part}</div>
+      <div className="session-control-row">
+        <span>{guitarMode ? "Hold frets" : "Left to right"}</span>
+        <div className="session-keys">{gamepad.labels.map(label => <kbd key={label}>{label}</kbd>)}</div>
+      </div>
+      <p className="session-footnote">{guitarMode && "Strum with ↑ or ↓. "}{gamepad.layout[9]} starts or pauses. {gamepad.layout[8]} activates Overdrive.</p>
+      <details className="mt-2">
+        <summary className="text-sm text-muted">Keyboard controls</summary>
+        <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
+      </details>
+    </div>
+  );
   if (guitarMode) return (
     <div className="session-controls" aria-label="Your guitar controls">
       <div className="session-controls-heading"><Keyboard size={14} aria-hidden="true" /> Frets, then strum</div>
@@ -430,6 +446,7 @@ export function SessionOverlay({
   bestTake,
   onWatch,
   controls,
+  gamepad,
   onStart,
   onDemo,
   onRestart,
@@ -451,7 +468,8 @@ export function SessionOverlay({
   const chapter = isResults && results.tour?.platinum ? VENUES.length
     : isResults && results.tour?.cleared ? VENUES.indexOf(venue) : null;
   const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
-  const gigInstructions = keysMidi === "ready"
+  const gigInstructions = gamepad ? `Play ${gamepad.labels.join(" and ")} at the strike line. Hold long notes and listen for the guitar to answer.`
+    : keysMidi === "ready"
     ? "Play E or G in any octave at the strike line. Hold long notes through the tail. Listen for the guitar to answer."
     : keysMidi === "unassigned"
       ? "Press A or S at the strike line and hold long notes. To play MIDI, choose a Keys input in Soundcheck."
@@ -727,7 +745,7 @@ export function SessionOverlay({
                 ? "Your place is saved. Resume when you’re ready, with the matching frets held before your next strum."
                 : "Your place is saved. Pick up the groove when you’re ready."}
             </p>
-            <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
+            <KeyGuide controls={controls} gamepad={gamepad} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
             {scoredGuitar && !realGuitar ? <p className="session-footnote">Guitar uses the shown strings and frets and needs guitar MIDI for scoring. Assign each instrument's MIDI input in Soundcheck, or turn guitar off to play the other parts with keys.</p> : null}
             <div className="session-actions">
               <Button type="button" onClick={needsGuitarMidi && !demo ? onConnectGuitar : onStart} disabled={busy || guitarConnecting} data-session-primary>
@@ -766,14 +784,18 @@ export function SessionOverlay({
                   ? "Six lanes, six strings. Play the fret number as it crosses the strike line; 0 means an open string. Let long notes ring."
                   : guitarMode
                   ? "Hold every fret in the gem, then strum as it crosses the strike line. Frets choose the shape; only a strum scores. Keep holding through long tails."
+                  : rhythm && gamepad
+                  ? `Tap ${gamepad.labels[0]} once as each gem crosses the strike line. No holds needed.`
                   : rhythm
                   ? "Tap once per gem as it crosses the strike line. Use your mapped key, tap the HIT pad, or play any MIDI note. No holds needed."
                   : openingGig
                   ? gigInstructions
+                  : gamepad
+                  ? "Press the button shown under each lane as the gem crosses the strike line. Hold long notes to the end."
                   : "Hit each gem as it crosses the strike line. Hold long notes to the end. You can use keys, MIDI, or tap the lanes."}
               </p>
             </>}
-            <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
+            <KeyGuide controls={controls} gamepad={gamepad} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
             {scoredGuitar && !realGuitar ? <p className="session-footnote">Guitar needs a separate MIDI assignment in Soundcheck for pitch scoring. Turn guitar off to play the other parts with keys, or watch the whole band without scoring.</p> : null}
             <div className="session-actions">
               <Button type="button" onClick={needsGuitarMidi ? onConnectGuitar : onStart} disabled={busy || guitarConnecting} data-session-primary>

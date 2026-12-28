@@ -41,6 +41,41 @@ or in a new tab, click **Connect MIDI** again.
 
 See the [desktop playtest guide](docs/first-show.md) for the two reply modes and checks.
 
+## Play with a controller
+
+Connect one standard gamepad, focus the window and press a face button to
+wake it. Click **Start take** once for sound in House Lights. Play the low
+note with the bottom face button and the high note with the right one.
+
+In Studio, open **Soundcheck**. Check the live diagram and pick letters or
+symbols to match your controller. **Auto** plays Keys if enabled, then the
+first available part. You can assign one active part or choose **Off**.
+For timing, choose **Calibrate timing → Gamepad**, listen to four clicks,
+then tap the bottom face button on each of the next eight. This profile
+is shared by gamepads and kept separate from the keyboard and MIDI inputs.
+
+| Action | Letter buttons | Symbol buttons |
+| --- | --- | --- |
+| First Rehearsal, left and right lanes | A, B | ×, ○ |
+| Standard lanes in order | A B X Y LB RB LT RT | × ○ □ △ L1 R1 L2 R2 |
+| Extra lanes 9–12 | ← ↑ ↓ → | ← ↑ ↓ → |
+| Arcade guitar frets 1–5 | LB LT RB RT A | L1 L2 R1 R2 × |
+| Strum while holding the frets | ↑ or ↓ | ↑ or ↓ |
+| Start, pause, resume or play again | Menu | Options |
+| Activate Overdrive at 30% | View | Share |
+| Previous or next song before a set | L3 or R3 | L3 or R3 |
+
+Use keyboard or mouse for setup and menus. The first connected standard
+controller stays assigned until it disconnects. If it was in use, the set
+pauses. Reconnect, release any held buttons, then resume. Use keyboard or
+MIDI for chords requiring opposite D-pad directions. Six-string scoring
+still requires MIDI pitches. Pick **Backline Drive · Arcade** to use frets.
+
+Choose **The room → High-contrast highway** for an opaque lane surface,
+outlined targets and a bright strike line. Lighting presets keep this choice.
+Combine it with **Calm** for less motion. Use Tab and Shift+Tab in drawers.
+Escape closes the current dialog and returns focus to the previous control.
+
 ## World Tour
 
 Start in **The Rehearsal Garage**. Earn at least three stars on a full song
@@ -292,6 +327,8 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |
 | `npm run test:setup` | Soundcheck, MIDI routing and saved-setup browser regression |
+| `npm run test:gamepad` | Standard gamepad, input timing, contrast, scored holds and reconnection |
+| `npm run test:drawer-focus` | Desktop keyboard navigation, nested dialogs and focus recovery |
 | `npm run test:calibration` | Desktop timing check, MIDI profiles, corrected scoring and holds |
 | `npm run test:imports` | Chart/MIDI import, playback, saved songs and mobile regression |
 | `npm run test:audio` | Real WAV/MP3/FLAC import, backing playback, storage and rhythm-input regression |

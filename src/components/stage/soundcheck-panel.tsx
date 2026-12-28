@@ -1,5 +1,5 @@
 import { Drum, Guitar, Piano, AudioLines, Check, Music2, Plug, Volume2, VolumeX, X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import type { MidiRoute, MidiRoutes } from "@/lib/midi-stage/midi-routing";
 import type { Instrument, Player } from "@/lib/midi-stage/types";
@@ -50,18 +50,39 @@ export function SoundcheckPanel({
   onRouteChange,
   onClose,
 }: SoundcheckPanelProps) {
+  const panel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const trigger = document.getElementById("soundcheck-trigger");
+    const region = panel.current;
+    if (!region || !trigger) return;
+    return () => {
+      // This warmup is inline. Leave focus alone if the player moved to the piano.
+      if (region.contains(document.activeElement)) trigger.focus();
+    };
+  }, []);
+
   return (
     <section
+      ref={panel}
       id="soundcheck-panel"
       aria-labelledby="soundcheck-title"
       className="my-4 min-w-0 rounded-2xl border border-border bg-surface p-4 text-fg sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="soundcheck-title" tabIndex={-1} className="stage-panel-title">
+          <h2
+            id="soundcheck-title"
+            tabIndex={-1}
+            aria-describedby="soundcheck-help"
+            className="stage-panel-title"
+            onKeyDown={event => {
+              // A second Enter while reading the instructions must not start a scored set.
+              if (event.key === "Enter") event.stopPropagation();
+            }}
+          >
             Soundcheck
           </h2>
-          <p className="mt-1 text-sm leading-relaxed text-muted">
+          <p id="soundcheck-help" className="mt-1 text-sm leading-relaxed text-muted">
             Warm up without scoring. Check each part before you start the set.
           </p>
         </div>
@@ -71,6 +92,7 @@ export function SoundcheckPanel({
           size="icon"
           className="shrink-0"
           aria-label="Close soundcheck"
+          aria-keyshortcuts="Escape"
           onClick={onClose}
         >
           <X className="size-5" aria-hidden="true" />
@@ -78,13 +100,17 @@ export function SoundcheckPanel({
       </div>
 
       <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+        {/* Keep focus on the action during async setup. A disabled button
+            would drop focus to the page, where Enter starts a scored set. */}
         <Button
           type="button"
           variant={audioReady ? "secondary" : "primary"}
-          className="shrink-0"
-          disabled={audioReady || unlocking || !canPractice}
+          className="shrink-0 aria-disabled:pointer-events-none aria-disabled:opacity-55"
+          disabled={!canPractice}
+          aria-disabled={audioReady || unlocking || !canPractice}
+          tabIndex={audioReady ? -1 : undefined}
           aria-busy={unlocking}
-          onClick={onEnableSound}
+          onClick={audioReady || unlocking ? undefined : onEnableSound}
         >
           {audioReady ? (
             <Check className="size-4" aria-hidden="true" />
@@ -136,10 +162,10 @@ export function SoundcheckPanel({
           <Button
             type="button"
             variant="secondary"
-            className="shrink-0"
-            disabled={connecting}
+            className="shrink-0 aria-disabled:pointer-events-none aria-disabled:opacity-55"
+            aria-disabled={connecting}
             aria-busy={connecting}
-            onClick={onConnect}
+            onClick={connecting ? undefined : onConnect}
           >
             <Plug className="size-4" aria-hidden="true" />
             {connecting ? "Connecting…" : "Connect MIDI"}

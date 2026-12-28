@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, AudioLines, Pause, Piano, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { useStageMidi } from "./use-stage-midi";
+import { useGamepad } from "./use-gamepad";
+import { MENU, PAD_LABELS } from "@/lib/midi-stage/gamepad";
 import { HouseSession, openingFrame, type HouseFrame } from "@/lib/midi-stage/house-session";
 import { rememberHouseTake } from "@/lib/midi-stage/house-encore";
 import {
@@ -122,7 +124,7 @@ const PITCHES = ["rest", "E", "G"] as const;
 function instructions(
   { status, step, take, error, saved }: HouseFrame,
   comparison: boolean,
-  [, low, high]: typeof SHORTCUTS | typeof PITCHES,
+  [, low, high]: readonly string[],
 ) {
   const bar = Math.floor(step / 8);
   const demo = take.mode === "demo";
@@ -320,7 +322,27 @@ export function HouseLights({
     (running || paused) && (step < BREAK || (step >= ANSWER && step < CADENCE)) ? step % 8 : -1;
   const [comparison, setComparison] = useState(false);
   const fixedReply = take.reply === "fixed" && done;
-  const labels = midi.connected ? PITCHES : SHORTCUTS;
+  const padUsed = useRef(false);
+  const gamepad = useGamepad({
+    buttons(down) {
+      if (!initialized || gamepad.settings.route === "off" || !down || status === "starting") return;
+      // A gamepad event alone may not unlock a browser audio context.
+      if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+      if (down & (1 << MENU)) {
+        padUsed.current = true;
+        mainAction();
+      } else if (down & 3) {
+        padUsed.current = true;
+        tap(down & 1 ? 1 : 2);
+      }
+    },
+    disconnect() {
+      if (padUsed.current) session.current?.pause();
+      padUsed.current = false;
+    },
+  });
+  const pad = gamepad.status === "ready" && gamepad.settings.route !== "off" ? PAD_LABELS[gamepad.settings.layout] : null;
+  const labels = pad ? ["rest", pad[0], pad[1]] : midi.connected ? PITCHES : SHORTCUTS;
   const [cue, heading, hint] = instructions(frame, comparison, labels);
   const feature =
     step < WARM_UP
@@ -434,7 +456,7 @@ export function HouseLights({
                     }}
                   >
                     {labels[key]}
-                    <span>{midi.connected ? `Key ${shortcut}` : `${pitch}4`}</span>
+                    <span>{pad ? `${pitch}4 · Key ${shortcut}` : midi.connected ? `Key ${shortcut}` : `${pitch}4`}</span>
                   </button>
                 );
               })}
@@ -506,7 +528,7 @@ export function HouseLights({
           <div className="midi-info">
             <span role="status">
               {midi.error ||
-                (midi.connected
+                (pad ? `Gamepad · ${pad[0]} and ${pad[1]} play E and G · ${running ? pad[9] + " pauses" : paused ? pad[9] + " resumes" : "Click Start take for sound"}` : midi.connected
                   ? "MIDI live · Play E and G in any octave"
                   : midi.connecting
                     ? "Waiting for permission…"

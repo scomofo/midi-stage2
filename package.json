@@ -22,6 +22,8 @@
     "test:first-show": "node scripts/first-show-regression.mjs",
     "test:career": "node scripts/career-regression.mjs",
     "test:calibration": "node scripts/calibration-regression.mjs",
+    "test:gamepad": "node scripts/gamepad-regression.mjs",
+    "test:drawer-focus": "node scripts/drawer-focus-regression.mjs",
     "test:concert": "node scripts/concert-regression.mjs",
     "test:live-set": "node scripts/live-set-regression.mjs",
     "test:replay": "node scripts/replay-regression.mjs",

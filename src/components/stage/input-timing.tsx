@@ -3,7 +3,7 @@ import { Check, ChevronDown, Timer, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { AudioEngine } from "@/lib/midi-stage/audio";
 import {
-  analyzeTaps, BEAT_SECONDS, COUNT_IN, KEYBOARD_ID, MAX_OFFSET_MS, midiProfileId, TAP_COUNT,
+  analyzeTaps, BEAT_SECONDS, COUNT_IN, KEYBOARD_ID, GAMEPAD_ID, MAX_OFFSET_MS, midiProfileId, TAP_COUNT,
   type InputOffsets, type TapAnalysis,
 } from "@/lib/midi-stage/input-calibration";
 import type { MidiInputInfo } from "./use-stage-midi";
@@ -15,6 +15,7 @@ export type TimingCapture = {
 };
 
 type Props = {
+  gamepad?: boolean;
   inputs: MidiInputInfo[];
   audio: AudioEngine;
   capture: RefObject<TimingCapture | null>;
@@ -151,7 +152,7 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
           <span>{analysis ? `${analysis.count}/${TAP_COUNT} taps` : "100 BPM"}</span>
         </div>
         {result ? <p>Each tap compared with the click. Minus means early, plus means late.</p>
-          : <p>Listen for four clicks. Then {keyboard ? <>press <kbd>Space</kbd></> : "play any one MIDI note"} on each of the next eight.</p>}
+          : <p>Listen for four clicks. Then {keyboard ? <>press <kbd>Space</kbd></> : profile === GAMEPAD_ID ? "tap the bottom face button" : "play any one MIDI note"} on each of the next eight.</p>}
         <div className="timing-beats" data-result={!!result} role="list" aria-label="Tap offsets in milliseconds" aria-hidden={!result}>
           {Array.from({ length: TAP_COUNT }, (_, i) => {
             const ms = analysis?.samples[i];
@@ -196,18 +197,18 @@ function TimingTest({ audio, capture, muted, profile, saved, onApply }: Pick<Pro
   );
 }
 
-export function InputTiming({ inputs, audio, capture, offsets, onApply, muted, unavailable }: Props) {
+export function InputTiming({ inputs, audio, capture, offsets, onApply, muted, unavailable, gamepad }: Props) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState(KEYBOARD_ID);
-  const connected = selected === KEYBOARD_ID || inputs.some((input) => midiProfileId(input.id) === selected);
-  const active = [KEYBOARD_ID, ...inputs.map((input) => midiProfileId(input.id))].filter((id) => offsets[id]).length;
+  const connected = selected === KEYBOARD_ID || (selected === GAMEPAD_ID && gamepad) || inputs.some((input) => midiProfileId(input.id) === selected);
+  const active = [KEYBOARD_ID, ...(gamepad ? [GAMEPAD_ID] : []), ...inputs.map((input) => midiProfileId(input.id))].filter((id) => offsets[id]).length;
   return (
     <section className="input-timing" aria-label="Input timing">
       <div className="timing-header">
         <Timer size={18} aria-hidden="true" />
         <div>
           <h3>Input timing</h3>
-          <p>{active ? `${active} timing ${active === 1 ? "adjustment" : "adjustments"} active` : "Check your keyboard or MIDI timing against a click."}</p>
+          <p>{active ? `${active} timing ${active === 1 ? "adjustment" : "adjustments"} active` : "Check your input timing against a click."}</p>
         </div>
         <Button type="button" aria-expanded={open && !unavailable} aria-controls="timing-editor" variant="secondary"
           disabled={unavailable} onClick={() => setOpen(!open)}>
@@ -221,7 +222,8 @@ export function InputTiming({ inputs, audio, capture, offsets, onApply, muted, u
               Timing input
               <select value={selected} onChange={(e) => setSelected(e.target.value)}>
                 <option value={KEYBOARD_ID}>Computer keyboard</option>
-                {!connected && <option value={selected}>Disconnected MIDI device</option>}
+                {gamepad && <option value={GAMEPAD_ID}>Gamepad</option>}
+                {!connected && <option value={selected}>{selected === GAMEPAD_ID ? "Gamepad unavailable" : "Disconnected MIDI device"}</option>}
                 {inputs.map(({ id, name, manufacturer }) => (
                   <option key={id} value={midiProfileId(id)}>{name}{manufacturer ? ` · ${manufacturer}` : ""}</option>
                 ))}
@@ -229,7 +231,7 @@ export function InputTiming({ inputs, audio, capture, offsets, onApply, muted, u
             </label>
             {connected ? <TimingTest key={selected} profile={selected} saved={offsets[selected] ?? 0}
               audio={audio} capture={capture} muted={muted} onApply={onApply} />
-              : <p role="status">MIDI disconnected. Reconnect this device or select another input.</p>}
+              : <p role="status">{selected === GAMEPAD_ID ? "Gamepad unavailable." : "MIDI disconnected."} Reconnect this device or select another input.</p>}
           </>
         )}
       </div>

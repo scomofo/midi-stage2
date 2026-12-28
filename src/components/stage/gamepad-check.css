@@ -1,0 +1,57 @@
+.pad-check {
+  font-size: .875rem;
+  line-height: 1.45;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+  container-type: inline-size;
+}
+.pad-heading, .pad-choices, .pad-keymap, .pad-keymap span { display: flex; align-items: center; gap: 12px; }
+.pad-heading svg { flex: none; color: var(--color-accent); }
+.pad-heading h3, .pad-choices label { font-weight: 600; }
+.pad-check p { color: var(--color-muted); text-wrap: pretty; }
+.pad-setup {
+  display: grid;
+  grid-template-columns: minmax(180px, 32%) minmax(0, 1fr);
+  gap: 24px;
+  margin-top: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
+  padding: 18px;
+  align-items: center;
+}
+.pad-diagram { width: 100%; max-width: 310px; justify-self: center; }
+.pad-diagram path, .pad-diagram rect { fill: var(--color-elevated); stroke: var(--color-border-strong); stroke-width: 1.4; }
+.pad-diagram rect { fill: var(--color-bg); }
+.pad-diagram text { fill: var(--color-fg); font: 600 13px var(--font-mono); }
+.pad-diagram [data-pressed=true] rect { fill: var(--color-accent); stroke: var(--color-fg); }
+.pad-diagram [data-pressed=true] text { fill: var(--color-bg); }
+.pad-choices label { min-width: 0; flex: 1; }
+.pad-choices select {
+  display: block;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  height: 44px;
+  margin-top: 4px;
+  width: 100%;
+  padding-inline: 12px;
+  font-weight: 400;
+}
+.pad-keymap { flex-wrap: wrap; gap: 8px 14px; margin-block: 12px; }
+.pad-keymap span { gap: 5px; }
+.pad-keymap kbd {
+  color: var(--color-accent);
+  font: 600 .875rem/1.2 var(--font-mono);
+  border: 1px solid var(--color-border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  min-width: 26px;
+  padding: 4px;
+  text-align: center;
+}
+@container (width < 560px) {
+  .pad-setup { grid-template-columns: 1fr; gap: 8px; }
+  .pad-diagram { max-width: 210px; }
+}

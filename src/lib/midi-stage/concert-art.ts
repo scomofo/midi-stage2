@@ -2,6 +2,7 @@
 // per palette/shape. The animation loop only composites these small surfaces.
 import type { Instrument } from "./types";
 import type { StrumDirection } from "./strum-guide";
+import { HIGH_CONTRAST } from "./highway-contrast";
 
 export function createPerformerArt(instrument: Instrument): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
@@ -457,6 +458,7 @@ export function createNoteArt(
   instrument: Instrument | "rhythm",
   lane: number,
   strum?: StrumDirection,
+  highContrast = false,
 ): HTMLCanvasElement {
   const canvas = document.createElement("canvas");
   canvas.width = 224;
@@ -483,31 +485,42 @@ export function createNoteArt(
       c.closePath();
     }
   };
-  face(5, 0);
-  c.fillStyle = "#080c17";
-  c.shadowColor = color;
-  c.shadowBlur = 22;
-  c.fill();
-  c.shadowBlur = 0;
-  c.strokeStyle = color;
-  c.lineWidth = 2;
-  c.stroke();
-  const bevel = c.createLinearGradient(0, -24, 0, 24);
-  bevel.addColorStop(0, "#fffbee");
-  bevel.addColorStop(0.24, color);
-  bevel.addColorStop(0.8, color);
-  bevel.addColorStop(1, "#435362");
-  face(0, 0);
-  c.fillStyle = bevel;
-  c.fill();
-  c.strokeStyle = "rgba(255,255,255,0.86)";
-  c.lineWidth = 2.4;
-  c.stroke();
+  if (highContrast) {
+    // The dark outline separates a head from its sustain and the white
+    // strike line. The rim keeps the familiar lane colour around the symbol.
+    face(0, 0);
+    c.strokeStyle = HIGH_CONTRAST.ink;
+    c.lineWidth = 14;
+    c.stroke();
+    c.fillStyle = color;
+    c.fill();
+  } else {
+    face(5, 0);
+    c.fillStyle = "#080c17";
+    c.shadowColor = color;
+    c.shadowBlur = 22;
+    c.fill();
+    c.shadowBlur = 0;
+    c.strokeStyle = color;
+    c.lineWidth = 2;
+    c.stroke();
+    const bevel = c.createLinearGradient(0, -24, 0, 24);
+    bevel.addColorStop(0, "#fffbee");
+    bevel.addColorStop(0.24, color);
+    bevel.addColorStop(0.8, color);
+    bevel.addColorStop(1, "#435362");
+    face(0, 0);
+    c.fillStyle = bevel;
+    c.fill();
+    c.strokeStyle = "rgba(255,255,255,0.86)";
+    c.lineWidth = 2.4;
+    c.stroke();
+  }
   face(0, 9);
-  c.fillStyle = strum ? "#152134" : "rgba(10,16,32,0.28)";
+  c.fillStyle = highContrast ? HIGH_CONTRAST.face : strum ? "#152134" : "rgba(10,16,32,0.28)";
   c.fill();
-  c.fillStyle = c.strokeStyle = "#fffdf0";
-  c.lineWidth = 6;
+  c.fillStyle = c.strokeStyle = highContrast ? HIGH_CONTRAST.ink : "#fffdf0";
+  c.lineWidth = highContrast ? 8 : 6;
   c.lineCap = "round";
   c.lineJoin = "round";
   c.beginPath();

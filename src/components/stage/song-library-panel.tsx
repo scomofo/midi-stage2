@@ -123,6 +123,10 @@ export function SongLibraryPanel({
   const [rhythm, setRhythm] = useState<{ key?: number; original: SharedChart; start: number | null }>();
   const [fileNotice, setFileNotice] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
+  const removeTrigger = useRef<HTMLButtonElement | null>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const savedHeading = useRef<HTMLHeadingElement>(null);
+  const removedIndex = useRef<number | null>(null);
   const dragDepth = useRef(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const returnToFile = useRef(false);
@@ -184,6 +188,24 @@ export function SongLibraryPanel({
     }
   }, [reading]);
 
+  useEffect(() => {
+    if (removing) keepButton.current?.focus();
+  }, [removing]);
+
+  useEffect(() => {
+    const index = removedIndex.current;
+    if (busy || index === null) return;
+    removedIndex.current = null;
+    const songs = scrollRef.current?.querySelectorAll<HTMLButtonElement>("[data-saved-track]");
+    const target = songs?.[index] ?? songs?.[index - 1] ?? savedHeading.current;
+    target?.focus();
+  }, [busy, removing]);
+
+  function keepSong() {
+    setRemoving(null);
+    removeTrigger.current?.focus();
+  }
+
   function chooseFile(files: FileList | null) {
     if (busy || !files?.length) return;
     if (files.length > 1) {
@@ -215,6 +237,7 @@ export function SongLibraryPanel({
           size="icon"
           className="shrink-0"
           aria-label="Close song library"
+          aria-keyshortcuts="Escape"
           onClick={onClose}
         >
           <X className="size-5" aria-hidden="true" />
@@ -497,7 +520,7 @@ export function SongLibraryPanel({
           className="min-w-0 border-t border-border pt-4"
         >
           <div className="flex items-center justify-between gap-2">
-            <h3 id="saved-songs-title" className="text-sm font-medium">
+            <h3 ref={savedHeading} id="saved-songs-title" tabIndex={-1} className="text-sm font-medium">
               Imported songs
             </h3>
             <span className="font-mono text-meta tabular-nums text-muted">{songs.length}</span>
@@ -512,15 +535,23 @@ export function SongLibraryPanel({
           ) : null}
           {songs.length ? (
             <ul className="mt-3 flex flex-col gap-2">
-              {songs.map((song) => (
+              {songs.map((song, index) => (
                 <li
                   key={song.id}
+                  onKeyDown={event => {
+                    if (event.key === "Escape" && removing === song.id) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      keepSong();
+                    }
+                  }}
                   className="min-w-0 rounded-sm border border-border bg-surface p-3 text-fg"
                 >
                   <div className="flex min-w-0 items-start gap-2">
                     <button
                       type="button"
                       aria-label={`Play ${song.name}`}
+                      data-saved-track
                       className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg text-left transition-colors hover:text-accent disabled:pointer-events-none disabled:opacity-40"
                       disabled={busy}
                       onClick={() => onSelect(song.id)}
@@ -541,16 +572,21 @@ export function SongLibraryPanel({
                       size="icon"
                       className="shrink-0"
                       aria-label={`Remove ${song.name}`}
+                      aria-expanded={removing === song.id}
+                      aria-controls={removing === song.id ? "remove-song-actions" : undefined}
                       disabled={busy}
-                      onClick={() => setRemoving(song.id)}
+                      onClick={event => {
+                        removeTrigger.current = event.currentTarget;
+                        setRemoving(removing === song.id ? null : song.id);
+                      }}
                     >
                       <Trash2 className="size-4" aria-hidden="true" />
                     </Button>
                   </div>
                   {removing === song.id ? (
-                    <div className="mt-3 border-t border-border pt-3">
-                      <p className="text-meta leading-relaxed text-muted">
-                        Remove this song from your setlist? Your original file stays unchanged.
+                    <div id="remove-song-actions" className="mt-3 border-t border-border pt-3">
+                      <p id="remove-song-prompt" className="break-words text-meta leading-relaxed text-muted">
+                        Remove {song.name} from your setlist? Your original file stays unchanged.
                       </p>
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button
@@ -558,7 +594,9 @@ export function SongLibraryPanel({
                           variant="secondary"
                           className="flex-1"
                           disabled={busy}
+                          aria-describedby="remove-song-prompt"
                           onClick={() => {
+                            removedIndex.current = index;
                             onRemove(song.id);
                             setRemoving(null);
                           }}
@@ -570,7 +608,10 @@ export function SongLibraryPanel({
                           variant="ghost"
                           className="flex-1"
                           disabled={busy}
-                          onClick={() => setRemoving(null)}
+                          ref={keepButton}
+                          aria-describedby="remove-song-prompt"
+                          aria-keyshortcuts="Escape"
+                          onClick={keepSong}
                         >
                           Keep
                         </Button>

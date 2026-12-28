@@ -3,7 +3,8 @@ import { Button } from "@/components/ui/button";
 import type { Status } from "@/lib/midi-stage/types";
 import "./overdrive-control.css";
 
-export function OverdriveControl({ charge, active, status, demo, countIn, onActivate }: {
+export function OverdriveControl({ charge, active, status, demo, countIn, onActivate, padButton }: {
+  padButton?: string;
   charge: number;
   active: boolean;
   status: Status;
@@ -32,7 +33,7 @@ export function OverdriveControl({ charge, active, status, demo, countIn, onActi
       <Button type="button" variant={available ? "primary" : "secondary"} disabled={!available}
         onClick={onActivate} aria-label="Activate Overdrive" aria-keyshortcuts="Shift+Enter">
         {active ? "Boost active" : "Activate"}
-        <kbd aria-hidden="true">⇧ Enter</kbd>
+        <kbd aria-hidden="true">{padButton ?? "⇧ Enter"}</kbd>
       </Button>
     </section>
   );

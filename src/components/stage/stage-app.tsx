@@ -56,7 +56,11 @@ import { SongLibraryPanel } from "@/components/stage/song-library-panel";
 import { addLibraryEntry, chartIdentity, loadSongLibrary, MAX_CHART_IMPORT_BYTES, prepareChartImport, songFromSavedChart, updateSongLibrary, visibleSongLibrary, withSongLibraryLock, type SavedChart } from "@/lib/midi-stage/song-library";
 import { SoundcheckPanel } from "@/components/stage/soundcheck-panel";
 import { InputTiming, type TimingCapture } from "@/components/stage/input-timing";
-import { KEYBOARD_ID, midiProfileId, loadInputOffsets, saveInputOffsets, type InputOffsets } from "@/lib/midi-stage/input-calibration";
+import { GAMEPAD_ID, KEYBOARD_ID, midiProfileId, loadInputOffsets, saveInputOffsets, type InputOffsets } from "@/lib/midi-stage/input-calibration";
+import { MENU, VIEW, PAD_LABELS, padAssignment, playButtons, type PadAssignment } from "@/lib/midi-stage/gamepad";
+import { GamepadCheck } from "./gamepad-check";
+import { useGamepad } from "./use-gamepad";
+import { bindDrawerFocus } from "./drawer-focus";
 import type { SharedChart } from "@/lib/midi-stage/chart-format";
 import { isReviewableDrumDraft } from "@/lib/midi-stage/drum-chart-review";
 import { isReviewableKeyboardDraft } from "@/lib/midi-stage/keyboard-draft";
@@ -232,6 +236,7 @@ export function StageApp() {
   const [importError, setImportError] = useState<string | null>(null);
   const [libraryWarning, setLibraryWarning] = useState<string | null>(null);
   const guitarMidiReadyRef = useRef(false);
+  const gamepadUsed = useRef(false);
   const midiOwners = useRef(new Map<string, { playerId: Instrument; token: string }>());
   const [midiRoutes, setMidiRoutes] = useState(defaultMidiRoutes);
   const [inputOffsets, setInputOffsets] = useState<InputOffsets>({});
@@ -421,6 +426,7 @@ export function StageApp() {
     const audio = bag.current?.audio || new AudioEngine();
     audio.stop();
     midiOwners.current.clear();
+    gamepadUsed.current = false;
     const b: Bag = {
       audio,
       renderer: bag.current?.renderer || null,
@@ -634,7 +640,7 @@ export function StageApp() {
     }
     if (!judge || lane < 0 || lane >= judge.lanes.length || b.status === "paused" || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
     if (b.status === "ready") {
-      const source = token.startsWith("midi:") ? "MIDI" : keyboard ? "computer keyboard" : "touch / pointer";
+      const source = token.startsWith("midi:") ? "MIDI" : profile === GAMEPAD_ID ? "gamepad" : keyboard ? "computer keyboard" : "touch / pointer";
       setLastInstrument(p.id);
       setLastPlayed(`${p.label} · ${judge.lanes[lane]!.short} · ${source}`);
     }
@@ -660,14 +666,6 @@ export function StageApp() {
     }
   }
 
-  function release(b: Bag, p: Player, token: string) {
-    if (b.song.guitarMode === "fret-strum" && p.id === "guitar") { releaseFret(b, token); return; }
-    const t = b.status === "playing" ? b.audio.songAt() : b.position;
-    b.judges.get(p.id)?.release(token, t);
-    b.recorder?.release(token, t);
-    b.audio.release(token);
-  }
-
   function holdFret(b: Bag, lane: number, token: string) {
     if (b.song.guitarMode !== "fret-strum" || !Number.isInteger(lane) || lane < 0 || lane > 4
       || b.demo || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
@@ -678,7 +676,7 @@ export function StageApp() {
     setSelectedFrets([...new Set(b.fretInputs.values())].sort());
   }
 
-  function releaseFret(b: Bag, token: string) {
+  const releaseFret = useCallback((b: Bag, token: string) => {
     const lane = b.fretInputs.get(token);
     if (lane === undefined) return;
     b.fretInputs.delete(token);
@@ -690,9 +688,17 @@ export function StageApp() {
       b.pressed.delete(`guitar:${lane}`);
     }
     setSelectedFrets([...new Set(b.fretInputs.values())].sort());
-  }
+  }, []);
 
-  function strumGuitar(direction: "up" | "down", keyboard = false) {
+  const release = useCallback((b: Bag, p: Player, token: string) => {
+    if (b.song.guitarMode === "fret-strum" && p.id === "guitar") { releaseFret(b, token); return; }
+    const t = b.status === "playing" ? b.audio.songAt() : b.position;
+    b.judges.get(p.id)?.release(token, t);
+    b.recorder?.release(token, t);
+    b.audio.release(token);
+  }, [releaseFret]);
+
+  function strumGuitar(direction: "up" | "down", keyboard = false, gamepad = false) {
     if (timingCapture.current) return;
     const b = bag.current;
     const judge = b?.judges.get("guitar");
@@ -700,7 +706,7 @@ export function StageApp() {
       || b.status === "starting" || b.feelOpen || b.libraryOpen || b.finderOpen) return;
     const frets = [...new Set(b.fretInputs.values())].sort();
     const t = b.status === "playing" ? b.audio.songAt() : b.position;
-    const offsetMs = keyboard ? timingRef.current.offsets[KEYBOARD_ID] ?? 0 : 0;
+    const offsetMs = keyboard || gamepad ? timingRef.current.offsets[gamepad ? GAMEPAD_ID : KEYBOARD_ID] ?? 0 : 0;
     const scoring = b.status === "playing" && t - offsetMs * b.speed / 1000 >= -judge.windows[2]!;
     const notes = scoring ? judge.strum(t, frets, (lane) => `strum:guitar:${lane}`, offsetMs) : [];
     if (scoring) {
@@ -1142,6 +1148,7 @@ export function StageApp() {
     const b = bag.current;
     if (!b) return;
     b.audio.stop();
+    gamepadUsed.current = false;
     b.status = "ready";
     b.demo = false;
     b.guitarFeedback = null;
@@ -1339,6 +1346,7 @@ export function StageApp() {
       publishShow(next);
       return;
     }
+    gamepadUsed.current = false;
     setResults(completed);
     setOverlay(true);
   }, [startSession, readLatestCareer, commitCareer, publishShow]);
@@ -1540,6 +1548,81 @@ export function StageApp() {
     return () => window.clearInterval(id);
   }, [feelOpen, feelTap, song.bpm]);
 
+  const controller = useRef<PadAssignment | undefined>(undefined);
+  const gamepad = useGamepad({
+    buttons: padButtons,
+    disconnect() {
+      const b = bag.current;
+      if (gamepadUsed.current && b && !b.demo) {
+        if (b.status === "playing") pauseSession("Gamepad disconnected. Reconnect or resume with the keyboard.");
+        else if (b.status === "starting") resetReady();
+      }
+      gamepadUsed.current = false;
+    },
+  });
+  const assignment = useMemo(() => gamepad.status === "ready"
+    ? padAssignment(gamepad.settings, players, song) : undefined, [gamepad.status, gamepad.settings, players, song]);
+  useLayoutEffect(() => {
+    controller.current = assignment;
+  }, [assignment]);
+  const assignedId = assignment?.id;
+  useLayoutEffect(() => {
+    // A warm-up note cannot follow a player across a part or device change.
+    const b = bag.current;
+    const player = b?.players.find(p => p.id === assignedId);
+    if (!player || !b) return;
+    return () => {
+      for (let i = 0; i < 12; i++) release(b, player, `gamepad:${player.id}:${i}`);
+    };
+  }, [assignedId, initBag, release]);
+
+  function padButtons(down: number, up: number) {
+    const b = bag.current;
+    if (!b || !ready || gamepad.settings.route === "off") return;
+    const mapped = controller.current;
+    const player = mapped && b.players.find(p => p.id === mapped.id && p.enabled);
+    const blocked = watching.current || careerOpen || b.feelOpen || b.libraryOpen || b.finderOpen || menu;
+    if (up && mapped && player) {
+      playButtons(mapped, 0, up, lane => release(b, player, `gamepad:${player.id}:${lane}`), () => {});
+    }
+    if (!down || blocked || b.status === "starting") return;
+    if (timingCapture.current) {
+      if (down & 1) timingCapture.current.tap(GAMEPAD_ID);
+      return;
+    }
+    if (b.status === "ready" && !soundcheckOpen && !showRef.current && (down & ((1 << 10) | (1 << 11)))) {
+      const offset = (down & (1 << 11)) ? 1 : -1;
+      const next = songs[(songs.findIndex(s => s.id === song.id) + offset + songs.length) % songs.length];
+      if (next) selectSong(next);
+      return;
+    }
+    if (!mapped || !player) return;
+    if (down & (1 << MENU)) {
+      if (b.status === "playing") pauseSession();
+      else {
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive && b.audio.ctx?.state !== "running") {
+          setToast("Choose Start set once to enable audio. Then use your gamepad.");
+          return;
+        }
+        if (results) resetReady();
+        gamepadUsed.current = true;
+        void startSession();
+      }
+      return;
+    }
+    if (b.demo || results || (b.status === "paused" && !mapped.guitar)) return;
+    if (down & (1 << VIEW)) triggerOverdrive();
+    playButtons(mapped, down, 0, (lane) => {
+      if (lane >= (b.judges.get(player.id)?.lanes.length ?? 0)) return;
+      if (b.status === "playing") gamepadUsed.current = true;
+      hit(b, player, lane, `gamepad:${player.id}:${lane}`, 105, undefined, GAMEPAD_ID);
+    }, direction => {
+      if (b.status === "playing") gamepadUsed.current = true;
+      strumGuitar(direction, false, true);
+    });
+  }
+
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1556,6 +1639,15 @@ export function StageApp() {
       if (!b || !b.renderer || watching.current) {
         raf = requestAnimationFrame(loop);
         return;
+      }
+      // Leave the audio clock and active play on every animation frame. An
+      // obscured preview can redraw less often, while input keeps polling.
+      if (b.status !== "playing" && !b.feelOpen && !b.flashes.length && !b.pressed.size) {
+        const gap = b.libraryOpen || b.finderOpen ? 150 : b.status === "paused" || b.reduced ? 80 : 32;
+        if (stamp - b.lastFrame < gap) {
+          raf = requestAnimationFrame(loop);
+          return;
+        }
       }
       const now = stamp / 1000;
       const dt = Math.min(0.1, (stamp - b.lastFrame) / 1000);
@@ -1622,6 +1714,7 @@ export function StageApp() {
       // Keep the idle venue off the main thread while we're measuring taps.
       // The transport is stopped, and Soundcheck paints its own beat counter.
       if (!timingCapture.current) b.renderer.draw({
+        controller: controller.current,
         song: b.song,
         players: b.players,
         judges: b.judges,
@@ -1935,6 +2028,7 @@ export function StageApp() {
       if (!p.enabled) continue;
       const strings = song.guitarMode === "strings" && p.id === "guitar";
       let delay = Math.max(0, strings ? 0 : inputOffsets[KEYBOARD_ID] ?? 0);
+      if (assignedId === p.id) delay = Math.max(delay, inputOffsets[GAMEPAD_ID] ?? 0);
       if (song.guitarMode !== "fret-strum") {
         for (const input of midi.inputs) {
           const ms = inputOffsets[midiProfileId(input.id)] ?? 0;
@@ -1945,7 +2039,7 @@ export function StageApp() {
       b?.judges.get(p.id)?.setMaxInputDelayMs(b.demo ? 0 : delay);
     }
     timingRef.current = { offsets: inputOffsets, delays };
-  }, [inputOffsets, midi.inputs, midiRoutes, players, song, initBag]);
+  }, [inputOffsets, midi.inputs, midiRoutes, players, song, initBag, assignedId]);
 
   function applyTiming(id: string, ms: number) {
     const next = { ...inputOffsets };
@@ -2035,25 +2129,8 @@ export function StageApp() {
     if (!feelOpen && !libraryOpen && !menu) return;
     const panel = libraryOpen ? libraryRef.current : feelOpen ? panelRef.current : menuRef.current;
     if (!panel) return;
-    const previous = document.activeElement as HTMLElement | null;
     const fallback = libraryOpen && importButton.current?.getClientRects().length ? importButton.current : finderTriggerRef.current;
-    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), summary, audio[controls]:not([tabindex="-1"]), a[href], [tabindex="0"]')].filter((el) => el.getClientRects().length);
-    focusable()[0]?.focus();
-    const trap = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
-      const items = focusable();
-      const first = items[0], last = items.at(-1);
-      if (e.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { e.preventDefault(); last?.focus(); }
-      else if (!e.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { e.preventDefault(); first?.focus(); }
-    };
-    document.addEventListener("keydown", trap);
-    return () => {
-      document.removeEventListener("keydown", trap);
-      // A finder command can open this panel after its search field unmounts.
-      // Return to the visible launcher if that original focus target is gone.
-      const target = previous?.isConnected && previous !== document.body ? previous : fallback;
-      target?.focus({ preventScroll: true });
-    };
+    return bindDrawerFocus(panel, fallback);
   }, [feelOpen, libraryOpen, menu]);
 
   function changeFinderOpen(open: boolean) {
@@ -2434,6 +2511,7 @@ export function StageApp() {
   const keysMidi = !midi.connected || !soloKeys ? undefined
     : canReceiveMidi("keys", players, midiRoutes, midi.inputs) ? "ready" : "unassigned";
   const inputLabel = scoredGuitar ? guitarMidiReady ? "Guitar MIDI ready" : "Play along · MIDI needed for scoring"
+    : assignment ? "Gamepad · " + enabled.find(p => p.id === assignment.id)?.label
     : guitarMode ? "Fret + strum"
     : keysMidi === "unassigned" ? "Check Keys input in Soundcheck"
     : midi.connected ? "MIDI connected" : "Keyboard ready";
@@ -2450,8 +2528,8 @@ export function StageApp() {
     } },
     { id: "explore", group: "Stage", icon: "passage", label: "Explore this song", detail: `${passages.length} passages · choose exactly what to rehearse`, keywords: ["map", "section", "practice"], onSelect: openSongMap },
     { id: "beginner", group: "Stage", icon: "play", label: "Try beginner rehearsal", detail: "Solo keys · Chill · 75% tempo · guide and click", keywords: ["learn", "easy", "first"], disabled: !ready, onSelect: () => { quickStart(); setFocusStage(true); setSongMapOpen(false); focusTransport(true); } },
-    { id: "soundcheck", group: "Controls", icon: "sound", label: "Check my sound and input", detail: "Audition keys and review MIDI routing", keywords: ["soundcheck", "audio", "midi", "keyboard"], onSelect: () => { setSoundcheckOpen(true); focusSoundcheck(); } },
-    { id: "room", group: "Controls", icon: "room", label: "Shape the room", detail: "Lights, crowd and effects", keywords: ["feel", "lights", "vfx", "calm"], onSelect: () => { setFeelTap(true); setFeelOpen(true); } },
+    { id: "soundcheck", group: "Controls", icon: "sound", label: "Check my sound and input", detail: "Audition keys and review MIDI routing", keywords: ["soundcheck", "audio", "midi", "keyboard", "gamepad", "controller", "calibrate", "timing"], onSelect: () => { setSoundcheckOpen(true); focusSoundcheck(); } },
+    { id: "room", group: "Controls", icon: "room", label: "Shape the room", detail: "Lights, crowd and effects", keywords: ["feel", "lights", "vfx", "calm", "high contrast", "accessibility"], onSelect: () => { setFeelTap(true); setFeelOpen(true); } },
     { id: "import", group: "Controls", icon: "import", label: "Bring your own song", detail: "Import audio, MIDI, guitar tablature or a Stage chart", keywords: ["import", "library", "upload", "tablature", "musicxml"], onSelect: openSongLibrary },
     { id: "reset", group: "Controls", icon: "reset", label: "Reset this set", detail: "Return to ready with a fresh score", keywords: ["restart", "clear"], onSelect: () => { resetReady(); focusTransport(); } },
     ...songs.map((entry): StageFinderItem => ({ id: `song:${entry.id}`, group: "Songs", icon: "song", label: entry.name, detail: `${entry.id === song.id ? "Current song · " : ""}${Math.round(entry.bpm)} BPM · ${formatTime(entry.duration)}`, keywords: [entry.arrangementDescription ?? ""], onSelect: () => { selectSong(entry); focusTransport(); } })),
@@ -2646,10 +2724,11 @@ export function StageApp() {
 
           <div className="rounded-sm bg-surface p-3 ring-1 ring-border">
             <div className="flex items-center gap-2 text-meta font-medium">
-              <span className={cn("size-1.5 rounded-full", midi.connected ? "bg-accent" : "bg-tungsten")} />
-              {midi.connected ? "MIDI live" : "Keyboard ready"}
+              <span className={cn("size-1.5 rounded-full", midi.connected || assignment ? "bg-accent" : "bg-tungsten")} />
+              {midi.connected ? "MIDI live" : assignment ? "Gamepad ready" : "Keyboard ready"}
             </div>
-            <p className="mt-1 text-meta leading-relaxed text-muted">{midi.last}</p>
+            <p className="mt-1 text-meta leading-relaxed text-muted">{assignment && !midi.connected && !midi.error
+              ? "Check buttons and timing in Soundcheck." : midi.last}</p>
           </div>
 
           <button
@@ -2761,7 +2840,10 @@ export function StageApp() {
                 </Button>
               </div>
               <div className="flex flex-wrap gap-1">
-                <Button variant="ghost" disabled={busy} aria-expanded={soundcheckOpen} aria-controls="soundcheck-panel" onClick={() => setSoundcheckOpen((value) => !value)}>
+                <Button id="soundcheck-trigger" variant="ghost" disabled={busy} aria-expanded={soundcheckOpen} aria-controls="soundcheck-panel" onClick={event => {
+                  if (!soundcheckOpen && event.detail === 0) focusSoundcheck();
+                  setSoundcheckOpen(value => !value);
+                }}>
                   <SlidersHorizontal className="size-4" /> Soundcheck
                 </Button>
                 <Button variant="ghost" aria-pressed={focusStage} onClick={() => {
@@ -2798,7 +2880,11 @@ export function StageApp() {
                 onClose={() => setSoundcheckOpen(false)}
               >
                 {bag.current && (
-                  <InputTiming audio={bag.current.audio} inputs={midi.inputs} capture={timingCapture}
+                  <GamepadCheck device={gamepad} assignment={assignment} players={enabled} locked={status !== "ready"}
+                    strings={song.guitarMode === "strings"} lanes={assignment ? bag.current.judges.get(assignment.id)?.lanes.map(l => l.short) ?? [] : []} />
+                )}
+                {bag.current && (
+                  <InputTiming audio={bag.current.audio} inputs={midi.inputs} capture={timingCapture} gamepad={gamepad.status === "ready" && gamepad.settings.route !== "off"}
                     offsets={inputOffsets} onApply={applyTiming} muted={volume === 0}
                     unavailable={status !== "ready" || !!results || unlockingSound || careerOpen || feelOpen || libraryOpen || finderOpen || menu} />
                 )}
@@ -2921,6 +3007,7 @@ export function StageApp() {
               <RiffGuide riff={liveTrack ? decodeRiff(song.variation ?? null) ?? HOUSE_RIFF : houseRiff} section={currentSectionName} elapsed={elapsed}
                 bpm={song.bpm} running={status === "playing" && !countIn} />
             ) : <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}
+              padButton={assignment ? PAD_LABELS[gamepad.settings.layout][VIEW] : undefined}
               status={status} demo={bag.current?.demo ?? false} countIn={Boolean(countIn)}
               onActivate={triggerOverdrive} />}
           </div>
@@ -3015,6 +3102,9 @@ export function StageApp() {
                 bestTake={bestTake}
                 onWatch={watchTake}
                 practice={practice ? { ...practice, pass: practicePass } : undefined}
+                gamepad={assignment && { layout: PAD_LABELS[gamepad.settings.layout],
+                  part: enabled.find(p => p.id === assignment.id)!.label,
+                  labels: assignment.labels.slice(0, bag.current?.judges.get(assignment.id)?.lanes.length ?? 0) }}
                 controls={enabled.filter((p) => !song.guitarMode || p.id !== "guitar").map((p) => ({ label: rhythm ? "Rhythm" : p.label, keys: (bag.current?.judges.get(p.id)?.lanes || []).map((lane, i) => `${keyLabel(KEYS[p.id][i] || "")}${spaceToHit && KEYS[p.id][i] !== "Space" ? " / SPACE" : ""} · ${lane.short}`) }))}
                 onStart={() => void startSession(false)}
                 onDemo={() => void startSession(true)}
@@ -3215,7 +3305,7 @@ export function StageApp() {
 
       {libraryOpen ? (
         <>
-          <button type="button" className="fixed inset-0 z-40 bg-bg/55" aria-label="Dismiss song library" onClick={closeSongLibrary} />
+          <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 z-40 bg-bg/55" aria-label="Dismiss song library" onClick={closeSongLibrary} />
           <div ref={libraryRef} role="dialog" aria-modal="true" aria-labelledby="song-library-title" className={cn("feel-sheet fixed inset-y-0 right-0 z-50 flex w-[min(480px,96vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]", (importCandidate?.entry.chart.guitarMode === "strings" || isReviewableDrumDraft(importCandidate?.entry.chart) || isReviewableKeyboardDraft(importCandidate?.entry.chart) || isReviewableBassDraft(importCandidate?.entry.chart)) && "guitar-library-sheet", importCandidate?.entry.chart.origin.startsWith("audio-") && (importCandidate.entry.chart.guitarMode === "strings" || isReviewableDrumDraft(importCandidate.entry.chart) || isReviewableKeyboardDraft(importCandidate.entry.chart) || isReviewableBassDraft(importCandidate.entry.chart)) && "audio-review-library-sheet")}>
             <SongLibraryPanel
               players={players}
@@ -3280,7 +3370,7 @@ export function StageApp() {
 
       {careerOpen ? (
         <>
-          <button type="button" className="fixed inset-0 z-40 bg-bg/60 backdrop-blur-sm" aria-label="Close World Tour" onClick={() => setCareerOpen(false)} />
+          <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 z-40 bg-bg/60 backdrop-blur-sm" aria-label="Close World Tour" onClick={() => setCareerOpen(false)} />
           <div className="fixed inset-y-0 right-0 z-50 flex w-[min(864px,96vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]">
             <Suspense fallback={<button type="button" className="p-4" onClick={() => setCareerOpen(false)}>Opening World Tour… Cancel</button>}>
               <CareerPanel
@@ -3327,6 +3417,7 @@ export function StageApp() {
           <button
             type="button"
             className="fixed inset-0 z-40 bg-bg/55"
+            tabIndex={-1} aria-hidden="true"
             aria-label="Close the room"
             onClick={() => setFeelOpen(false)}
           />

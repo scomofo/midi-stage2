@@ -9,6 +9,7 @@ import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
 import { highwayReadability } from "./highway-readability.ts";
+import { HIGH_CONTRAST } from "./highway-contrast";
 import { laneLettering } from "./highway-type";
 import { paintTimingGauge, timingGauge } from "./timing-gauge";
 import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
@@ -60,6 +61,7 @@ type Geom = {
 
 export type DrawState = {
   tour?: boolean;
+  controller?: { id: Instrument; labels: readonly string[] };
   song: Song;
   players: Player[];
   judges: Map<Instrument, Judge>;
@@ -1175,7 +1177,8 @@ export class StageRenderer {
     const geom = new Map<Instrument, Geom>();
     const t = state.t;
     const quiet = state.reduced || state.feel.preset === "calm";
-    const animateSustains = !quiet && state.feel.trails > 0;
+    const contrast = state.feel.highContrast === true;
+    const animateSustains = !contrast && !quiet && state.feel.trails > 0;
     const sustainBeat = state.song.beats.length ? this.cue.beatPosition : t * state.song.bpm / 60;
     this.active = active;
 
@@ -1186,6 +1189,7 @@ export class StageRenderer {
       const laneCount = lanes.length;
       if (!laneCount) return;
       const strings = p.type === "guitar" && state.song.guitarMode === "strings";
+      const buttons = !strings && state.controller?.id === p.id ? state.controller.labels : undefined;
       const cx = pw * (pi + 0.5);
       const bw = Math.min(
         active.length === 1 ? w * 0.72 : pw * 0.9,
@@ -1244,7 +1248,7 @@ export class StageRenderer {
         1.6,
       );
 
-      if (strings) {
+      if (strings && !contrast) {
         // Quiet, lengthwise ebony grain gives the strings a physical surface.
         // This remains a time highway: no decorative fret wires or inlays
         // compete with its moving beat grid or the authored fret numbers.
@@ -1337,7 +1341,8 @@ export class StageRenderer {
             [c.x, c.y],
             [d.x, d.y],
           ],
-          strings
+          contrast ? i % 2 ? HIGH_CONTRAST.alternate : HIGH_CONTRAST.ink
+          : strings
             ? i % 2 ? "rgba(239,232,220,0.018)" : "rgba(0,0,0,0.035)"
             : tour ? i % 2 ? "rgba(3,9,29,0.38)" : "rgba(6,10,23,0.08)"
             : i % 2 ? "rgba(143,212,196,0.07)" : "rgba(0,0,0,0.18)",
@@ -1346,7 +1351,7 @@ export class StageRenderer {
         const flash = laneFlashes.get(i);
         const pressing = (state.pressed.get(`${p.id}:${i}`) || 0) > state.now || heldLanes.has(i);
         const soon = Number.isFinite(nextAt[i]) ? progress(nextAt[i]!) : -1;
-        if (soon > 0.55 && soon < 1.08) {
+        if (!contrast && soon > 0.55 && soon < 1.08) {
           const k = clamp((soon - 0.55) / 0.45, 0, 1) * state.feel.trails;
           const aa = point(i, 0.62);
           const bb = point(i + 1, 0.62);
@@ -1360,7 +1365,7 @@ export class StageRenderer {
             hexA(lanes[i]!.color, tour ? k * 0.12 : 0.08 + k * 0.22),
           );
         }
-        if ((flash || pressing) && flash?.kind !== "miss" && flash?.kind !== "extra") {
+        if (!contrast && (flash || pressing) && flash?.kind !== "miss" && flash?.kind !== "extra") {
           const aa = point(i, 0.7);
           const bb = point(i + 1, 0.7);
           this.poly(
@@ -1412,10 +1417,10 @@ export class StageRenderer {
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
-        ctx.strokeStyle = i === 0 || i === laneCount
+        ctx.strokeStyle = contrast ? HIGH_CONTRAST.divider : i === 0 || i === laneCount
           ? boosted ? i === 0 ? "#ffc36a" : "#d5abff" : "rgba(239,232,220,0.32)"
           : strings ? "rgba(239,232,220,0.025)" : "rgba(194,209,224,0.17)";
-        ctx.lineWidth = i === 0 || i === laneCount ? 1.8 : 0.9;
+        ctx.lineWidth = i === 0 || i === laneCount ? 1.8 : contrast ? 1.4 : 0.9;
         ctx.stroke();
       }
 
@@ -1438,7 +1443,10 @@ export class StageRenderer {
         ctx.stroke();
       }
 
-      if (tour) {
+      if (contrast) {
+        ctx.fillStyle = HIGH_CONTRAST.ink;
+        ctx.fillRect(pi * pw, hit + 8, pw, h - hit);
+      } else if (tour) {
         const fade = ctx.createLinearGradient(0, hit + 8, 0, h);
         fade.addColorStop(0, "rgba(6,8,17,0)");
         fade.addColorStop(0.5, "rgba(6,8,17,0.7)");
@@ -1467,13 +1475,18 @@ export class StageRenderer {
       }
       ctx.save();
       ctx.shadowColor = boosted ? "#ffc36a" : railColor;
-      ctx.shadowBlur =
+      ctx.shadowBlur = contrast ? 0 :
         (28 + state.energy * 22 + state.bloom * 36) * (0.25 + 0.75 * state.feel.trails);
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
-      ctx.strokeStyle = "rgba(239,232,220,1)";
-      ctx.lineWidth = tour ? 3.5 : 3.4 + state.bloom * 3.2 * state.feel.trails;
+      if (contrast) {
+        ctx.strokeStyle = HIGH_CONTRAST.ink;
+        ctx.lineWidth = 9;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = contrast ? HIGH_CONTRAST.strike : "rgba(239,232,220,1)";
+      ctx.lineWidth = contrast ? 5 : tour ? 3.5 : 3.4 + state.bloom * 3.2 * state.feel.trails;
       ctx.stroke();
       ctx.restore();
 
@@ -1494,7 +1507,7 @@ export class StageRenderer {
           (state.pressed.get(`${p.id}:${lane}`) || 0) > state.now || heldLanes.has(lane);
         const soon = Number.isFinite(nextAt[lane]) ? progress(nextAt[lane]!) : -1;
         const live = Boolean(flash || pressing);
-        const squash = quiet || missed || tour ? 1 : live ? 1.28 : soon > 0.88 ? 1.1 : 1 + beatPulse * 0.04;
+        const squash = contrast || quiet || missed || tour ? 1 : live ? 1.28 : soon > 0.88 ? 1.1 : 1 + beatPulse * 0.04;
         const tint = missed ? GRADE_COLOR.miss : lanes[lane]!.color;
         const housingW = Math.max(1, Math.min(rx + 5, lw * 0.46 - 0.6));
         const housingH = Math.min(tour ? 16 : 12, Math.max(5, lw * 0.32));
@@ -1520,11 +1533,12 @@ export class StageRenderer {
         outline(housingW, housingH);
         ctx.fillStyle = "#060b12";
         ctx.fill();
-        ctx.strokeStyle = tour ? tint : "#647777";
-        ctx.lineWidth = tour && lw > 38 ? 2.4 : 1.2;
+        ctx.strokeStyle = contrast ? (missed ? HIGH_CONTRAST.error : HIGH_CONTRAST.strike) : tour ? tint : "#647777";
+        ctx.lineWidth = contrast ? (lw > 38 ? 3 : 1.8) : tour && lw > 38 ? 2.4 : 1.2;
         ctx.stroke();
         outline(receptorW, tour ? housingH * 0.74 : receptorH / squash);
-        ctx.fillStyle = hexA(tint, missed ? 0 : live ? 0.6 : soon > 0.82 ? 0.28 : 0.12);
+        ctx.fillStyle = contrast ? (live && !missed ? tint : HIGH_CONTRAST.ink)
+          : hexA(tint, missed ? 0 : live ? 0.6 : soon > 0.82 ? 0.28 : 0.12);
         ctx.fill();
         if (!tour) {
           ctx.strokeStyle = hexA(tint, live ? 1 : soon > 0.7 ? 0.9 : 0.75);
@@ -1544,7 +1558,7 @@ export class StageRenderer {
           ctx.strokeStyle = "#faf4e6";
           ctx.lineWidth = 2;
           ctx.stroke();
-        } else if (live && !quiet) {
+        } else if (live && !quiet && !contrast) {
           ctx.save();
           ctx.shadowColor = tint;
           ctx.shadowBlur = 18;
@@ -1557,45 +1571,57 @@ export class StageRenderer {
         if (outcome && (state.status === "playing" || state.status === "paused")) {
           const age = (t - outcome.time) / state.speed;
           if (age >= 0 && age < 0.45) {
-            this.paintHoldOutcome(mid.x, hit, receptorW, outcome.completed, age, animateSustains);
+            this.paintHoldOutcome(mid.x, hit, receptorW, outcome.completed, age, animateSustains, contrast);
           }
         }
         const code = !strings && active.length < 3 ? KEYS[p.id][lane] : undefined;
+        const button = buttons?.[lane];
+        const binding = button ?? (code && keyLabel(code));
+        const singleRow = compactHints || (active.length > 2 && (!buttons || lettering.stagger));
         let hint = strings && !compactHints ? `S${lanes[lane]!.guitarString}` : lanes[lane]!.short;
-        if (compactHints && code) {
-          // Keep the short pitch if a combined hint would crowd the next lane.
-          const combined = `${hint} · ${keyLabel(code)}`;
+        if (singleRow && binding) {
+          // Prioritize the assigned button in tight lanes or short viewports where
+          // a second row would compete with the timing gauge.
+          const combined = `${hint} · ${binding}`;
           ctx.font = `700 ${lettering.pitch}px 'IBM Plex Sans', system-ui, sans-serif`;
           if (ctx.measureText(combined).width <= lw - 4) hint = combined;
+          else if (button) hint = button;
         }
         // Stagger tight pitch labels instead of dropping meaningful sharps or
         // squeezing them illegibly. Both rows finish above the feedback strip.
         const hintY = hit + (lettering.stagger ? 20 + (lane % 2) * 9 : hintOffset);
-        const restingColor = code && !compactHints ? "#c5d1e6" : "#faf4e6";
+        const restingColor = binding && !singleRow ? "#c5d1e6" : "#faf4e6";
         this.text(
           hint,
           mid.x,
           hintY,
           lettering.pitch,
-          tour && !live ? restingColor : lanes[lane]!.color,
+          contrast ? HIGH_CONTRAST.strike : tour && !live ? restingColor : lanes[lane]!.color,
           "700",
           lettering.available,
         );
         if (strings && !compactHints) {
           const tuning = lanes[lane]!.name.split(" · ")[1] ?? lanes[lane]!.short.replace(/^\d+\s*/, "");
-          this.text(tuning, mid.x, hit + bindingOffset, lettering.tuning, "#b1b9c6", "600", lw - 2);
-        } else if (code && !compactHints) {
-          this.text(keyLabel(code), mid.x, hit + bindingOffset, lettering.key, "#fff6de", "700", lw - 3);
+          this.text(tuning, mid.x, hit + bindingOffset, lettering.tuning, contrast ? HIGH_CONTRAST.face : "#b1b9c6", "600", lw - 2);
+        } else if (binding && !singleRow) {
+          const y = hit + bindingOffset;
+          if (contrast) {
+            const width = Math.min(lw - 2, lettering.key * (0.75 * binding.length + 0.65));
+            ctx.fillStyle = HIGH_CONTRAST.face;
+            ctx.fillRect(mid.x - width / 2, y - lettering.key * 0.59, width, lettering.key * 1.18);
+          }
+          this.text(binding, mid.x, y, lettering.key, contrast ? HIGH_CONTRAST.ink : "#fff6de", "700", lw - 3);
         }
       }
 
       const readability = highwayReadability(judge.notes, t, state.speed);
-      this.paintHitEffects(state, p.id, playerGeom, active.length >= 3 || readability.visibleDensity >= 10);
+      if (!contrast) this.paintHitEffects(state, p.id, playerGeom, active.length >= 3 || readability.visibleDensity >= 10);
       if (wideSolo) {
         const x = a.x - 80;
-        this.text(strings ? "STRING" : drums ? "PAD" : laneCount === 1 ? "TAP" : p.type === "guitar" && state.song.guitarMode ? "FRET" : "PITCH",
-          x, hit + hintOffset, 12, "#b1b9c6", "700");
-        this.text(strings ? "TUNING" : "KEY", x, hit + bindingOffset, 12, "#b1b9c6", "700");
+        const ink = contrast ? HIGH_CONTRAST.strike : "#b1b9c6";
+        this.text(strings ? "STRING" : drums ? (buttons ? "DRUM" : "PAD") : laneCount === 1 ? "TAP" : p.type === "guitar" && state.song.guitarMode ? "FRET" : "PITCH",
+          x, hit + hintOffset, 12, ink, "700");
+        this.text(strings ? "TUNING" : buttons ? "PAD" : "KEY", x, hit + bindingOffset, 12, ink, "700");
       }
       if (!tour || active.length > 1) {
         const name = (active.length > 1 ? `P${pi + 1}  ·  ` : "") + p.label.toUpperCase();
@@ -1668,10 +1694,17 @@ export class StageRenderer {
           ctx.shadowBlur = 8 * state.feel.trails;
         }
         const width = readability.sustainScale;
-        ribbon((isHeld ? 0.2 : 0.13) * width, hexA(color, n.state === 2 ? 0.12 : isHeld ? 0.58 : 0.32));
-        ctx.shadowBlur = 0;
-        ribbon((isHeld ? 0.065 : 0.045) * width, hexA(color, n.state === 2 ? 0.2 : 1));
-        ribbon(0.014 * width, hexA("#fffdf0", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
+        if (contrast && n.state !== 2) {
+          // Two bright rails and a dark channel distinguish tails from heads.
+          // Held tails widen even with motion and trail effects switched off.
+          ribbon((isHeld ? 0.19 : 0.14) * width, isHeld ? HIGH_CONTRAST.strike : HIGH_CONTRAST.hold);
+          ribbon((isHeld ? 0.055 : 0.035) * width, HIGH_CONTRAST.ink);
+        } else {
+          ribbon((isHeld ? 0.2 : 0.13) * width, hexA(color, n.state === 2 ? 0.12 : isHeld ? 0.58 : 0.32));
+          ctx.shadowBlur = 0;
+          ribbon((isHeld ? 0.065 : 0.045) * width, hexA(color, n.state === 2 ? 0.2 : 1));
+          ribbon(0.014 * width, hexA("#fffdf0", n.state === 2 ? 0.08 : isHeld ? 0.94 : 0.55));
+        }
         if (isHeld && animateSustains) {
           // The beat moves the chevrons from the strike plate toward the tail.
           // Clip each one to the visible sustain, including clipped passages.
@@ -1701,7 +1734,7 @@ export class StageRenderer {
           ctx.beginPath();
           ctx.moveTo(capLeft.x, tail.y);
           ctx.lineTo(capRight.x, tail.y);
-          ctx.strokeStyle = hexA(color, n.state === 2 ? 0.2 : 0.9);
+          ctx.strokeStyle = contrast && n.state !== 2 ? HIGH_CONTRAST.strike : hexA(color, n.state === 2 ? 0.2 : 0.9);
           ctx.lineWidth = Math.max(2, tail.scale * 5);
           ctx.stroke();
           ctx.strokeStyle = hexA("#efe8dc", n.state === 2 ? 0.1 : isHeld ? 0.95 : 0.72);
@@ -1726,7 +1759,7 @@ export class StageRenderer {
         const pos = point(n.lane + 0.5, pr);
         const lw = pos.width / laneCount;
 
-        const alpha = n.state === 2 ? 0.22 : isPop ? 0.95 * (1 - popK) : 0.95;
+        const alpha = n.state === 2 ? 0.22 : isPop ? 0.95 * (1 - popK) : contrast ? 1 : 0.95;
         const grow = (quiet || !isPop ? 1 : 1 + popK * 0.12) * readability.attackScale;
         if (strings && n.guitarPosition) {
           // Authored fret numbers are the target; zero is an open string.
@@ -1747,12 +1780,12 @@ export class StageRenderer {
           } else {
             ctx.roundRect(pos.x - faceW / 2, pos.y - faceH / 2, faceW, faceH, Math.min(5, faceW / 4));
           }
-          ctx.fillStyle = isHeld ? "#14272b" : "#0a1017";
+          ctx.fillStyle = contrast ? HIGH_CONTRAST.face : isHeld ? "#14272b" : "#0a1017";
           ctx.fill();
-          ctx.strokeStyle = color;
+          ctx.strokeStyle = contrast ? HIGH_CONTRAST.ink : color;
           ctx.lineWidth = isHeld ? 2.5 : Math.max(1.2, 2 * pos.scale);
           ctx.stroke();
-          if (!open) {
+          if (!open && !contrast) {
             ctx.beginPath();
             ctx.moveTo(pos.x - faceW * 0.28, pos.y - faceH / 2 + 2);
             ctx.lineTo(pos.x + faceW * 0.28, pos.y - faceH / 2 + 2);
@@ -1760,7 +1793,7 @@ export class StageRenderer {
             ctx.lineWidth = Math.max(0.7, pos.scale);
             ctx.stroke();
           }
-          ctx.fillStyle = "#efe8dc";
+          ctx.fillStyle = contrast ? HIGH_CONTRAST.ink : "#efe8dc";
           ctx.font = `600 ${fontSize}px 'IBM Plex Mono', ui-monospace, monospace`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
@@ -1780,10 +1813,10 @@ export class StageRenderer {
         const faceH = (strum ? 34 : family === "bass" ? 19 : 24) * (0.33 + 0.67 * pos.scale) * grow;
         const drawW = faceW * (224 / 164);
         const drawH = Math.min(faceH * (104 / 48), Math.max(9, drawW * (strum ? 1.05 : 0.86)));
-        const artKey = `${family}:${color}:${drums}:${drums ? n.lane : ""}:${strum ?? "none"}`;
+        const artKey = `${family}:${color}:${drums}:${drums ? n.lane : ""}:${strum ?? "none"}:${contrast}`;
         let art = this.noteArt.get(artKey);
         if (!art) {
-          art = createNoteArt(color, family, n.lane, strum);
+          art = createNoteArt(color, family, n.lane, strum, contrast);
           this.noteArt.set(artKey, art);
         }
         ctx.save();
@@ -1804,6 +1837,13 @@ export class StageRenderer {
       ctx.lineTo(bl.x, bl.y);
       ctx.closePath();
       ctx.clip();
+      if (contrast || buttons) {
+        // Past the receptors, late heads and tails must not obscure the
+        // controls. Leave the projection and late scoring window untouched.
+        ctx.beginPath();
+        ctx.rect(0, 0, w, hit + (lettering.stagger ? 14 : hintOffset - lettering.pitch * 0.6));
+        ctx.clip();
+      }
       // Tails and chord links belong behind every attack. An old held note can
       // still be in the bounded look-behind, so draw it only once.
       const offscreenStarts = judge.activeHolds.size ? new Set(judge.activeHolds) : null;
@@ -1887,15 +1927,13 @@ export class StageRenderer {
     return geom;
   }
 
-  private paintHoldOutcome(x: number, y: number, radius: number, completed: boolean, age: number, animated: boolean) {
+  private paintHoldOutcome(x: number, y: number, radius: number, completed: boolean, age: number, animated: boolean, contrast: boolean) {
     const { ctx } = this;
     const span = Math.max(2, Math.min(11, radius * 0.78));
     const height = Math.max(2, Math.min(5, span * 0.52));
     const fade = 1 - age / 0.45;
     ctx.save();
     ctx.globalAlpha = animated ? Math.sqrt(fade) : 1;
-    ctx.strokeStyle = completed ? "#e8fff4" : "#ffd2a3";
-    ctx.lineWidth = Math.max(1, Math.min(1.8, span * 0.26));
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
@@ -1911,6 +1949,14 @@ export class StageRenderer {
       ctx.lineTo(x + span * 0.4, y);
       ctx.lineTo(x + span, y);
     }
+    // An input can still light the receptor when the hold result arrives.
+    if (contrast) {
+      ctx.strokeStyle = HIGH_CONTRAST.ink;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+    }
+    ctx.strokeStyle = completed ? "#e8fff4" : "#ffd2a3";
+    ctx.lineWidth = contrast ? 2 : Math.max(1, Math.min(1.8, span * 0.26));
     ctx.stroke();
     ctx.restore();
   }
@@ -2008,7 +2054,8 @@ export class StageRenderer {
       if (!c && !milestone) continue;
       // A full-width solo highway leaves space in the right wing. On
       // smaller stages and in bands, each player gets their own apron.
-      const twoRows = h >= 500 && (geom.size <= 2 || (player === "guitar" && state.song.guitarMode === "strings"));
+      const twoRows = h >= 500 && (geom.size <= 2 || state.controller?.id === player
+        || (player === "guitar" && state.song.guitarMode === "strings"));
       const top = wing ? h * clamp(w / 1900, 0.54, 0.64) - 24 : g.hit + (twoRows ? 50 : 36);
       const cardH = wing ? clamp(h * 0.14, 72, 90) : Math.min(60, h - 8 - top);
       // Reserve a gap even at the lower edge of the card, where the

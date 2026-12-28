@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getTotalStars, type CareerData } from "@/lib/midi-stage/career";
@@ -12,9 +12,23 @@ export function TourSave({ data, onRestore, saveFailed }: {
   saveFailed: boolean;
 }) {
   const picker = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const totals = useRef<HTMLHeadingElement>(null);
+  const reading = useRef(false);
   const [incoming, setIncoming] = useState<CareerData | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!reading.current || busy) return;
+    reading.current = false;
+    (totals.current ?? opener.current)?.focus();
+  }, [busy, incoming, message]);
+
+  function closePreview() {
+    setIncoming(null);
+    opener.current?.focus();
+  }
 
   function download() {
     const blob = new Blob([exportTour(data)], { type: "application/json" });
@@ -32,6 +46,7 @@ export function TourSave({ data, onRestore, saveFailed }: {
   }
 
   async function preview(file: File) {
+    reading.current = true;
     setBusy(true);
     setMessage("");
     setIncoming(null);
@@ -53,7 +68,7 @@ export function TourSave({ data, onRestore, saveFailed }: {
       <p>Save your stars, venue passes, band memories, achievements, encores and B-sides to a file. Your imported songs, settings, personal scores and replays stay on this device.</p>
       <div>
         <Button type="button" onClick={download}><Download aria-hidden size={16} /> Save tour file</Button>
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => picker.current?.click()}>
+        <Button type="button" ref={opener} variant="secondary" disabled={busy} onClick={() => picker.current?.click()}>
           <Upload aria-hidden size={16} /> {busy ? "Reading…" : "Open tour file"}
         </Button>
         <input hidden type="file" accept=".json,application/json" ref={picker} onChange={event => {
@@ -64,16 +79,16 @@ export function TourSave({ data, onRestore, saveFailed }: {
       </div>
       {incoming && <section aria-label="Tour file preview">
         <span className="tour-label">From file</span>
-        <h4>{count(getTotalStars(incoming), "star")} · {count(incoming.clearedVenueIds.length, "venue")} cleared · {count(incoming.bSideSongIds?.length ?? 0, "B-side")}</h4>
-        <p>Combine both collections. Keep your best stars per song, your local first-clear passes and the higher career score.</p>
+        <h4 ref={totals} tabIndex={-1} aria-describedby="tour-combine-help">{count(getTotalStars(incoming), "star")} · {count(incoming.clearedVenueIds.length, "venue")} cleared · {count(incoming.bSideSongIds?.length ?? 0, "B-side")}</h4>
+        <p id="tour-combine-help">Combine both collections. Keep your best stars per song, your local first-clear passes and the higher career score.</p>
         <div>
           <Button type="button" onClick={() => {
             const applied = onRestore(incoming);
-            setIncoming(null);
+            closePreview();
             setMessage(applied ? "Tour progress combined. Open the tour map or Return shows to play."
               : "The combined tour would exceed 4 MB. Your career is unchanged.");
           }}>Combine progress</Button>
-          <Button type="button" variant="ghost" onClick={() => setIncoming(null)}>Cancel</Button>
+          <Button type="button" variant="ghost" onClick={closePreview}>Cancel</Button>
         </div>
       </section>}
       <p role="status">{message} {saveFailed && "Browser storage is unavailable. Save a tour file before leaving."}</p>
