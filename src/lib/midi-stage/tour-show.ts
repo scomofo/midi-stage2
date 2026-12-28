@@ -1,4 +1,5 @@
 import { VENUES } from "./career";
+import { beatsBetween } from "./tempo-clock.ts";
 import type { ConcertCue, OverdriveCue } from "./concert-cues";
 import { paintConcertWing, type Lighting } from "./concert-lighting";
 import type { DrawState } from "./renderer";
@@ -70,7 +71,7 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
   // Pull the white wash down when the venue's own fixtures take the lead.
   const power = lights * (lighting ? 0.16 + lighting.iris * (0.1 + cue.lift * 0.13 + cue.pulse * 0.08)
     : lead ? 0.16 : 0.35 + cue.pulse * 0.2 + cue.lift * 0.31 + cue.level * 0.14);
-  const ending = still ? 0 : Math.min(1, Math.max(0, 1 - (state.song.duration - state.t) * state.song.bpm / 120));
+  const ending = still ? 0 : Math.min(1, Math.max(0, 1 - beatsBetween(state.song, state.t, state.song.duration) / 2));
   ctx.save();
   ctx.scale(w / 1440, h / 790);
   ctx.translate(0, -110);

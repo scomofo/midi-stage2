@@ -53,7 +53,9 @@ export function applyGuitarReview(source: SharedChart, rows: GuitarReviewRow[], 
     ...source, bpm, duration,
     firstBeat: source.firstBeat * scale,
     audioOffset: source.audioOffset * scale,
-    tempoMap: [{ time: 0, bpm }],
+    tempoMap: source.tempoMap.length > 1
+      ? source.tempoMap.map((point, i) => ({ time: point.time * scale, bpm: i ? point.bpm / scale : bpm }))
+      : [{ time: 0, bpm }],
     parts: source.parts.map((part) => ({ ...part, notes: part.type === "guitar" ? notes
       : part.notes.map((note) => ({ ...note, time: note.time * scale, duration: note.duration * scale })) })),
     beats: source.beats.map((beat) => ({ ...beat, time: beat.time * scale })),

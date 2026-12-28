@@ -1,4 +1,5 @@
 import type { Song, ChartNote } from "./types";
+import { beatPhase } from "./tempo-clock.ts";
 
 export type StrumDirection = "down" | "up";
 
@@ -7,7 +8,7 @@ export type StrumDirection = "down" | "up";
  * beat get a downstroke, notes halfway between beats get an upstroke. Sparse
  * rhythms therefore do not change direction just because a note is missing.
  */
-export function suggestedStrum(song: Pick<Song, "beats" | "bpm">, time: number): StrumDirection {
+export function suggestedStrum(song: Pick<Song, "beats" | "bpm" | "tempoMap">, time: number): StrumDirection {
   const beats = song.beats;
   let lo = 0;
   let hi = beats.length;
@@ -18,9 +19,7 @@ export function suggestedStrum(song: Pick<Song, "beats" | "bpm">, time: number):
   }
   const previous = beats[Math.max(0, lo - 1)];
   const next = beats[lo === 0 ? 1 : lo];
-  const duration =
-    previous && next && next.time > previous.time ? next.time - previous.time : 60 / song.bpm;
-  const phase = (time - (previous?.time ?? 0)) / duration;
+  const phase = beatPhase(song, time, previous?.time ?? 0, next?.time);
   return Math.abs(Math.round(phase * 2)) % 2 === 0 ? "down" : "up";
 }
 
@@ -28,7 +27,7 @@ export function suggestedStrum(song: Pick<Song, "beats" | "bpm">, time: number):
  * Both time and the active Judge's late window are in song-time seconds.
  */
 export function nextStrum(
-  song: Pick<Song, "beats" | "bpm">,
+  song: Pick<Song, "beats" | "bpm" | "tempoMap">,
   notes: readonly Pick<ChartNote, "time" | "state">[],
   time: number,
   lateWindowSeconds: number,

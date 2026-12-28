@@ -120,6 +120,52 @@ describe("shared chart format", () => {
     assert.deepEqual(chart.tempoMap, [{ time: 0, bpm: 100 }]);
   });
 
+  it("generates beats without resetting their phase at tempo changes or the first downbeat", () => {
+    const chart = validateSharedChart(minimalChart({
+      bpm: 90, firstBeat: 0.5, duration: 3,
+      tempoMap: [
+        { time: 0, bpm: 60 }, { time: 0.25, bpm: 120 }, { time: 0.75, bpm: 60 },
+        { time: 1.25, bpm: 60 }, { time: 1.75, bpm: 240 },
+      ],
+    }));
+    assert.equal(chart.bpm, 60);
+    assert.equal(chart.tempoMap.length, 4);
+    const song = sharedChartToSong(chart);
+    assert.deepEqual(song.beats.map((b) => b.time), [0.5, 1.25, 1.875, 2.125, 2.375, 2.625, 2.875]);
+    assert.deepEqual(song.beats.filter((b) => b.bar).map((b) => b.time), [0.5, 2.375]);
+    assert.deepEqual(parseSharedChartText(serializeSharedChart(chart)), chart);
+    assert.deepEqual(parseSharedChart(serializeSharedChart(chart)), song);
+  });
+
+  it("uses the nominal tempo before a delayed first change and honours explicit beat markers", () => {
+    const beats = [{ time: 0.25, bar: true }, { time: 0.94, bar: false }, { time: 1.7, bar: true }];
+    const song = parseSharedChart(minimalChart({ beats, tempoMap: [{ time: 1, bpm: 80 }] }));
+    assert.deepEqual(song.tempoMap, [{ time: 0, bpm: 100 }, { time: 1, bpm: 80 }]);
+    assert.deepEqual(song.beats, beats);
+    assert.equal(song.parts[1]!.notes[0]!.duration, 1.5, "note seconds must not be retimed");
+  });
+
+  it("keeps the wire identity of stale constant maps and plays them at their original nominal tempo", () => {
+    const chart = validateSharedChart(minimalChart({ tempoMap: [{ time: 0, bpm: 88 }] }));
+    assert.equal(chart.bpm, 100);
+    assert.deepEqual(chart.tempoMap, [{ time: 0, bpm: 88 }]);
+    const wire = serializeSharedChart(chart);
+    const song = parseSharedChart(wire);
+    assert.equal(serializeSharedChart(parseSharedChartText(wire)), wire);
+    assert.equal(song.bpm, 100);
+    assert.deepEqual(song.tempoMap, [{ time: 0, bpm: 100 }]);
+    assert.equal(song.beats[1]!.time, 0.6);
+  });
+
+  it("retains the full hour of generated beats at maximum tempo without lifting input limits", () => {
+    const song = parseSharedChart(minimalChart({ bpm: 400, duration: 3600 }));
+    assert.equal(song.beats.length, 24001);
+    assert.deepEqual(song.beats.at(-1), { time: 3600, bar: true });
+    expectCode(() => parseSharedChart(minimalChart({ beats: song.beats, duration: 3600 })), "OUT_OF_RANGE");
+    const changes = Array.from({ length: 20000 }, (_, i) => ({ time: (i + 1) / 1000, bpm: i % 2 ? 100 : 120 }));
+    expectCode(() => parseSharedChart(minimalChart({ tempoMap: changes })), "OUT_OF_RANGE");
+  });
+
   it("maps drum pitches to lanes through makeChart", () => {
     const song = parseSharedChart(
       minimalChart({
@@ -235,10 +281,12 @@ describe("shared chart format", () => {
       () => parseSharedChart(minimalChart({ tempoMap: [{ time: 5, bpm: 100 }, { time: 2, bpm: 100 }] })),
       "OUT_OF_RANGE",
     );
-    expectCode(
-      () => parseSharedChart(minimalChart({ tempoMap: [{ time: 0, bpm: 100 }, { time: 5, bpm: 120 }] })),
-      "VARIABLE_TEMPO_UNSUPPORTED",
-    );
+    for (const point of [
+      { time: 0, bpm: 120 }, { time: 21, bpm: 120 }, { time: 5, bpm: 401 },
+      { time: 5, bpm: 19 }, { time: 5, bpm: NaN },
+    ]) {
+      expectCode(() => parseSharedChart(minimalChart({ tempoMap: [{ time: 0, bpm: 100 }, point] })), "OUT_OF_RANGE");
+    }
     expectCode(
       () =>
         parseSharedChart(

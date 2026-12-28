@@ -28,19 +28,21 @@ const chartFile = (title, type = 'keys') => ({
   })),
 });
 
-function midiFile(name, keys = true) {
+function midiFile(name, keys = true, changeTempo = false) {
   const vlq = (number) => {
     const bytes = [number & 127];
     while ((number >>= 7)) bytes.unshift((number & 127) | 128);
     return bytes;
   };
   const events = [
-    0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, // Constant 120 BPM.
+    0, 0xff, 0x51, 3, 0x07, 0xa1, 0x20, // Start at 120 BPM.
     0, 0xc0, 0, // Acoustic piano, channel 1.
     0, 0xc1, 32, // Acoustic bass, channel 2.
     ...vlq(960), 0x91, 36, 100, // First note at one second.
     ...(keys ? [0, 0x90, 60, 110, 0, 0x90, 64, 110] : []),
-    ...vlq(480), 0x81, 36, 0,
+    // Halfway through the held chord, stretch the remaining half beat to 500 ms.
+    ...(changeTempo ? [...vlq(240), 0xff, 0x51, 3, 0x0f, 0x42, 0x40, ...vlq(240)] : vlq(480)),
+    0x81, 36, 0,
     ...(keys ? [0, 0x80, 60, 0, 0, 0x80, 64, 0] : []),
     ...vlq(480), 0xff, 0x2f, 0,
   ];
@@ -297,7 +299,7 @@ try {
     'an empty imported keys part must not remain the solo player');
 
   await openLibrary();
-  await upload(midiFile('Pocket MIDI.mid'));
+  await upload(midiFile('Pocket MIDI.mid', true, true));
   await dialog.getByRole('button', { name: 'Add to setlist', exact: true }).waitFor();
   assert.equal(await dialog.locator('dt').filter({ hasText: /^Keys$/ }).locator('..').locator('dd').innerText(), '2 notes',
     'raw MIDI preview must retain both keys chord notes');
@@ -305,6 +307,13 @@ try {
     'raw MIDI preview must keep the bass channel in its own part');
   phase = 'switching and auditioning MIDI highways';
   await highway.waitFor();
+  const map = dialog.getByRole('group', { name: 'Tempo map' });
+  await map.getByRole('button', { name: 'Next tempo' }).click();
+  assert.equal(await map.locator('[data-preview-bpm]').innerText(), '60 BPM');
+  assert.equal(await highway.getAttribute('data-time'), '1.250');
+  await map.getByRole('button', { name: 'Previous tempo' }).click();
+  assert.equal(await map.locator('[data-preview-bpm]').innerText(), '120 BPM');
+  assert.equal(await highway.getAttribute('data-time'), '0.000');
   const playAs = dialog.getByRole('combobox', { name: 'Play as', exact: true });
   for (const part of ['bass', 'keys']) {
     await playAs.selectOption(part);
@@ -331,12 +340,15 @@ try {
       throw new Error('MIDI arrangement did not reach playback intact');
     const note = probe.judge.notes.find((entry) => entry.pitch === 60);
     if (!note) throw new Error('MIDI keys note must reach the Judge');
+    if (note.time !== 1 || note.duration !== 0.75) throw new Error('Tempo change inside MIDI hold lost during import');
     probe.time = note.time;
     const code = probe.keys.keys[note.lane];
     document.body.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
     if (probe.judge.stats.score <= 0) throw new Error('Raw MIDI note did not score through mapped input');
+    probe.time = 1.75;
     document.body.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
   });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Current tempo"]')?.textContent === '60');
   await page.getByRole('button', { name: 'Pause', exact: true }).click();
   await page.evaluate(() => {
     const probe = window.importProbe;
@@ -376,7 +388,10 @@ try {
     return [preview.speed, ...preview.events.filter(e => e.destination === preview.buses.guide).map(e => e.time)];
   }), [0.5, 1, 2, 3], 'a rhythm chart without a recording needs audible cues at the selected tempo');
   await dialog.getByRole('button', { name: 'Pause highway', exact: true }).click();
-  await upload(midiFile('Pocket MIDI.mid'));
+  await upload(midiFile('Pocket MIDI.mid', true, true));
+  assert.equal(await map.locator('[data-preview-bpm]').innerText(), '60 BPM', 'half-speed preview scales the opening tempo');
+  await map.getByRole('button', { name: 'Next tempo' }).click();
+  assert.equal(await map.locator('[data-preview-bpm]').innerText(), '30 BPM', 'half-speed preview scales the next tempo');
   phase = 'taking a selected bass highway into the game';
   await playAs.selectOption('bass');
   await add('Pocket MIDI');

@@ -16,9 +16,10 @@ export type AudioAuditionOptions = {
 };
 
 /** All voices and recording clips share one Web Audio clock, including loop boundaries. */
-export function AudioPartAudition({ chart, instrument, buffer, disabled, originalAudioRef, startRequest, selectedTime, selectedPitch, suggestion, onPosition }: {
+export function AudioPartAudition({ chart, instrument, buffer, disabled, originalAudioRef, startRequest, selectedTime, selectedPitch, suggestion, onPosition, rhythmWindow }: {
   chart: SharedChart; instrument: AudioReviewInstrument; buffer?: AudioBuffer; disabled: boolean;
   originalAudioRef?: RefObject<HTMLAudioElement | null>;
+  rhythmWindow?: { from: number; span: number };
 } & AudioAuditionOptions) {
   const notes = chart.parts.find((part) => part.type === instrument)!.notes;
   const [chosenStart, setStart] = useState<string | null>(null);
@@ -45,7 +46,7 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
     audio?.addEventListener("play", stop);
     return () => audio?.removeEventListener("play", stop);
   }, [originalAudioRef, stop]);
-  useEffect(() => () => stop(), [chart, disabled, suggestion, stop]);
+  useEffect(() => () => stop(), [chart, disabled, suggestion, stop, rhythmWindow?.from, rhythmWindow?.span]);
   useEffect(() => {
     const hidden = () => { if (document.hidden) stop(); };
     document.addEventListener("visibilitychange", hidden);
@@ -64,8 +65,8 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
       : selected ? notes.find((note) => Math.abs(note.time - selectedTime!) < 1e-6 && note.pitch === selectedPitch) : undefined;
     selected ||= auditionSuggestion;
     if (selected && !selectedNote) { setError("Select an applied note to hear it."); return; }
-    const from = selected && selectedNote ? Math.max(0, selectedNote.time - 0.15) : Number(start);
-    const seconds = selected ? Math.max(0.7, Math.min(2, selectedNote!.duration + 0.3)) : Number(length);
+    const from = rhythmWindow?.from ?? (selected && selectedNote ? Math.max(0, selectedNote.time - 0.15) : Number(start));
+    const seconds = rhythmWindow?.span ?? (selected ? Math.max(0.7, Math.min(2, selectedNote!.duration + 0.3)) : Number(length));
     if ((!selected && !start.trim()) || !Number.isFinite(from) || from < 0 || from >= chart.duration || !Number.isFinite(seconds) || seconds < 0.25 || seconds > 16) {
       setError("Choose a start inside the recording and a preview length from 0.25 to 16 seconds."); return;
     }
@@ -98,6 +99,13 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
         }
         if (previewMix !== "recording") for (const note of previewNotes) {
           if (selected && note !== selectedNote) continue;
+          if (rhythmWindow) {
+            // The rhythm lane contains timing placeholders. Match its stage guide tap.
+            if (note.time >= from && note.time < end) {
+              engine.tone("drums", 42, 65, cycleAt + note.time - from, 0.06, 0.55, engine.buses.guide);
+            }
+            continue;
+          }
           const time = Math.max(from, note.time), duration = Math.min(end, note.time + note.duration) - time;
           if (time >= end || duration <= 0 || (instrument === "drums" && note.time < from)) continue;
           engine.tone(instrument, note.pitch, note.velocity, cycleAt + time - from, duration, 0.8, engine.buses.guide);
@@ -139,14 +147,14 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
       </div>
       <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" checked={loop} disabled={disabled || playing} onChange={(event) => setLoop(event.target.checked)} />Loop preview</label>
     </div>
-    <fieldset className="flex flex-wrap gap-3 text-[11px] text-muted" disabled={disabled || playing}>
+    <fieldset className={rhythmWindow ? "flex flex-wrap gap-3 text-meta text-muted" : "flex flex-wrap gap-3 text-[11px] text-muted"} disabled={disabled || playing}>
       <legend className="sr-only">Preview mix</legend>
-      {([['together', 'Corrected + recording'], ['corrected', 'Corrected only'], ['recording', 'Recording only']] as const).map(([value, label]) => <label key={value} className="flex items-center gap-1.5"><input type="radio" name={radioName} value={value} checked={mix === value} disabled={value !== "corrected" && !buffer} onChange={() => setMix(value)} />{label}</label>)}
+      {([['together', rhythmWindow ? 'Hits + recording' : 'Corrected + recording'], ['corrected', rhythmWindow ? 'Hits only' : 'Corrected only'], ['recording', 'Recording only']] as const).map(([value, label]) => <label key={value} className="flex items-center gap-1.5"><input type="radio" name={radioName} value={value} checked={mix === value} disabled={value !== "corrected" && !buffer} onChange={() => setMix(value)} />{label}</label>)}
     </fieldset>
-    <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
+    {!rhythmWindow && <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted">
       <label className="flex items-center gap-2">From<input className="w-20 rounded-sm border border-border bg-bg p-2 font-mono text-fg" aria-label="Preview start time" type="number" min={0} max={chart.duration} step="any" value={start} disabled={disabled || playing} onChange={(event) => setStart(event.target.value)} />s</label>
       <label className="flex items-center gap-2">Length<input className="w-16 rounded-sm border border-border bg-bg p-2 font-mono text-fg" aria-label="Preview length" type="number" min={0.25} max={16} step="any" value={length} disabled={disabled || playing} onChange={(event) => setLength(event.target.value)} />s</label>
-    </div>
+    </div>}
     {suggestion ? <div className="studio-suggestion-listen" role="group" aria-label="Suggestion listening controls">
       <p>Possible {noteName(suggestion.pitchMidi)} at {suggestion.time.toFixed(3)}s · unverified tone</p>
       <div><Button size="sm" variant="secondary" disabled={disabled || playing || !buffer} onClick={() => void play(false, "recording")}>Recording phrase</Button>
@@ -154,7 +162,7 @@ export function AudioPartAudition({ chart, instrument, buffer, disabled, origina
         <Button size="sm" variant="ghost" disabled={disabled || playing} onClick={() => void play(false, "corrected")}>Suggestion only</Button></div>
       <p>The suggested tone is synthesized for comparison. Accepting it is a separate edit.</p>
     </div> : null}
-    <p role="status" className="text-[10px] leading-relaxed text-muted">{disabled ? "Apply or undo corrections before listening." : playing ? playingSuggestion ? "Playing the selected suggestion phrase. The chart is unchanged by listening." : "Playing the applied part on the recording timeline." : "Stage sounds play the applied notes. Compare with the recording to check pitches and holds."}</p>
+    {!rhythmWindow && <p role="status" className="text-[10px] leading-relaxed text-muted">{disabled ? "Apply or undo corrections before listening." : playing ? playingSuggestion ? "Playing the selected suggestion phrase. The chart is unchanged by listening." : "Playing the applied part on the recording timeline." : "Stage sounds play the applied notes. Compare with the recording to check pitches and holds."}</p>}
     {error ? <p role="alert" className="text-xs text-tungsten">{error}</p> : null}
   </section>;
 }

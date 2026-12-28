@@ -1,4 +1,9 @@
 import type { Song } from "./types";
+import { tempoAt, tempoIndex } from "./tempo-clock.ts";
+
+// MIDI ticks and the generated beat grid can differ by a few floating-point
+// units. Assign an onset on a shared boundary to the following passage once.
+const BOUNDARY = 1e-8;
 
 export type PracticeSection = {
   id: string;
@@ -28,7 +33,7 @@ export function practiceSections(song: Song): PracticeSection[] {
   // Keep the lead-in with the first passage. Authored grids preserve their
   // first-beat offset and tempo spacing instead of rounding to wall-clock time.
   const beats = song.beats
-    .filter((beat) => Number.isFinite(beat.time) && beat.time >= 0 && beat.time < song.duration)
+    .filter((beat) => Number.isFinite(beat.time) && beat.time >= 0 && beat.time < song.duration - BOUNDARY)
     .map((beat) => beat.time)
     .sort((a, b) => a - b)
     .filter((time, index, all) => index === 0 || time !== all[index - 1]);
@@ -66,19 +71,24 @@ export function practiceSong(song: Song, section: PracticeSection): Song {
   for (let index = 0; index < beats.length && beats[index]!.time < start; index++) preceding = index;
   const following = beats.findIndex((beat) => beat.time >= end);
   const windowBeats = beats.slice(Math.max(0, preceding), following < 0 ? undefined : following + 1);
-  const tempoMap = song.tempoMap?.filter((point) => point.time < end).map((point) => ({ ...point, time: point.time - start }));
+  // Retain only the active tempo and changes within the slice. A count-in
+  // must not replay a change that happened just before the section began.
+  const relative = (time: number) => Math.abs(time - start) < BOUNDARY ? 0 : time - start;
+  const tempoMap = song.tempoMap?.slice(tempoIndex(song.tempoMap, start + BOUNDARY))
+    .filter((point) => point.time < end - BOUNDARY).map((point) => ({ ...point, time: relative(point.time) }));
 
   return {
     ...song,
+    bpm: tempoAt(song, start + BOUNDARY),
     duration: end - start,
     audioOffset: (song.audioOffset ?? 0) - start,
     parts: song.parts.map((part) => ({
       ...part,
       notes: part.notes
-        .filter((note) => note.time >= start && note.time < end)
-        .map((note) => ({ ...note, time: note.time - start, duration: Math.max(0, Math.min(note.duration, end - note.time)) })),
+        .filter((note) => note.time >= start - BOUNDARY && note.time < end - BOUNDARY)
+        .map((note) => ({ ...note, time: relative(note.time), duration: Math.max(0, Math.min(note.duration, end - note.time)) })),
     })),
-    beats: windowBeats.map((beat) => ({ ...beat, time: beat.time - start })),
+    beats: windowBeats.map((beat) => ({ ...beat, time: relative(beat.time) })),
     sections: [{ time: 0, name: section.name }],
     harmony: song.harmony
       ?.filter((harmony) => harmony.time < end && harmony.time + harmony.duration > start)

@@ -1,4 +1,5 @@
 import type { Instrument, Song, Player, Grade } from "./types";
+import { tempoAt } from "./tempo-clock.ts";
 import { sourceForSafe } from "./audio-helpers";
 import type { MusicEnergy } from "./concert-cues";
 import { defaultStemMix, stemGain, type StemMix } from "./stem-mix";
@@ -507,7 +508,7 @@ export class AudioEngine {
     this.song = song;
     this.guideTap = !!(opts.backingBuffer || Object.keys(opts.stemBuffers ?? {}).length || song.matching === "rhythm");
     if (opts.venueId && !this.guideTap) this.mix.open(this.ctx!, this.master!, opts.venueId);
-    const beat = 60 / song.bpm;
+    const beat = 60 / tempoAt(song, seek);
     const pre = countIn ? (4 * beat) / speed : opts.replayEvents ? 0 : 0.12;
     this.origin = this.ctx!.currentTime + 0.12 + pre - seek / speed;
     this.events = [];
@@ -521,7 +522,7 @@ export class AudioEngine {
       }
     }
     if (opts.metronome) {
-      for (const b of song.beats) if (b.time >= seek && b.time < end) this.events.push({ time: b.time, click: true, accent: b.bar });
+      for (const b of song.beats) if (b.time >= Math.max(0, seek) && b.time < end) this.events.push({ time: b.time, click: true, accent: b.bar });
     }
     const stems = Object.entries(opts.stemBuffers ?? {}) as [Instrument, AudioBuffer][];
     this.stemTracks = stems.map(([kind]) => kind);

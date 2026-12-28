@@ -52,7 +52,7 @@ All times and durations are **seconds** (floats). Pitches are MIDI note numbers.
 | `version` | 1 \| 2 \| 3 | See §2. Anything else → `UNSUPPORTED_VERSION`. |
 | `id` | string | Non-empty, ≤ 160 chars. (The workshop additionally requires a `chart-` prefix; the shared parser is deliberately lenient — see §6.) |
 | `title` | string | Non-empty after trimming. |
-| `bpm` | number | 20–400. The song's nominal tempo. |
+| `bpm` | number | 20–400. Opening tempo unless a variable map specifies its own tempo at zero. |
 | `duration` | number | 0.25–3600 s. |
 | `firstBeat` | number | Default `0`. 0–`duration`. Offset of beat 1; used when beat markers must be generated. |
 | `audioOffset` | number | Default `0`. −120–120 s. Chart time where backing audio sample zero occurs. Used when an actual backing buffer is attached; JSON alone cannot attach audio. |
@@ -60,8 +60,8 @@ All times and durations are **seconds** (floats). Pitches are MIDI note numbers.
 | `origin` | string | Default `"manual"`. Workshop values: `midi`, `practice`, `manual`, `audio-rhythm`. Preserved as-is. |
 | `parts` | array | Exactly 4 entries, one per instrument `drums`/`keys`/`guitar`/`bass` (any order; normalized to that order). Each: `{ "type", "notes": [...] }`. |
 | `parts[].notes[]` | object | `{ "time", "duration", "pitch", "velocity"? }`. See note rules below. |
-| `tempoMap` | array | Default `[]`. `[{ "time", "bpm" }]` sorted by strictly increasing `time`; `bpm` in 0.01–6e7. Empty ≡ single `{time:0, bpm}` entry. **Must be constant** for stage2 (see §6). |
-| `beats` | array | Default `[]`. `[{ "time", "bar" }]` sorted by strictly increasing `time`. Empty → generated from `firstBeat` + `bpm` (mirrors the workshop's `grid()`). |
+| `tempoMap` | array | Up to 20,000 points with strictly increasing times in chart seconds. Each change specifies 20–400 BPM. An empty map uses the opening tempo. |
+| `beats` | array | Optional beat times and bar accents in strictly increasing time order. Empty grids are generated from `firstBeat` and the tempo map. |
 
 ### Note rules
 
@@ -133,7 +133,7 @@ same lanes in both games. Authors write pitches; players see lanes.
 
 | Concept | Decision |
 |---|---|
-| Variable tempo maps | **Rejected** (`VARIABLE_TEMPO_UNSUPPORTED`). Both stage2 engines (audio clock, metronome, renderer) assume constant `bpm`. A multi-entry map with a single repeated bpm is accepted and collapsed. Supporting true tempo changes is future work. |
+| Variable tempo maps | A delayed first change inherits the root BPM until its time. Consecutive equal values collapse. A legacy constant map keeps its stored value for chart identity and uses the root BPM for playback. |
 | Rhythm-only charts (v2, `matching:"rhythm"`) | Accepted with explicit rhythm matching. Each populated part gets one any-note HIT lane; same-time targets are deduplicated into short taps. |
 | `chordHighways` (v3) | Accepted. Entries are converted to `Song.harmony` (`{time, duration, name, roman}`) — display-only chord labels that stage2's own chord grouping consults for roman numerals. The highway *targets* themselves are not a gameplay concept in stage2: stage2 auto-groups simultaneous keys/guitar notes into named chords in `makeChart`. |
 | `firstBeat` | Only used to generate `beats` when the chart omits them. Note times are absolute in both engines; nothing is shifted. |
@@ -142,7 +142,7 @@ same lanes in both games. Authors write pitches; players see lanes.
 | `subtitle` / `tag` / `art` | Not in the wire format (the workshop generates display text itself). Parser sets `subtitle: ""`, `tag: "IMPORT"`, `art: "open"` (an existing renderer theme). |
 | `original` | `false` — mirrors the workshop, where workshop songs are never "original". |
 | Missing `sections` | Single section named after the chart title. |
-| Missing/empty `beats` | Generated from `firstBeat` + `bpm`, exactly like the workshop's `grid()`. |
+| Missing/empty `beats` | Accumulate fractional beats through every change from `firstBeat`. Accent every fourth beat. Authored beat markers take precedence. |
 | `velocity` absent | Defaults to `100` (workshop behavior). |
 
 ## 7. Engine interplay (what "plays the same" means)
@@ -180,19 +180,21 @@ Audio files produce version 2 rhythm charts from detected energy attacks; notes
 are not invented from the estimated beat grid. MP3/WAV/FLAC decode and original
 backing playback are checked in the browser regression.
 
-Remaining work:
+### MIDI and audio timing
 
-1. **Variable-tempo MIDI/chart maps:** the importer still rejects changing maps;
-   the metronome and count-in use a constant BPM. Audio rhythm onsets themselves
-   retain their detected absolute times even when a recording's tempo drifts.
-2. **Audio chart editing / musical acceptance:** automatic onset detection is not
-   instrument transcription; dense arrangements and expressive recordings need
-   listening review and may need hand correction.
-3. **Round-trip authoring:** version 4 guitar imports have a review/correction
-   table and canonical JSON download. General pitch/rhythm charts and procedural
-   songs do not have an export/editor flow yet.
-4. **Drum lane table sync:** pitch-chart drum groups remain duplicated between
-   the original workshop and this game.
+Format 0 and 1 MIDI tracks share a clock. The importer converts tick boundaries
+to absolute seconds before calculating note lengths. At 120 BPM, a one-beat
+note with a change to 60 BPM halfway through lasts 0.75 seconds. Changing
+playback speed scales this duration once. The game defaults to 120 BPM before
+the first explicit tempo. At a shared tick the last tempo in track and event
+order wins. Named marker events supply practice sections. More than 512
+sections trigger the eight-bar passage fallback. The metronome uses 4/4.
+
+Audio rhythm targets stay on the source recording's clock. Each hit can be
+reviewed and moved before import. A single editable tempo drives the count-in
+and click. Dense mixes and vocals can create extra or missed targets.
+General chart export and sharing a drum mapping with the original workshop
+remain future work.
 
 ## 10. Authored guitar and MusicXML
 

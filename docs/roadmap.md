@@ -5,8 +5,8 @@
 | 1 | Song arrangements and importing playable highways | On the development branch |
 | 1a | Poster typography from House Lights to replay | Implemented, awaiting player feedback |
 | 1b | Menu controls, icons, focus and motion | Implemented, awaiting player feedback |
-| 2 | More accurate highways for imported songs | Next |
-| 3 | Band performance, crowd reactions and feedback on player timing | Planned |
+| 2 | More accurate highways for imported songs | Implemented, awaiting player feedback |
+| 3 | Band performance, crowd reactions and feedback on player timing | Next |
 | 4 | Career progression and reasons to revisit venues | Planned |
 | 5 | Final controller, accessibility and performance checks | Planned |
 
@@ -30,7 +30,15 @@ playback position when comparing against the original build at `5a0c5a7`.
 
 ## 2. Imported song timing
 
-Start with a MIDI file that changes tempo. Check that the preview, backing
-track, highway, section practice and replay agree through each change.
-Then review audio-generated highways against recordings with less regular
-beats. Let players hear and correct a draft before they add it to the setlist.
+MIDI tempo changes now carry through the highway, metronome, practice and
+replay. Named MIDI markers become practice sections. The preview shows the
+tempo curve and offers controls to jump between changes.
+
+Recordings use the actual detected hit times. In **Edit rhythm**, audition a
+three-second window against the original, add or remove hits, adjust timing
+and set a separate count-in BPM. See [player checks](player-polish.md#song-import-timing).
+
+The next playtest should include a live drummer, a quiet intro and a dense
+mix. Track which attacks players correct and whether the count-in helps them
+find the first beat. The audio importer still estimates a single count-in
+tempo. The MIDI importer follows an explicit tempo map.

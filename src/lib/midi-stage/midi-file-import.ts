@@ -1,5 +1,5 @@
 import { parseMidi, type MidiEvent } from "midi-file";
-import { CHART_SCHEMA, validateSharedChart, type SharedChart, type SharedNote } from "./chart-format";
+import { CHART_SCHEMA, MAX_MAP_POINTS, validateSharedChart, type SharedChart, type SharedNote, type SharedSection } from "./chart-format";
 import { DRUMS } from "./engine";
 import { INSTRUMENTS, type Instrument } from "./types";
 
@@ -7,6 +7,8 @@ const MAX_BYTES = 4 * 1024 * 1024;
 const MAX_EVENTS = 200000;
 const MAX_NOTES = 60000;
 const MAX_SECONDS = 3600;
+const MAX_SECTIONS = 512;
+const TIME_EPSILON = 1e-9;
 const DRUM_PITCHES = new Set(DRUMS.flatMap((lane) => lane.notes ?? []));
 
 export class MidiFileImportError extends Error {
@@ -35,7 +37,7 @@ function checkStructure(data: Uint8Array) {
   const trackCount = view.getUint16(10);
   if (trackCount < 1 || trackCount > 256 || (format === 0 && trackCount !== 1)) fail("The MIDI file must contain 1–256 valid tracks.");
   const division = view.getUint16(12);
-  if (division & 0x8000) fail("SMPTE-timed MIDI is not supported. Export with beats and a constant tempo instead.");
+  if (division & 0x8000) fail("SMPTE-timed MIDI is not supported. Export with ticks per quarter note instead.");
   if (!division) fail("The MIDI file has an invalid timing resolution.");
 
   let offset = 8 + headerLength;
@@ -127,7 +129,51 @@ type TimedEvent = { event: MidiEvent; tick: number; track: number; order: number
 type HeldNote = { tick: number; pitch: number; velocity: number; type: Instrument };
 type HeldQueue = { notes: HeldNote[]; released: number };
 
-/** Import a bounded, constant-tempo Standard MIDI file into the shared chart contract. */
+/** All tracks share one PPQ clock. Keep integer tick × microsecond totals
+ * until conversion, so a dense tempo ramp can't accumulate rounding drift. */
+function midiClock(events: TimedEvent[], ticksPerBeat: number, warnings: string[]) {
+  const changes = new Map([[0, 500000]]);
+  let firstTempo: number | undefined;
+  for (const { event, tick } of events) {
+    if (event.type !== "setTempo") continue;
+    const micros = event.microsecondsPerBeat;
+    if (micros < 150000 || micros > 3000000) fail("MIDI tempo must be between 20 and 400 BPM.");
+    firstTempo ??= tick;
+    // Stable track/event order. Only the last value at a tick lasts any time.
+    changes.set(tick, micros);
+  }
+  if (firstTempo === undefined) warnings.push("No tempo marker was found. Imported at 120 BPM.");
+  else if (firstTempo > 0) warnings.push("The song starts at 120 BPM until the first tempo marker.");
+
+  const scale = ticksPerBeat * 1000000;
+  const segments: { tick: number; micros: number; elapsed: number }[] = [];
+  for (const [tick, micros] of changes) {
+    const last = segments.at(-1);
+    if (last?.micros === micros) continue;
+    if (segments.length >= MAX_MAP_POINTS) fail("MIDI files can contain at most 20,000 distinct tempo points.");
+    const elapsed = last ? last.elapsed + (tick - last.tick) * last.micros : 0;
+    if (elapsed > MAX_SECONDS * scale) fail("MIDI songs must be one hour or shorter.");
+    segments.push({ tick, micros, elapsed });
+  }
+  const tempoMap = segments.map(({ elapsed, micros }) => ({ time: elapsed / scale, bpm: 60000000 / micros }));
+  // Preserve the exact floating-point values (and saved identities) of older
+  // constant-tempo imports. Variable notes can start and end in different segments.
+  const constantStep = segments.length === 1 ? segments[0]!.micros / 1000000 / ticksPerBeat : undefined;
+  const secondsAt = (tick: number) => {
+    if (constantStep !== undefined) return tick * constantStep;
+    let lo = 0, hi = segments.length;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (segments[mid]!.tick <= tick) lo = mid;
+      else hi = mid;
+    }
+    const point = segments[lo]!;
+    return (point.elapsed + (tick - point.tick) * point.micros) / scale;
+  };
+  return { tempoMap, secondsAt, constantStep };
+}
+
+/** Import a bounded Standard MIDI file into the shared chart contract. */
 export function importMidiFile(data: Uint8Array, filename: string): { chart: SharedChart; warnings: string[] } {
   checkStructure(data);
   let midi;
@@ -151,20 +197,10 @@ export function importMidiFile(data: Uint8Array, filename: string): { chart: Sha
   });
   events.sort((a, b) => a.tick - b.tick || a.track - b.track || a.order - b.order);
 
-  const tempos = events.filter((entry) => entry.event.type === "setTempo");
-  const firstTempo = tempos[0];
-  const microseconds = firstTempo?.tick === 0 && firstTempo.event.type === "setTempo"
-    ? firstTempo.event.microsecondsPerBeat : 500000;
-  if (tempos.some(({ event }) => event.type === "setTempo" && event.microsecondsPerBeat !== microseconds)) {
-    fail("This MIDI file changes tempo. Stage 2 currently supports constant-tempo MIDI; export a version with one tempo.");
-  }
-  const bpm = 60000000 / microseconds;
-  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 400) fail("MIDI tempo must be between 20 and 400 BPM.");
-  const secondsPerTick = microseconds / 1000000 / midi.header.ticksPerBeat!;
-  if (trackEnds.some((tick) => tick * secondsPerTick > MAX_SECONDS)) fail("MIDI songs must be one hour or shorter.");
-
   const warnings: string[] = [];
-  if (!tempos.length) warnings.push("No tempo marker was found; imported at 120 BPM.");
+  const { tempoMap, secondsAt, constantStep } = midiClock(events, midi.header.ticksPerBeat!, warnings);
+  if (trackEnds.some((tick) => secondsAt(tick) > MAX_SECONDS + TIME_EPSILON)) fail("MIDI songs must be one hour or shorter.");
+  const markers: SharedSection[] = [];
   const parts = Object.fromEntries(INSTRUMENTS.map((type) => [type, [] as SharedNote[]])) as Record<Instrument, SharedNote[]>;
   const programs = Array<number>(16).fill(0);
   const held = new Map<string, HeldQueue>();
@@ -180,15 +216,22 @@ export function importMidiFile(data: Uint8Array, filename: string): { chart: Sha
       skippedDrums++;
       return;
     }
-    const time = note.tick * secondsPerTick;
-    const duration = Math.max(0.02, (endTick - note.tick) * secondsPerTick);
-    if (time + duration > MAX_SECONDS) fail("MIDI songs must be one hour or shorter.");
+    const time = secondsAt(note.tick);
+    const length = constantStep !== undefined ? (endTick - note.tick) * constantStep : secondsAt(endTick) - time;
+    // Track ends were checked above. Clamp an exact one-hour hold if the
+    // division left its floating-point duration just over the chart limit.
+    const duration = Math.min(MAX_SECONDS, Math.max(0.02, length));
+    if (time + duration > MAX_SECONDS + TIME_EPSILON) fail("MIDI songs must be one hour or shorter.");
     parts[note.type].push({ time, duration, pitch: note.pitch, velocity: note.velocity });
     lastEnd = Math.max(lastEnd, time + duration);
   };
 
   for (const { event, tick, track } of events) {
-    if (event.type === "programChange") {
+    if (event.type === "marker" && markers.length <= MAX_SECTIONS) {
+      const time = secondsAt(tick);
+      const name = cleanTitle(event.text);
+      if (name && markers.at(-1)?.time !== time) markers.push({ time, name });
+    } else if (event.type === "programChange") {
       programs[event.channel] = event.programNumber;
     } else if (event.type === "noteOn") {
       const program = programs[event.channel];
@@ -228,13 +271,21 @@ export function importMidiFile(data: Uint8Array, filename: string): { chart: Sha
   if (pitchBend) warnings.push("Pitch bends are not imported; notes keep their written pitches.");
   if (meter) warnings.push("The beat grid uses 4/4; the MIDI time signature does not change note timing.");
   title ||= cleanTitle(filename.split(/[\\/]/).pop()?.replace(/\.midi?$/i, "") ?? "") || "Imported MIDI";
+  const duration = Math.min(MAX_SECONDS, Math.max(0.25, lastEnd + 0.5));
+  const sections = markers.filter((marker) => marker.time < lastEnd - TIME_EPSILON);
+  if (sections.length && sections[0]!.time > 0) sections.unshift({ time: 0, name: "Intro" });
+  // Some exports label every beat. Keep the section picker usable in those
+  // cases and let practice mode generate its normal eight-bar passages.
+  if (sections.length > MAX_SECTIONS) warnings.push("This file has over 512 sections. Practice uses eight-bar passages instead.");
   const chart = validateSharedChart({
     schema: CHART_SCHEMA,
     version: 1,
     id: chartId(data),
     title,
-    bpm,
-    duration: Math.min(MAX_SECONDS, Math.max(0.25, lastEnd + 0.5)),
+    bpm: tempoMap[0]!.bpm,
+    tempoMap: tempoMap.filter((point) => point.time < duration),
+    sections: sections.length > MAX_SECTIONS ? undefined : sections,
+    duration,
     firstBeat: 0,
     origin: "midi",
     parts: INSTRUMENTS.map((type) => ({ type, notes: parts[type] })),

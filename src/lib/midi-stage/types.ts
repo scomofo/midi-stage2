@@ -66,7 +66,7 @@ export type Song = {
   audioOffset?: number;
   /** Original backing audio file name (shared chart imports). */
   audioName?: string;
-  /** Normalized tempo map (shared chart imports). Always constant in v1; the engine plays `bpm`. */
+  /** Tempo changes in chart seconds. A practice slice may include a preceding point. */
   tempoMap?: { time: number; bpm: number }[];
   art: "open" | "circuit" | "hours" | "voltage" | "rehearsal";
 };

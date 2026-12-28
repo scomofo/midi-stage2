@@ -1,4 +1,5 @@
 import { preceding } from "./concert-cues";
+import { songClock } from "./tempo-clock.ts";
 import type { Grade, Instrument, Song } from "./types";
 
 type Stroke = {
@@ -143,18 +144,20 @@ export function concertShot(song: Song, t: number, speed: number, arena: boolean
   const marker = song.sections[section];
   const from = Math.max(0, marker?.time ?? 0);
   const to = Math.min(song.duration, song.sections[section + 1]?.time ?? song.duration);
-  const beat = 60 / song.bpm;
-  // Four-bar shots, merging a short last phrase to avoid a rushed change.
-  const phrase = Math.max(beat * 16, speed * 4);
-  const count = Math.max(1, Math.floor((to - from + 0.0001) / phrase));
-  const slot = Math.min(count - 1, Math.floor((t - from) / phrase));
-  const start = from + slot * phrase;
-  const end = slot === count - 1 ? to : start + phrase;
+  // Anchor shots to the section, never to a moving instantaneous BPM.
+  // Merge a short last phrase to avoid a rushed change.
+  const clock = songClock(song);
+  const firstBeat = clock.beatAt(from);
+  const phrase = Math.max(16, clock.beatAt(from + speed * 4) - firstBeat);
+  const count = Math.max(1, Math.floor((clock.beatAt(to + 0.0001) - firstBeat) / phrase));
+  const slot = Math.min(count - 1, Math.floor((clock.beatAt(t) - firstBeat) / phrase));
+  const start = clock.timeAt(firstBeat + slot * phrase);
+  const end = slot === count - 1 ? to : clock.timeAt(firstBeat + (slot + 1) * phrase);
   if (end - start < speed * 2.4) return wide;
   const index = Math.max(0, section) + slot;
   const lead = chooseLead(song, marker?.name ?? "", start, end, index);
   const progress = (t - start) / (end - start);
-  const closing = (song.duration - t - 4 * beat) / (2 * beat);
+  const closing = (clock.beatAt(song.duration) - clock.beatAt(t) - 4) / 2;
   const amount = ease(Math.max(0, Math.min(1, progress * 3.3, (1 - progress) * 3.3, closing)));
   if (amount === 0) return wide;
   const drift = (ease(progress) - 0.5) * (index % 2 ? -1 : 1);

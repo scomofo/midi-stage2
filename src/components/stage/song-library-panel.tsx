@@ -11,6 +11,7 @@ import {
   FileMusic,
   LoaderCircle,
   Music2,
+  SlidersHorizontal,
   Trash2,
   Upload,
   X,
@@ -37,6 +38,7 @@ import { cn } from "@/lib/utils";
 // Opening the game or browsing songs doesn't need the transcription editors.
 // Keep the dialog, file controls and preview mounted while an editor loads.
 const AudioDraftStudio = lazy(async () => ({ default: (await import("./audio-draft-studio")).AudioDraftStudio }));
+const RhythmReview = lazy(async () => ({ default: (await import("./rhythm-review")).RhythmReview }));
 const FullBandDraftReview = lazy(async () => ({ default: (await import("./full-band-draft-review")).FullBandDraftReview }));
 
 const audioChoices = [
@@ -118,6 +120,7 @@ export function SongLibraryPanel({
   const [dragging, setDragging] = useState(false);
   const [choice, setChoice] = useState<{ key?: number; part?: Instrument }>({});
   const [expanded, setExpanded] = useState<number>();
+  const [rhythm, setRhythm] = useState<{ key?: number; original: SharedChart; start: number | null }>();
   const [fileNotice, setFileNotice] = useState("");
   const [removing, setRemoving] = useState<string | null>(null);
   const dragDepth = useRef(0);
@@ -139,6 +142,10 @@ export function SongLibraryPanel({
   const fullBandDraft = candidate?.chart?.origin === "audio-full-band-draft";
   const guitarDraft = isReviewableGuitarDraft(candidate?.chart);
   const vocalDraft = candidate?.chart?.origin === "audio-vocals-rhythm";
+  const rhythmDraft = candidate?.kind === "audio" && candidate.chart?.origin === "audio-rhythm" &&
+    candidate.chart.matching === "rhythm" && candidate.buffer && onReviewApply && onReviewPending
+    ? { chart: candidate.chart, buffer: candidate.buffer, apply: onReviewApply, pending: onReviewPending } : null;
+  const editingRhythm = Boolean(rhythmDraft && rhythm && rhythm.key === reviewKey && rhythm.start !== null);
   const estimatedDraft = audioDraft || fullBandDraft || guitarDraft || bassDraft;
   const quality = candidate?.chart ? scoreChartQuality(candidate.chart) : null;
   const reviewRequired = Boolean(candidate?.chart?.guitarMode === "strings" || audioDraft || fullBandDraft);
@@ -151,18 +158,17 @@ export function SongLibraryPanel({
     mode: audioMode,
     reading,
     hasCandidate: Boolean(candidate),
-    reviewRequired,
+    reviewRequired: reviewRequired || editingRhythm,
     reviewPending,
   });
 
   useEffect(() => {
-    if (!previewReady) return;
+    if (!previewReady || editingRhythm) return;
     previewTitleRef.current?.focus({ preventScroll: true });
     const viewport = scrollRef.current, preview = previewRef.current;
     if (viewport && preview) viewport.scrollTop += preview.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
-    // The parent refreshes the HUD throughout the session. Only a newly read
-    // preview should move focus, never those unrelated renders.
-  }, [previewReady, candidateName, candidateFileName]);
+    // Restore focus on return from editing. Ignore unrelated HUD refreshes.
+  }, [previewReady, candidateName, candidateFileName, editingRhythm]);
 
   useEffect(() => {
     if (!notice) return;
@@ -252,7 +258,7 @@ export function SongLibraryPanel({
               ? "Experimental phrase lane from an isolated vocal stem. It follows sung phrase timing only—no lyric alignment or karaoke pitch scoring yet."
               : audioMode === "drums"
               ? "Estimate kick, snare and hi-hat from a recording, then review each hit. A drum-only track works best. Changing mode rebuilds the audio preview."
-              : "Tap along to your recording in one lane. MIDI files use their own instrument parts."}</p>
+              : "Tap along in one lane. Listen to the detected hits and adjust them before playing. MIDI files use their own instrument parts."}</p>
           </fieldset> : null}
           {onFullBandStems ? <div className="mb-4"><FullBandStemImport disabled={busy} onImport={onFullBandStems} /></div> : null}
           {audioMode !== "rhythm" && onStemFiles ? <div className="mb-4"><AudioStemImport key={audioMode} instrument={audioMode} disabled={busy} onImport={onStemFiles} /></div> : null}
@@ -310,8 +316,8 @@ export function SongLibraryPanel({
             and 6 minutes.
           </p>
           <p className="mt-2 text-meta leading-relaxed text-muted">
-            MIDI (.mid, .midi) and Stage charts (.midistage.json) keep pitch notes and play
-            synthesized instruments. Up to 4 MB; tempo changes aren’t supported for these files.
+            MIDI (.mid, .midi) and Stage charts (.midistage.json) keep notes, holds and
+            tempo changes. Listen with the stage instruments. Up to 4 MB.
           </p>
           <p className="mt-2 text-meta leading-relaxed text-muted">
             MusicXML tablature (.musicxml, .xml) and version 4 Stage charts keep authored strings
@@ -375,7 +381,7 @@ export function SongLibraryPanel({
           >
             <div className="mb-3 flex items-center gap-2 stage-label text-accent">
               {audioDraft ? <FileMusic className="size-4" aria-hidden="true" /> : <Check className="size-4" aria-hidden="true" />}
-              {fullBandDraft ? "FULL-BAND DRAFT · REVIEW PARTS" : keysDraft ? "KEYBOARD DRAFT · REVIEW NOTES" : drumDraft ? "DRUM DRAFT · REVIEW HITS" : guitarDraft ? "GUITAR DRAFT · REVIEW FRETS" : bassDraft ? "BASS DRAFT · ESTIMATED NOTES" : "READY FOR THE SETLIST"}
+              {editingRhythm ? "RHYTHM DRAFT · REVIEW HITS" : fullBandDraft ? "FULL-BAND DRAFT · REVIEW PARTS" : keysDraft ? "KEYBOARD DRAFT · REVIEW NOTES" : drumDraft ? "DRUM DRAFT · REVIEW HITS" : guitarDraft ? "GUITAR DRAFT · REVIEW FRETS" : bassDraft ? "BASS DRAFT · ESTIMATED NOTES" : "READY FOR THE SETLIST"}
             </div>
             <h3
               ref={previewTitleRef}
@@ -398,7 +404,8 @@ export function SongLibraryPanel({
               <span>
                 {Number(candidate.bpm.toFixed(2))}{" "}
                 <span className="text-xs text-muted">
-                  {estimatedDraft ? "COUNT-IN BPM" : candidate.kind === "audio" ? "EST. BPM" : "BPM"}
+                  {candidate.chart && candidate.chart.tempoMap.length > 1 ? "OPENING BPM"
+                    : estimatedDraft || rhythmDraft ? "COUNT-IN BPM" : candidate.kind === "audio" ? "EST. BPM" : "BPM"}
                 </span>
               </span>
               <span>
@@ -423,12 +430,33 @@ export function SongLibraryPanel({
                 ),
               )}
             </dl>
-            {!reviewRequired && add}
+            {rhythmDraft ? (
+              editingRhythm && rhythm && rhythm.start !== null ? (
+                <Suspense fallback={<p role="status" className="mt-3 text-sm text-muted">Loading the rhythm editor…</p>}>
+                  <RhythmReview key={reviewKey} chart={rhythmDraft.chart} original={rhythm.original} buffer={rhythmDraft.buffer}
+                    start={rhythm.start} disabled={busy} onFinish={(updated) => {
+                      if (updated) rhythmDraft.apply(updated);
+                      rhythmDraft.pending(false);
+                      setRhythm({ ...rhythm, start: null });
+                    }} />
+                </Suspense>
+              ) : (
+                <div className="flex items-end gap-2">
+                  {add}
+                  <Button type="button" variant="secondary" disabled={busy} onClick={() => {
+                    const original = rhythm && rhythm.key === reviewKey ? rhythm.original : rhythmDraft.chart;
+                    const start = previewRef.current?.querySelector("audio")?.currentTime ?? 0;
+                    setRhythm({ key: reviewKey, original, start });
+                    rhythmDraft.pending(true);
+                  }}><SlidersHorizontal size={16} aria-hidden />Edit rhythm</Button>
+                </div>
+              )
+            ) : !reviewRequired && add}
             {reviewRequired && <button type="button" className="mt-2 block min-h-9 text-xs text-accent underline underline-offset-4"
               aria-expanded={expanded === reviewKey} onClick={() => setExpanded(expanded === reviewKey ? undefined : reviewKey)}>
               {expanded === reviewKey ? "Hide note highway" : "Preview note highway"}
             </button>}
-            {candidate.chart && (!reviewRequired || expanded === reviewKey) && (
+            {candidate.chart && !editingRhythm && (!reviewRequired || expanded === reviewKey) && (
               reviewPending ? <p className="text-xs text-muted">Apply your edits to update the highway.</p> :
                 <ImportHighway key={reviewKey} chart={candidate.chart} players={players} speed={speed} disabled={busy}
                   review={reviewRequired} file={candidate.audioFile} solo={solo} onSolo={part => setChoice({ key: reviewKey, part })} />

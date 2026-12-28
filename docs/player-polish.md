@@ -190,8 +190,10 @@ Missing assigned devices remain explicit rather than silently changing routes.
 
 ## Playable imports
 
+### Song import timing
+
 **Import songs** opens a preview without starting audio or changing the selected
-song. Validated chart JSON, constant-tempo MIDI files, and decoded audio files
+song. Validated chart JSON, MIDI files with tempo changes and decoded recordings
 can be added to the setlist. Failed imports leave the current selection intact.
 Audio previews include **Listen to your track**, a local player for the original
 recording. It never starts automatically or advances the game. Closing, replacing
@@ -201,6 +203,21 @@ Identical imports reuse their entry, and removing the selected import returns
 to a fresh built-in set. Removing another entry preserves a paused take.
 Import previews and errors move into view after processing. Saved-song actions
 are disabled while reading or saving; closing the library remains available.
+
+For a MIDI test, put a tempo change halfway through a held chord. Use the
+tempo arrows below the highway, switch parts and listen. The chord releases
+together on all tracks. Check the BPM display in Focus, resume after the
+change and seek backwards in replay. A practice section starting at 76 BPM
+counts in at 57 BPM when the selected speed is 75%. Reopening the saved song
+must preserve the changes, section names and note lengths.
+
+For a recording, open **Edit rhythm**. Listen to **Hits + recording**,
+then isolate each with **Hits only** and **Recording only**. The three-second
+window plays at original speed. Click a marker to shift it by 10 ms or
+delete it. Click a gap and choose **Add hit**. Leave at least 80 ms between
+hits. **Undo** backs out one step and **Restore detected** returns to the
+initial analysis. **Count-in BPM** changes the click without moving targets.
+Apply the corrections, add the song, reload and listen again.
 
 Audio imports analyze actual energy attacks into one any-note HIT lane and play
 the original recording against the same audio clock as scoring. Count-in,

@@ -2,6 +2,7 @@ import type { GuitarPosition, Harmony, Instrument, Part, Song } from "./types.ts
 import { INSTRUMENTS } from "./types.ts";
 import { DRUMS } from "./engine.ts";
 import { LABELS } from "./songs.ts";
+import { tempoClock } from "./tempo-clock.ts";
 
 /**
  * Shared Chart Format — the versioned interchange between the `midi-stage`
@@ -23,7 +24,7 @@ export const CHART_VERSIONS = [1, 2, 3, 4] as const;
 export type ChartVersion = (typeof CHART_VERSIONS)[number];
 
 const MAX_NOTES = 60000;
-const MAX_MAP_POINTS = 20000;
+export const MAX_MAP_POINTS = 20000;
 const MAX_JSON_BYTES = 12 * 1024 * 1024;
 const MAX_SECONDS = 3600;
 
@@ -38,8 +39,7 @@ export type ChartFormatErrorCode =
   | "INVALID_PARTS"
   | "DRUM_PITCH_UNMAPPED"
   | "TOO_MANY_NOTES"
-  | "INVALID_GUITAR_POSITION"
-  | "VARIABLE_TEMPO_UNSUPPORTED";
+  | "INVALID_GUITAR_POSITION";
 
 export class ChartFormatError extends Error {
   readonly code: ChartFormatErrorCode;
@@ -107,9 +107,9 @@ export interface SharedChart {
   origin: string;
   /** Always 4 entries in INSTRUMENTS order; notes sorted by (time, pitch), deduped. */
   parts: SharedPart[];
-  /** Always non-empty and constant (single entry) in v1. */
+  /** Always starts at time 0. Each change applies until the next point. */
   tempoMap: SharedTempoPoint[];
-  /** As authored; empty means "generate from firstBeat + bpm". */
+  /** Authored beat markers take precedence over generation from firstBeat and tempoMap. */
   beats: SharedBeat[];
   /** Always non-empty. */
   sections: SharedSection[];
@@ -248,24 +248,26 @@ function checkTempoMap(raw: unknown, duration: number, bpm: number): SharedTempo
     fail("OUT_OF_RANGE", "Invalid tempo map", path);
   }
   let prev = -1;
-  const points = (list as unknown[]).map((t, i) => {
+  const points: SharedTempoPoint[] = [];
+  for (const [i, t] of (list as unknown[]).entries()) {
     const tp = `${path}[${i}]`;
     if (!isRecord(t)) fail("OUT_OF_RANGE", "Tempo point must be an object", tp);
     const time = num(t.time, 0, duration, "Tempo time", `${tp}.time`);
     if (time <= prev) fail("OUT_OF_RANGE", "Tempo map must be sorted with unique times", tp);
     prev = time;
-    return { time, bpm: num(t.bpm, 0.01, 6e7, "Tempo bpm", `${tp}.bpm`) };
-  });
-  if (!points.length) return [{ time: 0, bpm }];
-  const first = points[0]!.bpm;
-  if (!points.every((p) => Math.abs(p.bpm - first) < 1e-9)) {
-    fail(
-      "VARIABLE_TEMPO_UNSUPPORTED",
-      "Stage 2 plays at a constant tempo; charts with tempo changes are not supported yet",
-      path,
-    );
+    const rate = num(t.bpm, 0.01, 6e7, "Tempo bpm", `${tp}.bpm`);
+    if (!points.length && time > 0) points.push({ time: 0, bpm });
+    const last = points.at(-1);
+    if (!last || Math.abs(rate - last.bpm) >= 1e-9) points.push({ time, bpm: rate });
   }
-  return [{ time: 0, bpm: first }];
+  if (!points.length) return [{ time: 0, bpm }];
+  if (points.length > MAX_MAP_POINTS) fail("OUT_OF_RANGE", "Too many tempo points including the opening tempo", path);
+  // Older saved charts can contain a single, stale tempo value. It contributes
+  // to their saved identity, but playback has always followed the root BPM.
+  if (points.length > 1 && points.some((point) => point.bpm < 20 || point.bpm > 400)) {
+    fail("OUT_OF_RANGE", "Tempo changes must stay between 20 and 400 BPM", path);
+  }
+  return points;
 }
 
 function checkBeats(raw: unknown, duration: number): SharedBeat[] {
@@ -408,7 +410,7 @@ export function validateSharedChart(input: unknown): SharedChart {
     ...(guitarTuning ? { guitarMode: "strings" as const, guitarTuning } : {}),
     id,
     title,
-    bpm,
+    bpm: tempoMap.length > 1 ? tempoMap[0]!.bpm : bpm,
     duration,
     firstBeat,
     audioOffset,
@@ -437,11 +439,13 @@ export function parseSharedChartText(text: string): SharedChart {
   return validateSharedChart(raw);
 }
 
-function generateBeats(firstBeat: number, bpm: number, duration: number): SharedBeat[] {
-  const beat = 60 / bpm;
+function generateBeats(firstBeat: number, bpm: number, duration: number, tempoMap: SharedTempoPoint[]): SharedBeat[] {
+  const clock = tempoClock(tempoMap, bpm, firstBeat);
   const out: SharedBeat[] = [];
-  for (let i = 0; i < MAX_MAP_POINTS; i++) {
-    const time = firstBeat + i * beat;
+  // Generated beats can exceed the authored marker limit at 400 BPM.
+  const maxBeat = Math.ceil(duration * 400 / 60);
+  for (let i = 0; i <= maxBeat; i++) {
+    const time = i === 0 ? firstBeat : clock.timeAt(i);
     if (time > duration + 1e-8) break;
     out.push({ time, bar: i % 4 === 0 });
   }
@@ -454,6 +458,9 @@ function generateBeats(firstBeat: number, bpm: number, duration: number): Shared
  * unchanged — no procedural-song code is touched.
  */
 export function sharedChartToSong(chart: SharedChart): Song {
+  const tempoMap = chart.tempoMap.length > 1
+    ? chart.tempoMap.map((t) => ({ ...t }))
+    : [{ time: 0, bpm: chart.bpm }];
   const parts: Part[] = INSTRUMENTS.map((type, i) => {
     const src = chart.parts.find((p) => p.type === type)!;
     return {
@@ -477,12 +484,12 @@ export function sharedChartToSong(chart: SharedChart): Song {
     parts,
     beats: chart.beats.length
       ? chart.beats.map((b) => ({ time: b.time, bar: b.bar }))
-      : generateBeats(chart.firstBeat, chart.bpm, chart.duration),
+      : generateBeats(chart.firstBeat, chart.bpm, chart.duration, tempoMap),
     sections: chart.sections.map((s) => ({ time: s.time, name: s.name })),
     harmony: chart.matching !== "rhythm" && chart.harmony.length ? chart.harmony.map((h) => ({ ...h })) : undefined,
     audioOffset: chart.audioOffset,
     audioName: chart.audioName,
-    tempoMap: chart.tempoMap.map((t) => ({ ...t })),
+    tempoMap,
     art: "open",
   };
 }

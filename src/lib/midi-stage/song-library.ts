@@ -102,6 +102,8 @@ export function songFromSavedChart(entry: SavedChart): Song {
       ? "Rhythm chart detected from your audio. Play any MIDI note or the shown key; the original track plays with you."
       : entry.chart.guitarMode === "strings"
       ? "Authored strings and frets. All difficulty levels keep the imported notes. Play along with the guide, or connect guitar MIDI for pitch scoring. Backing audio is not attached."
+      : entry.chart.tempoMap.length > 1
+      ? `${entry.chart.tempoMap.length - 1} tempo ${entry.chart.tempoMap.length === 2 ? "change" : "changes"} · The BPM display follows the band as you play.`
       : "Plays with the stage instruments. Backing audio and audio offsets are not used.",
     ...(entry.audio === true ? { audioAssetId: entry.id } : {}),
   };

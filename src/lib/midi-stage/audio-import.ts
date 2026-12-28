@@ -1,17 +1,13 @@
 import { CHART_SCHEMA, validateSharedChart, type SharedChart } from "./chart-format.ts";
 import { INSTRUMENTS } from "./types.ts";
 import { detectDrumAttacks } from "./audio-drum-analysis.ts";
+import { detectRhythm } from "./rhythm-analysis.ts";
 import { isSupportedAudioFile, type AudioImportMode } from "./audio-file-types.ts";
 import type { ShortChordCandidate } from "./guitar-short-chord-audit.ts";
 export { AUDIO_IMPORT_ACCEPT, isSupportedAudioFile } from "./audio-file-types.ts";
 
 export const MAX_AUDIO_IMPORT_BYTES = 50 * 1024 * 1024;
 export const MAX_AUDIO_SECONDS = 360;
-const HOP_SECONDS = 0.02;
-const MIN_ONSET_GAP = 0.16;
-const MAX_ONSETS = 3000;
-const ANALYSIS_CHUNK_SAMPLES = 131072;
-
 export type SongAudioSamples = Pick<AudioBuffer, "sampleRate" | "length" | "duration" | "numberOfChannels" | "getChannelData">;
 export type AudioAnalysis = { chart: SharedChart; warnings: string[]; guitarCandidates?: ShortChordCandidate[] };
 export type AudioImportProgress = { phase: "checking" | "decoding" | "analyzing" | "model"; progress?: number; source?: "stem" };
@@ -175,106 +171,9 @@ function* analyzeSongAudioSteps(buffer: SongAudioSamples, filename: string, fing
     ] };
   }
 
-  const hopSize = Math.max(1, Math.round(sampleRate * HOP_SECONDS));
-  const hop = hopSize / sampleRate;
-  const frameCount = Math.ceil(length / hopSize);
-  const bands = [new Float64Array(frameCount), new Float64Array(frameCount), new Float64Array(frameCount)];
-  const channels = Math.min(2, numberOfChannels);
-  const framesPerChunk = Math.max(1, Math.floor(ANALYSIS_CHUNK_SAMPLES / hopSize));
-  const lowCoefficient = 1 - Math.exp(-2 * Math.PI * 300 / sampleRate);
-  const midCoefficient = 1 - Math.exp(-2 * Math.PI * 2500 / sampleRate);
-  for (let channel = 0; channel < channels; channel++) {
-    const samples = buffer.getChannelData(channel);
-    if (samples.length !== length) throw new Error("The decoded audio is incomplete. Please choose a different file.");
-    let low = 0;
-    let smooth = 0;
-    for (let frame = 0; frame < frameCount; frame++) {
-      const start = frame * hopSize;
-      const end = Math.min(length, start + hopSize);
-      const scale = 1 / ((end - start) * channels);
-      let lowEnergy = 0;
-      let midEnergy = 0;
-      let highEnergy = 0;
-      for (let i = start; i < end; i++) {
-        const value = Number.isFinite(samples[i]) ? samples[i]! : 0;
-        low += lowCoefficient * (value - low);
-        smooth += midCoefficient * (value - smooth);
-        lowEnergy += low * low;
-        midEnergy += (smooth - low) ** 2;
-        highEnergy += (value - smooth) ** 2;
-      }
-      bands[0]![frame] += lowEnergy * scale;
-      bands[1]![frame] += midEnergy * scale;
-      bands[2]![frame] += highEnergy * scale;
-      if ((frame + 1) % framesPerChunk === 0 || frame + 1 === frameCount) {
-        // Keep the filter state across task boundaries, without copying PCM.
-        yield 0.9 * (channel * frameCount + frame + 1) / (channels * frameCount);
-      }
-    }
-  }
-
-  const peaks = bands.map((band) => {
-    let peak = 0;
-    for (let i = 0; i < band.length; i++) {
-      band[i] = Math.sqrt(band[i]!);
-      peak = Math.max(peak, band[i]!);
-    }
-    return peak;
-  });
-  const peak = Math.max(...peaks);
-  if (peak < 0.0001) throw new Error("This song is silent or too quiet to analyze. Choose a recording with audible beats.");
-
-  const flux = new Float64Array(frameCount);
-  let peakFlux = 0;
-  for (let frame = 0; frame < frameCount; frame++) {
-    for (let bandIndex = 0; bandIndex < bands.length; bandIndex++) {
-      if (peaks[bandIndex]! < peak * 0.04) continue;
-      const band = bands[bandIndex]!;
-      const previous = Math.max((band[frame - 1] ?? 0) * 1.06, (band[frame - 2] ?? 0) * 0.95);
-      flux[frame] += Math.max(0, band[frame]! - previous) / peaks[bandIndex]!;
-    }
-    peakFlux = Math.max(peakFlux, flux[frame]!);
-  }
-
-  const prefix = new Float64Array(frameCount + 1);
-  for (let i = 0; i < frameCount; i++) prefix[i + 1] = prefix[i]! + flux[i]!;
-  const candidates: { frame: number; strength: number }[] = [];
-  const radius = Math.round(0.3 / hop);
-  for (let i = 0; i < frameCount; i++) {
-    const start = Math.max(0, i - radius);
-    const end = Math.min(frameCount, i + radius + 1);
-    const background = (prefix[end]! - prefix[start]!) / (end - start);
-    const strength = flux[i]!;
-    if (strength < Math.max(0.12, peakFlux * 0.045, background * 1.8) ||
-        strength < (flux[i - 1] ?? 0) || strength <= (flux[i + 1] ?? 0)) continue;
-    if (i * hop + 0.02 > duration) continue;
-    candidates.push({ frame: i, strength });
-  }
-
-  // Keep the strongest attack in a playable spacing window, then restore time
-  // order. Busy fills become fewer real attacks, never newly invented beats.
-  candidates.sort((a, b) => b.strength - a.strength || a.frame - b.frame);
-  const blocked = new Uint8Array(frameCount);
-  const onsets: typeof candidates = [];
-  const minimumFrames = Math.ceil(MIN_ONSET_GAP / hop);
-  for (const candidate of candidates) {
-    if (blocked[candidate.frame]) continue;
-    onsets.push(candidate);
-    blocked.fill(1, Math.max(0, candidate.frame - minimumFrames + 1), Math.min(frameCount, candidate.frame + minimumFrames));
-    if (onsets.length === MAX_ONSETS) break;
-  }
-  onsets.sort((a, b) => a.frame - b.frame);
-  if (onsets.length < 3) {
-    throw new Error("There are not enough clear attacks to make a highway. Try a song with a stronger drum beat or more distinct notes.");
-  }
-
-  const estimatedTempo = tempoFromOnsets(flux, hop, onsets.length);
+  const { notes, estimatedTempo } = yield* detectRhythm(buffer);
   const bpm = estimatedTempo ?? 120;
   const title = filename.replace(/\.[^.]+$/, "").replace(/[_]+/g, " ").trim().slice(0, 160) || "Imported song";
-  const notes = onsets.map(({ frame, strength }) => {
-    const time = frame * hop;
-    return { time, duration: Math.min(0.06, duration - time), pitch: 60, velocity: Math.round(70 + 57 * Math.min(1, strength / peakFlux)) };
-  });
   const chart = validateSharedChart({
     schema: CHART_SCHEMA,
     version: 2,
@@ -294,8 +193,8 @@ function* analyzeSongAudioSteps(buffer: SongAudioSamples, filename: string, fing
   const warnings = [
     "This rhythm highway follows detected attacks, not individual instrument pitches. Dense mixes and vocals may produce extra or missing hits.",
     estimatedTempo === null
-      ? "No steady tempo was found. The count-in uses 120 BPM; the highway still follows the recording's detected timing."
-      : `Tempo is estimated at ${bpm} BPM. The highway follows the recording's detected timing.`,
+      ? "No steady tempo was found. The initial count-in is 120 BPM. Adjust it in Edit rhythm."
+      : `The initial count-in is estimated at ${bpm} BPM. Change it in Edit rhythm without moving the hits.`,
   ];
   if (numberOfChannels > 2) warnings.push("Highway analysis uses the first two audio channels of this recording.");
   return { chart, warnings };

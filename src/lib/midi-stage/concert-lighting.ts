@@ -1,9 +1,10 @@
 import type { ConcertCue } from "./concert-cues";
+import { beatsBetween } from "./tempo-clock.ts";
 import type { DrawState } from "./renderer";
 
 type Context = CanvasRenderingContext2D;
 type Stage = Pick<DrawState, "t" | "tour" | "feel" | "reduced" | "activeVenue" | "concertEnergy" | "overdriveActive">
-  & { song: Pick<DrawState["song"], "bpm" | "duration" | "beats"> };
+  & { song: Pick<DrawState["song"], "bpm" | "duration" | "beats" | "tempoMap"> };
 
 // Each bank completes one movement over a whole number of bars. The
 // slowest sweep belongs to the sun behind the outdoor stage.
@@ -23,7 +24,7 @@ export function concertLighting(state: Stage, cue: ConcertCue) {
   if (concertEnergy == null || state.tour === false || state.reduced || feel.preset === "calm" || !feel.lights) return null;
   const venue = state.activeVenue?.id ?? "garage";
   const beat = t < 0 || !song.beats.length ? t * song.bpm / 60 : cue.beatPosition;
-  const left = (song.duration - t) * song.bpm / 60;
+  const left = beatsBetween(song, t, song.duration);
   // The first half of the reveal accompanies the count-in. Replays start
   // at beat zero, with the band in the light and the wings still in shadow.
   const iris = Math.min(ease((beat + 2) / 4), ease(left / 3));

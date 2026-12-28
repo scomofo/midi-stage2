@@ -4,8 +4,8 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
-[Development roadmap](docs/roadmap.md) · The Poster update covers lettering
-and controls from House Lights to replay. Next up is timing for imported songs.
+[Development roadmap](docs/roadmap.md) · Imported MIDI can now change tempo.
+You can also hear and edit the rhythm highway generated from a recording.
 
 ## Play House Lights
 
@@ -410,11 +410,12 @@ simultaneous hits on one pad count once and the backing keeps both sounds.
 The importer reports checking, decoding and rhythm-analysis progress. Close the
 library to cancel; long analysis yields so the controls remain responsive.
 
-- **MP3, WAV, FLAC and other browser-supported audio:** generates a single HIT
-  lane from detected attacks and plays the original recording in sync. Press the
-  shown computer key or Space, tap the wide hit pad, or play any MIDI note. This is a rhythm chart;
-  dense mixes and vocals may create extra or missed hits. Tempo is estimated for
-  count-in/click; actual hit times follow the recording. Choose **Drums (draft)**
+- **MP3, WAV, FLAC and other browser-supported audio** generate a single HIT
+  lane from detected attacks. Press the shown key or Space, tap the pad or play
+  any MIDI note. Choose **Edit rhythm** to hear the recording with the hits,
+  move a hit by 10 ms, add a missing hit or delete an extra one. You can change
+  the estimated count-in BPM without moving a single hit. Choose **Apply
+  corrections** to update the preview. Choose **Drums (draft)**
   to estimate separate kick, snare and hi-hat targets instead. Review hit times
   and drum types, add/remove hits, correct count-in tempo without moving notes,
   and download the chart. Drum-only stems work best; this is an editable estimate,
@@ -429,10 +430,12 @@ library to cancel; long analysis yields so the controls remain responsive.
   Basic Pitch model. Select a clean recording or an original-song + piano-stem
   pair, then review pitch, timing and length. Transcription runs in a cancellable
   worker; audio stays local. See [keyboard drafts and limits](docs/keyboard-audio-drafts.md).
-- **MIDI (.mid/.midi):** preserves note timing, chords and holds from constant-tempo
-  format 0/1 files, grouping General MIDI drums, guitar, bass and other instruments
-  into the stage parts. Unsupported percussion/expression is reported. Variable
-  tempo, SMPTE timing and format 2 are rejected. Limit: 4 MB.
+- **MIDI (.mid/.midi)** keeps tempo changes, chords, holds and named section
+  markers from format 0 and 1 files. Use **Next tempo** and **Previous tempo**
+  under the highway to hear a change. Choose a part, then **Add to setlist**.
+  The stage plays General MIDI drums, guitar, bass and keys with its own sounds.
+  Use beat-based timing and 20–400 BPM. Files up to 4 MB are supported.
+  SMPTE timing and format 2 are unsupported.
 - **Stage charts (.midistage.json):** validates versions 1/3 pitch charts and
   explicit version 2 rhythm charts, plus version 4 six-string arrangements with
   tuning and authored string/fret positions. Referenced audio in JSON is not attached

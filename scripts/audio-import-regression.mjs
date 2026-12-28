@@ -298,6 +298,55 @@ try {
   await assertPreviewReleased();
   await sourcePreview.waitFor();
   assert.equal(await sourcePreview.evaluate((audio) => audio.paused), true, 'replacement preview must stay paused');
+  {
+    // Try a correction on this draft only. Restore the detected chart before
+    // the persistence, scoring and duplicate-import journey below.
+    const edit = dialog.getByRole('button', { name: 'Edit rhythm', exact: true });
+    const editor = dialog.getByRole('region', { name: 'Rhythm editor' });
+    const control = name => editor.getByRole('button', { name, exact: true });
+    const position = editor.getByRole('slider', { name: 'Rhythm position' });
+    const at = async () => Number.parseFloat(await position.getAttribute('aria-valuetext'));
+    const original = Number(await highway.getAttribute('data-targets'));
+    await edit.click();
+    await editor.waitFor();
+    assert.equal(await sourcePreview.count(), 0, 'the native player must release the recording while editing');
+    const first = await at();
+    const tempo = editor.getByRole('spinbutton', { name: 'Count-in BPM', exact: true });
+    const originalTempo = await tempo.inputValue();
+    await tempo.fill('401');
+    assert.equal(await control('Apply corrections').isDisabled(), true);
+    await tempo.fill('144');
+    await control('Undo').click();
+    assert.equal(await tempo.inputValue(), originalTempo, 'undo restores the complete count-in entry');
+    await tempo.fill('144');
+    assert.equal(await at(), first, 'the count-in does not move detected hits');
+    await control('Move hit 10 ms later').click();
+    assert.ok(Math.abs(await at() - first - 0.01) < 1e-6);
+    await control('Delete hit').click();
+    await control('Undo').click();
+    assert.ok(Math.abs(await at() - first - 0.01) < 1e-6, 'undo restores the adjusted hit');
+    await control('Next hit').click();
+    await position.fill(((first + await at()) / 2).toFixed(2));
+    await control('Add hit').click();
+    await editor.getByRole('checkbox', { name: 'Loop preview' }).check();
+    await control('Play preview').click();
+    await page.waitForFunction(() => window.audioImportProbe.backingStarts.some(({ source }) =>
+      source.buffer?.duration > 7 && source.context.state === 'running'));
+    await control('Stop preview').click();
+    await screenshot('audio-rhythm-editor-desktop.png');
+    await control('Apply corrections').click();
+    await highway.waitFor();
+    assert.equal(Number(await highway.getAttribute('data-targets')), original + 1);
+    assert.match(await dialog.locator('.song-preview-metadata').innerText(), /144\s+COUNT-IN BPM/);
+    await edit.click();
+    await control('Restore detected').click();
+    assert.equal(await tempo.inputValue(), originalTempo);
+    await control('Apply corrections').click();
+    await highway.waitFor();
+    assert.equal(Number(await highway.getAttribute('data-targets')), original);
+    assert.equal(await sourcePreview.evaluate(audio => audio.paused), true);
+    assert.equal(await page.evaluate(() => window.audioImportProbe.beginCalls), 0, 'review must not start a set');
+  }
   await playPreview();
   await screenshot('audio-import-preview-desktop.png');
   await add('WAV Rehearsal');

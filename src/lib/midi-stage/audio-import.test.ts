@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { drumFixture, stemPairFixture } from "../../../scripts/fixtures/drum-draft.mjs";
 import {
+  analyzeDecodedSongAudio,
   analyzeSongAudio,
   decodeSongAudio,
   importAudioFile,
@@ -18,13 +19,13 @@ function samples(duration = 5, sampleRate = 16000, channelCount = 1): SongAudioS
   return { duration, sampleRate, length: channels[0]!.length, numberOfChannels: channelCount, getChannelData: (index) => channels[index]! };
 }
 
-function addPulses(buffer: SongAudioSamples, times: number[], amplitude = 0.8) {
+function addPulses(buffer: SongAudioSamples, times: number[], amplitude = 0.8, frequency = 950) {
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
     const data = buffer.getChannelData(channel);
     for (const time of times) {
       const start = Math.round(time * buffer.sampleRate);
       for (let i = 0; i < buffer.sampleRate * 0.06 && start + i < data.length; i++) {
-        data[start + i] += (channel % 2 ? -1 : 1) * amplitude * Math.exp(-i / (buffer.sampleRate * 0.018)) * Math.sin(i * 2 * Math.PI * 950 / buffer.sampleRate);
+        data[start + i] += (channel % 2 ? -1 : 1) * amplitude * Math.exp(-i / (buffer.sampleRate * 0.018)) * Math.sin(i * 2 * Math.PI * frequency / buffer.sampleRate);
       }
     }
   }
@@ -59,6 +60,93 @@ function installDecoder(context: TestContext, decode: (data: ArrayBuffer) => Pro
 }
 
 describe("audio rhythm analysis", () => {
+  it("tracks irregular attacks across a 40 dB range without forcing a steady pulse", () => {
+    const times = [0.317, 0.613, 1.087, 1.449, 1.803, 2.019, 2.321, 2.693, 3.005, 3.845, 4.181, 4.591, 4.797, 5.011, 5.515, 6.583, 7.889];
+    const levels = [0.8, 0.017, 0.012, 0.029, 0.13, 0.008, 0.58, 0.023, 0.035, 0.013, 0.015, 0.1, 0.024, 0.017, 0.28, 0.2, 0.06];
+    for (const sampleRate of [8000, 44100]) {
+      const buffer = samples(8, sampleRate, 2);
+      times.forEach((time, i) => addPulses(buffer, [time], levels[i]));
+      const { chart, warnings } = analyzeSongAudio(buffer, "Dynamics.wav", "dynamics");
+      const notes = chart.parts[1]!.notes;
+      assert.equal(notes.length, times.length);
+      notes.forEach((note, i) => assert.ok(Math.abs(note.time - times[i]!) <= 0.002, `${sampleRate} Hz, attack ${i}`));
+      assert.equal(chart.firstBeat, notes[0]!.time);
+      assert.match(warnings[1]!, /No steady tempo/);
+    }
+  });
+
+  it("measures off-grid timing without accumulating rounding error at 44.1 kHz", () => {
+    const buffer = samples(62, 44100);
+    const times = Array.from({ length: 120 }, (_, i) => 0.316 + i * 60 / 117);
+    addPulses(buffer, times);
+    const { chart } = analyzeSongAudio(buffer, "Pulse.wav", "offgrid");
+    assert.equal(chart.bpm, 117);
+    const notes = chart.parts[1]!.notes;
+    assert.equal(notes.length, times.length);
+    notes.forEach((note, i) => assert.ok(Math.abs(note.time - times[i]!) < 0.0021, `attack ${i}`));
+  });
+
+  it("retains a fast steady pulse instead of counting every other attack", () => {
+    const buffer = samples(40, 8000);
+    addPulses(buffer, Array.from({ length: 117 }, (_, i) => 0.3 + i / 3));
+    assert.equal(analyzeSongAudio(buffer, "Fast.wav", "fast").chart.bpm, 180);
+  });
+
+  it("recognizes the beat when syncopated strikes create more pairs a beat and a half apart", () => {
+    const buffer = samples(20);
+    const gaps = [1, 0.5, 1, 0.5, 1, 0.5, 1, 1];
+    let time = 0.2;
+    const times = Array.from({ length: 40 }, (_, i) => {
+      const hit = time;
+      time += gaps[i % gaps.length]! * 60 / 132;
+      return hit;
+    });
+    addPulses(buffer, times);
+    const { chart } = analyzeSongAudio(buffer, "Syncopated.wav", "syncopated");
+    assert.equal(chart.bpm, 132);
+    assert.equal(chart.parts[1]!.notes.length, times.length);
+  });
+
+  it("keeps the slower pulse of swung eighths despite an attack between every beat", () => {
+    const buffer = samples(10);
+    const times = Array.from({ length: 14 }, (_, i) => [i, i + 2 / 3]).flat().map((beat) => 0.15 + beat * 60 / 90);
+    addPulses(buffer, times);
+    assert.equal(analyzeSongAudio(buffer, "Swing.wav", "swing").chart.bpm, 90);
+  });
+
+  it("finds quieter attacks over a sustained bass without charting the bass itself", () => {
+    const buffer = samples(5, 44100);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < channel.length; i++) channel[i] = 0.6 * Math.sin(i * 2 * Math.PI * 60 / buffer.sampleRate);
+    const times = [0.317, 0.613, 1.087, 1.449, 1.803, 2.019, 2.321, 2.693, 3.005, 3.845];
+    addPulses(buffer, times, 0.07, 1900);
+    const notes = analyzeSongAudio(buffer, "Mix.wav", "mix").chart.parts[1]!.notes;
+    assert.equal(notes.length, times.length);
+    notes.forEach((note, i) => assert.ok(Math.abs(note.time - times[i]!) <= 0.002));
+  });
+
+  it("counts overlapping drum families once and follows the pulse through subdivisions", () => {
+    const buffer = drumFixture(44100, 2);
+    const times = Array.from(new Set(buffer.events.map((event) => event.time)));
+    const { chart } = analyzeSongAudio(buffer, "Kit.wav", "kit");
+    assert.equal(chart.bpm, 120);
+    const notes = chart.parts[1]!.notes;
+    assert.equal(notes.length, times.length);
+    notes.forEach((note, i) => assert.ok(Math.abs(note.time - times[i]!) < 0.004));
+  });
+
+  it("can cancel between selecting attacks and estimating the count-in", async () => {
+    const buffer = samples();
+    addPulses(buffer, [0.2, 0.7, 1.2, 1.7, 2.2, 2.7]);
+    const controller = new AbortController();
+    await assert.rejects(analyzeDecodedSongAudio(buffer, "Cancelled.wav", "cancel", {
+      signal: controller.signal,
+      onProgress({ progress }) {
+        if (progress !== undefined && progress >= 0.95 && progress < 1) controller.abort();
+      },
+    }), { name: "AbortError" });
+  });
+
   it("detects real attacks without inserting grid notes, preserving timing and stereo phase", () => {
     const buffer = samples(5, 16000, 2);
     const times = [0.32, 0.88, 1.42, 2.18, 2.96, 3.64, 4.28];
@@ -136,6 +224,7 @@ describe("audio rhythm analysis", () => {
     assert.throws(() => analyzeSongAudio({ ...buffer, duration: 0.5 }, "Tiny.wav", "tiny"), /1 second/);
     assert.throws(() => analyzeSongAudio({ ...buffer, sampleRate: NaN }, "Bad.wav", "bad"), /not valid/);
     assert.throws(() => analyzeSongAudio({ ...buffer, numberOfChannels: 0 }, "Bad.wav", "bad"), /not valid/);
+    assert.throws(() => analyzeSongAudio({ ...buffer, length: 2 ** 40 }, "Bad.wav", "bad"), /length does not match/);
     assert.throws(() => analyzeSongAudio(buffer, "Bad.wav", "../bad"), /fingerprint/);
   });
 });

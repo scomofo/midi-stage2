@@ -1,4 +1,5 @@
 import { SIGNATURE_DURATION } from "./band-cues";
+import { tempoAt } from "./tempo-clock.ts";
 import type { Strike } from "./concert-direction";
 import { clamp, lowerBound } from "./engine";
 import { PlayingHand } from "./playing-hand";
@@ -236,7 +237,8 @@ export function bandMotion(state: Frame, id: Instrument, beat: number) {
   const phrase = live ? Math.sin(beat * Math.PI / 2 + phase[id]) : 0;
   const pulse = live ? Math.cos(beat * Math.PI * 2 - 0.65) : 0;
   const drive = 1 + feature * 0.4;
-  const move = live && !state.demo ? signaturePose(id, state.signature, state.t, state.speed, state.song.bpm) : null;
+  const move = live && !state.demo && state.signature
+    ? signaturePose(id, state.signature, state.t, state.speed, tempoAt(state.song, state.signature.time)) : null;
   const response = live && !state.demo ? ensemble(state, id) : { lean: 0, nod: 0 };
   const free = 1 - (move?.light ?? 0);
   const groove = live ? Math.sin((beat - 0.12) * Math.PI) : 0;

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it, type TestContext } from "node:test";
 import type { AudioEngine } from "./audio.ts";
 import { defaultPlayers } from "./engine.ts";
+import { practiceSong } from "./practice.ts";
 import { ReplayAudio, type ReplayAudioOptions } from "./replay-audio.ts";
 import { defaultStemMix } from "./stem-mix.ts";
 import type { Song } from "./types.ts";
@@ -47,6 +48,24 @@ function session(t: TestContext, options: Partial<ReplayAudioOptions> = {}) {
 }
 
 describe("replay soundtrack", () => {
+  it("uses the current tempo for count-in, keeps mapped clicks and resumes inside a sustained backing note", async t => {
+    const mapped = { ...song, tempoMap: [{ time: 0, bpm: 120 }, { time: 1, bpm: 60 }, { time: 2, bpm: 150 }],
+      beats: [0, .5, 1, 2, 2.4, 2.8].map(time => ({ time, bar: time === 2.4 })) };
+    const { engine, replay } = session(t, { song: mapped, speed: .5 });
+    t.mock.method(engine, "click", () => undefined);
+    const slice = practiceSong(mapped, { id: "test", name: "Test", start: 1, end: 3 });
+    await engine.begin({ song: slice, players: [], speed: .5, metronome: true });
+    const clicks = () => engine.events.filter(e => e.click).map(e => Math.round(e.time * 1000));
+    assert.deepEqual(clicks(), [-4000, -3000, -2000, -1000, 0, 1000, 1400, 1800]);
+    await engine.begin({ song: slice, players: [], speed: .5, metronome: true, countIn: false, seek: -.8 });
+    assert.deepEqual(clicks(), [0, 1000, 1400, 1800], "context beat before the practice window stays silent");
+    await replay.play(2.25);
+    const bass = engine.events.find(event => event.pitch === 42)!;
+    assert.equal(bass.time, 2.25);
+    assert.equal(bass.age, 2.5);
+    assert.equal(bass.duration, 1.5);
+  });
+
   it("plays only the captured keyboard line, alongside house parts and applause on one clock", async t => {
     const { replay, engine, clock, tones, cheers } = session(t, {
       speed: 0.5, cheers: [{ time: 1.125, duration: 0.88, intensity: 0.2 }],

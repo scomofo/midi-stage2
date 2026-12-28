@@ -1,4 +1,5 @@
 import type { Instrument, Song } from "./types";
+import { beatPhase, tempoAt } from "./tempo-clock.ts";
 
 export type MusicEnergy = { level: number; bass: number };
 export type ConcertCue = {
@@ -58,7 +59,7 @@ function blend(from: string, to: string, amount: number) {
   return `#${((channel(16) << 16) | (channel(8) << 8) | channel(0)).toString(16).padStart(6, "0")}`;
 }
 
-function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections">, section: number, time: number) {
+function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections" | "tempoMap">, section: number, time: number) {
   const marker = song.sections[section];
   if (section === 0 || !marker) return null;
   const elapsed = time - marker.time;
@@ -69,7 +70,7 @@ function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections"
   const index = preceding(song.beats, marker.time);
   const beat = song.beats[index];
   const nextBeat = song.beats[index + 1];
-  const beatLength = beat && nextBeat && nextBeat.time > beat.time ? nextBeat.time - beat.time : 60 / song.bpm;
+  const beatLength = beat && nextBeat && nextBeat.time > beat.time ? nextBeat.time - beat.time : 60 / tempoAt(song, marker.time);
   const nextSection = song.sections[section + 1];
   const available = nextSection ? nextSection.time - marker.time : Infinity;
   const duration = Math.min(1.6, Math.max(0.7, beatLength * 2), available);
@@ -80,14 +81,14 @@ function sectionTransitionProgress(song: Pick<Song, "bpm" | "beats" | "sections"
  * Quiet modes have no beat, section or audio animation. Section looks follow
  * existing chart markers; this does not infer a chorus from an audio recording.
  */
-export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections">, time: number, quiet: boolean, music?: MusicEnergy): ConcertCue {
+export function concertCue(song: Pick<Song, "bpm" | "beats" | "sections" | "tempoMap">, time: number, quiet: boolean, music?: MusicEnergy): ConcertCue {
   const rest: ConcertCue = { clock: 0, beatPosition: 0, pulse: 0, drive: 0, lift: 0.26, bass: 0, level: 0, primary: LOOKS[0][0], secondary: LOOKS[0][1], sectionProgress: null };
   if (quiet || time < 0) return rest;
   const index = preceding(song.beats, time);
   const beat = song.beats[index];
   const next = song.beats[index + 1];
-  const duration = beat && next && next.time > beat.time ? next.time - beat.time : 60 / song.bpm;
-  const phase = beat ? Math.max(0, (time - beat.time) / duration) : 0;
+  const duration = beat && next && next.time > beat.time ? next.time - beat.time : 60 / tempoAt(song, time);
+  const phase = beat ? Math.max(0, beatPhase(song, time, beat.time, next?.time)) : 0;
   const pulse = beat && phase < 1 ? Math.exp(-phase * 7) * (beat.bar ? 1 : 0.62) : 0;
   const section = Math.max(0, preceding(song.sections, time));
   const look = LOOKS[section % LOOKS.length]!;

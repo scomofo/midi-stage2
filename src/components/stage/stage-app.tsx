@@ -35,6 +35,7 @@ import { GuitarController } from "@/components/stage/guitar-controller";
 import { GuitarStringGuide } from "@/components/stage/guitar-string-guide";
 import { getGuitarPreview } from "@/lib/midi-stage/guitar-preview";
 import { getGuitarAttackCue, type GuitarAttackCue } from "@/lib/midi-stage/guitar-attack-cue";
+import { tempoAt } from "@/lib/midi-stage/tempo-clock";
 import { getGuitarPitchFeedback, type GuitarPitchFeedback } from "@/lib/midi-stage/guitar-pitch-feedback";
 import "./stage-launcher.css";
 import "./tour-console.css";
@@ -1684,7 +1685,7 @@ export function StageApp() {
           overdriveActive: anyOverdriveActive,
           guitarShape,
           guitarAttackCue: guitarJudge && b.song.guitarMode === "strings"
-            ? getGuitarAttackCue(nextGuitarShape?.time ?? null, sessionTime, b.song.bpm, guitarJudge.windows[2]!) : null,
+            ? getGuitarAttackCue(nextGuitarShape?.time ?? null, sessionTime, b.song.bpm, guitarJudge.windows[2]!, b.song.tempoMap) : null,
           guitarPickingDirection: b.strumGuide && b.song.guitarMode === "strings" && nextGuitarShape
             ? suggestedStrum(b.song, nextGuitarShape.time) : null,
           followingGuitarPickingDirection: b.strumGuide && b.song.guitarMode === "strings" && guitarPreview?.following
@@ -2425,6 +2426,7 @@ export function StageApp() {
     return sections;
   }, [stageSong]);
   const elapsed = Math.max(0, Math.min(stageSong.duration, hud.elapsed));
+  const liveBpm = Math.round(tempoAt(stageSong, status === "ready" ? 0 : elapsed) * speed);
   const progress = stageSong.duration > 0 ? (elapsed / stageSong.duration) * 100 : 0;
   const currentSectionIndex = timelineSections.reduce((current, section, index) => section.time <= elapsed ? index : current, 0);
   const currentSection = timelineSections[currentSectionIndex];
@@ -2644,7 +2646,7 @@ export function StageApp() {
               </div>
               <div className="flex items-baseline gap-4 text-muted">
                 <strong className="font-mono text-lg text-fg tabular-nums">
-                  {Math.round(song.bpm * speed)} <span className="stage-label text-muted">BPM</span>
+                  <span aria-label="Current tempo">{liveBpm}</span> <span className="stage-label text-muted">BPM</span>
                 </strong>
                 <span className="font-mono text-sm tabular-nums">{formatTime(Math.ceil(stageSong.duration / speed))}</span>
                 <span className="stage-label hidden rounded-xs bg-accent/10 px-2 py-1 text-accent sm:inline">
@@ -2801,7 +2803,7 @@ export function StageApp() {
                 <span className="eq-bars" aria-hidden="true"><i /><i /><i /><i /></span>
                 <div>
                   <strong title={song.name}>{song.name}</strong>
-                  <small>{liveTrack ? firstGig ? "ENCORE" : `LIVE ${show.results.length + 1}/${show.bill.tracks.length}` : enabled.length > 1 ? `${enabled.length} PLAYERS` : enabled[0]?.label} · {difficulty} · {Math.round(song.bpm * speed)} BPM</small>
+                  <small>{liveTrack ? firstGig ? "ENCORE" : `LIVE ${show.results.length + 1}/${show.bill.tracks.length}` : enabled.length > 1 ? `${enabled.length} PLAYERS` : enabled[0]?.label} · {difficulty} · {liveBpm} BPM</small>
                 </div>
               </div>
               <div className={cn("hud-chip accent", hud.gain > 0 && "pop")}>

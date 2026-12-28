@@ -1472,7 +1472,7 @@ export class StageRenderer {
       ctx.stroke();
       ctx.restore();
 
-      const beatPulse = quiet ? 0 : 0.5 + 0.5 * Math.abs(Math.sin(t * (state.song.bpm / 60) * Math.PI));
+      const beatPulse = quiet ? 0 : 0.5 + 0.5 * Math.abs(Math.sin(sustainBeat * Math.PI));
       const compactHints = !wideSolo && h < 500;
       const hintOffset = wideSolo ? clamp(h * 0.056, 30, 42) : 24;
       const bindingOffset = wideSolo ? clamp(h * 0.091, 49, 68) : 39;

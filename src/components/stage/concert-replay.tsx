@@ -5,6 +5,7 @@ import { VENUES } from "@/lib/midi-stage/career";
 import { concertCut, cutAt, singleCut, type CutChapter } from "@/lib/midi-stage/concert-cut";
 import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { formatTime } from "@/lib/midi-stage/engine";
+import { tempoAt } from "@/lib/midi-stage/tempo-clock";
 import type { Feel } from "@/lib/midi-stage/feel";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { stageBanter } from "@/lib/midi-stage/live-set";
@@ -239,7 +240,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           </button>)}
         </nav> : <div className="replay-caption">
           <strong>{phase === "ended" ? "Set complete" : section || "Full set"}</strong>
-          <span>{players.filter(p => p.enabled).map(p => p.label).join(" + ")} · {Math.round(take.speed * 100)}% tempo</span>
+          <span>{players.filter(p => p.enabled).map(p => p.label).join(" + ")} · {Math.round(take.speed * 100)}% tempo
+            {song.tempoMap && song.tempoMap.length > 1 && ` · ${Math.round(tempoAt(song, local) * take.speed)} BPM`}</span>
         </div>}
         {error && <p role="alert">{error}</p>}
         <div className="replay-track">

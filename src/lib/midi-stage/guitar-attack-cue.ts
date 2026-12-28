@@ -1,3 +1,6 @@
+import { beatsBetween } from "./tempo-clock.ts";
+import type { Song } from "./types.ts";
+
 export type GuitarAttackCue = {
   kind: "prepare" | "approach" | "window" | "complete";
   beats: number;
@@ -12,6 +15,7 @@ export function getGuitarAttackCue(
   time: number,
   bpm: number,
   lateWindow: number,
+  tempoMap?: Song["tempoMap"],
 ): GuitarAttackCue | null {
   if (!Number.isFinite(time) || !Number.isFinite(bpm) || bpm <= 0
     || !Number.isFinite(lateWindow) || lateWindow < 0
@@ -22,12 +26,11 @@ export function getGuitarAttackCue(
   // Match the inclusive Judge timing edge, including float tolerance. A stale
   // target must not keep asking the player to hit after it becomes unplayable.
   if (distance < -lateWindow - 1e-8) return null;
-  const beat = 60 / bpm;
-  const beats = Math.max(0, distance / beat);
-  const progress = Math.max(0, Math.min(1, 1 - distance / (4 * beat)));
+  const beats = Math.max(0, beatsBetween({ bpm, tempoMap }, time, targetTime));
+  const progress = Math.max(0, 1 - beats / 4);
   // The active scoring window takes precedence even at a very high BPM,
   // where four musical beats can be shorter than the acceptance window.
   const kind = distance <= lateWindow + 1e-8 ? "window"
-    : distance > 4 * beat ? "prepare" : "approach";
+    : beats > 4 ? "prepare" : "approach";
   return { kind, beats, progress };
 }

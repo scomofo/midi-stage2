@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pause, Play } from "lucide-react";
+import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 import { AudioEngine } from "@/lib/midi-stage/audio";
 import { sharedChartToSong, type SharedChart } from "@/lib/midi-stage/chart-format";
 import { formatTime, keyLabel, KEYS, lowerBound, makeChart } from "@/lib/midi-stage/engine";
 import { lineupForSong } from "@/lib/midi-stage/lineup";
+import { songClock, tempoIndex } from "@/lib/midi-stage/tempo-clock";
 import { LABELS } from "@/lib/midi-stage/song-score";
 import type { Chart, Instrument, Player, Song } from "@/lib/midi-stage/types";
 import { Button } from "@/components/ui/button";
@@ -20,13 +21,72 @@ type Props = {
   onSolo: (part?: Instrument) => void;
 };
 
+/** Follow the chart clock when listening or scrubbing. Dense MIDI ramps
+ * share a single SVG path and never require thousands of DOM elements. */
+function TempoStrip({ chart, speed, time, disabled, onSeek }: {
+  chart: SharedChart; speed: number; time: number; disabled: boolean; onSeek: (time: number) => void;
+}) {
+  const { tempoMap: points, duration } = chart;
+  const strip = useRef<HTMLDivElement>(null);
+  const jump = (at: number) => {
+    onSeek(at);
+    strip.current?.scrollIntoView({ block: "nearest" });
+  };
+  const index = tempoIndex(points, time);
+  const next = points[index + 1];
+  const curve = useMemo(() => {
+    let min = Infinity, max = 0;
+    for (const point of points) {
+      min = Math.min(min, point.bpm);
+      max = Math.max(max, point.bpm);
+    }
+    const height = (bpm: number) => (5 + 22 * (max - bpm) / (max - min || 1)).toFixed(1);
+    const path = [`M0 ${height(points[0]!.bpm)}`];
+    for (let i = 1; i < points.length; i++) {
+      const point = points[i]!;
+      path.push(`H${(point.time / duration * 360).toFixed(2)}V${height(point.bpm)}`);
+    }
+    return path.join("") + "H360";
+  }, [points, duration]);
+  const bpm = (value: number) => Number((value * speed).toFixed(1));
+  const x = Math.min(1, Math.max(0, time / duration)) * 360;
+  return (
+    <div ref={strip} role="group" aria-label="Tempo map" className="scroll-mb-3 rounded-sm bg-elevated px-3 py-2">
+      <div className="flex items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <strong className="font-mono text-sm text-accent" data-preview-bpm>{bpm(points[index]!.bpm)} BPM</strong>
+            <span className="text-label text-muted">{points.length - 1} {points.length === 2 ? "change" : "changes"}</span>
+          </div>
+          <p className="text-meta text-fg tabular-nums">
+            {next ? `Next · ${bpm(next.bpm)} BPM at ${formatTime(next.time)}` : "Final tempo"}
+            {speed !== 1 && ` · ${Math.round(speed * 100)}% speed`}
+          </p>
+        </div>
+        <Button type="button" variant="secondary" size="icon" aria-label="Previous tempo" title="Previous tempo"
+          disabled={disabled || index === 0} onClick={() => jump(points[index - 1]!.time)}>
+          <SkipBack size={17} aria-hidden />
+        </Button>
+        <Button type="button" variant="secondary" size="icon" aria-label="Next tempo" title="Next tempo"
+          disabled={disabled || !next} onClick={() => next && jump(next.time)}>
+          <SkipForward size={17} aria-hidden />
+        </Button>
+      </div>
+      <svg className="mt-1 block w-full" viewBox="0 0 360 32" fill="none" aria-hidden>
+        <path d={curve + "V32H0Z"} fill="var(--color-accent)" opacity=".1" />
+        <path d={curve} stroke="var(--color-accent)" strokeWidth="2" strokeLinejoin="round" />
+        <path d={`M${x} 0v32`} stroke="var(--color-tungsten)" strokeWidth="3" />
+      </svg>
+    </div>
+  );
+}
+
 // Show the same lanes, keyboard mapping, fret positions and playable tails
 // as the full chart. Render a short moving window rather than a song of SVG.
-function Road({ chart, song, time, part, speed }: {
-  chart: Chart; song: Song; time: number; part: Instrument; speed: number;
+function Road({ chart, song, time, part, speed, span }: {
+  chart: Chart; song: Song; time: number; part: Instrument; speed: number; span: number;
 }) {
   const { lanes, notes } = chart;
-  const span = 4 * 60 / song.bpm;
   const width = 384, line = 128, horizon = 7;
   const y = (at: number) => line - (at - time) * (line - horizon) / span;
   const laneWidth = Math.min(150, (width - 12) / lanes.length);
@@ -96,6 +156,8 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
   const native = file && !review;
   const synth = !file && !review;
   const first = highway?.notes[0]?.time ?? 0;
+  const clock = useMemo(() => songClock(song), [song]);
+  const span = clock.timeAt(clock.beatAt(time) + 4) - time;
 
   function pause() {
     engine.current?.stop();
@@ -177,7 +239,7 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
         </label> : <span className="text-sm text-fg">{label} highway</span>}
         <span className="font-mono text-meta text-accent">{highway.notes.length.toLocaleString()} {highway.notes.length === 1 ? "target" : "targets"}</span>
       </div>
-      <Road chart={highway} song={song} time={time} part={selected.id} speed={speed} />
+      <Road chart={highway} song={song} time={time} part={selected.id} speed={speed} span={span} />
       {strings && <p className="text-xs text-tungsten">Numbers show frets. Connect guitar MIDI for pitch scoring.</p>}
       {!solo && current.length > 1 && <p className="text-xs text-muted">Showing {label}. All {current.length} selected parts will play.</p>}
       {!native && <div className="flex items-center gap-3">
@@ -190,7 +252,8 @@ export function ImportHighway({ chart, players, speed, disabled, review, file, s
           onChange={event => changeTime(Number(event.target.value))} />
         <span className="font-mono text-meta text-muted">{formatTime(time)}</span>
       </div>}
-      {first - time >= 4 * 60 / song.bpm && <button type="button" className="text-xs text-accent underline"
+      {chart.tempoMap.length > 1 && <TempoStrip chart={chart} speed={speed} time={time} disabled={disabled} onSeek={changeTime} />}
+      {first - time >= span && <button type="button" className="text-xs text-accent underline"
         disabled={disabled} onClick={() => changeTime(Math.max(0, first - .75))}>Jump to the first note</button>}
       {native && <AudioSourcePreview file={file} disabled={disabled} sourceRef={audio} speed={speed}
         onPlayingChange={setRunning} onSeek={at => setTime(at + (song.audioOffset ?? 0))} />}
