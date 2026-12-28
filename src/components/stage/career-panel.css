@@ -218,10 +218,9 @@
 .tour-ticket-art h3,
 .tour-record h4 {
   font: 700 1.75rem/1.05 var(--font-display);
-  text-transform: uppercase;
   text-wrap: balance;
 }
-.tour-ticket-art h3 { font-size: 2rem; font-style: italic; margin-top: 12px; }
+.tour-ticket-art h3 { font-size: 2rem; font-style: italic; text-transform: uppercase; margin-top: 12px; }
 .tour-ticket-art p { font-size: .875rem; margin-top: 4px; }
 .tour-ticket-body {
   display: grid;
