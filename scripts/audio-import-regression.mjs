@@ -326,7 +326,8 @@ try {
     await control('Undo').click();
     assert.ok(Math.abs(await at() - first - 0.01) < 1e-6, 'undo restores the adjusted hit');
     await control('Next hit').click();
-    await position.fill(((first + await at()) / 2).toFixed(2));
+    // Range inputs normalize trailing zeros before Playwright compares the value.
+    await position.fill(String(Math.round((first + await at()) * 50) / 100));
     await control('Add hit').click();
     await editor.getByRole('checkbox', { name: 'Loop preview' }).check();
     await control('Play preview').click();
