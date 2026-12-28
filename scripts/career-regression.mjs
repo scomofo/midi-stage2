@@ -74,9 +74,9 @@ try {
     assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], dimensions);
     if (output) await download.saveAs(join(output, filename ?? download.suggestedFilename()));
   };
-  const playRehearsal = async (sustain) => {
+  const playRehearsal = async (sustain, start = sustain ? 'Play again' : 'Try beginner rehearsal') => {
     await clock(-1);
-    await page.getByRole('button', { name: sustain ? 'Play again' : 'Try beginner rehearsal', exact: true }).click();
+    await page.getByRole('button', { name: start, exact: true }).click();
     await page.waitForFunction(() => {
       const { stage } = window.careerProbe;
       return stage.status === 'playing' && stage.song.id === 'first-rehearsal' && !stage.demo;
@@ -102,7 +102,7 @@ try {
     assert.match(stats, /Attack accuracy100%/);
     assert.ok(stats.includes(`Holds completed${sustain ? 16 : 0} / 16`), stats);
     if (output) await results.locator('.session-panel').screenshot({
-      path: join(output, sustain ? 'career-invitation.png' : 'career-broken-holds.png'),
+      path: join(output, start === 'Start set' ? 'career-b-side.png' : sustain ? 'career-invitation.png' : 'career-broken-holds.png'),
     });
   };
 
@@ -127,6 +127,8 @@ try {
   assert.match(await results.locator('.session-encore').innerText(), /First Sparks/);
   assert.deepEqual(earned.songStars, { 'first-rehearsal': 5 });
   assert.deepEqual(earned.clearedVenueIds, ['garage']);
+  assert.equal(earned.bSideSongIds, undefined, 'the first performance opens the return show');
+  await results.getByRole('button', { name: 'Load return show' }).waitFor();
   assert.ok(earned.unlockedAchievements.includes('first_gig'));
   assert.ok(earned.unlockedAchievements.includes('flawless_virtuoso'));
   assert.equal(earned.selectedVenueId, 'garage', 'the player chooses when to change venue');
@@ -384,9 +386,40 @@ try {
   assert.equal(await section.inputValue(), passage);
   assert.deepEqual((await readCareer()).songStars, complete.songStars);
   assert.deepEqual((await readCareer()).band, complete.band);
+  // Revisit a completed tour. A tied best earns the record without more stars.
+  await observeStage();
+  const openRecords = async () => {
+    await page.getByRole('button', { name: 'World Tour Career' }).click();
+    await panel.getByRole('button', { name: /^Return shows/ }).click();
+  };
+  await openRecords();
+  assert.equal(await panel.locator('.return-shelf button[data-state="ready"]').count(), 5);
+  const garage = panel.getByRole('button', { name: /Basement Tapes/ });
+  await garage.press('ArrowLeft');
+  assert.equal(await panel.locator('.return-detail h3').textContent(), 'Victory Lap');
+  await panel.getByRole('button', { name: /Victory Lap/ }).press('Home');
+  await panel.getByRole('button', { name: 'Load First Rehearsal' }).click();
+  await ready.locator('[data-return-show]').waitFor();
+  await playRehearsal(true, 'Start set');
+  const returnSave = await readCareer();
+  assert.deepEqual(returnSave.bSideSongIds, ['b-side-garage']);
+  assert.deepEqual(returnSave.tourPasses, complete.tourPasses);
+  assert.deepEqual(returnSave.songStars, complete.songStars);
+  await results.getByRole('button', { name: 'Load Basement Tapes' }).click();
+  await ready.locator('.session-song', { hasText: 'Basement Tapes' }).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await ready.locator('.session-song', { hasText: 'Basement Tapes' }).waitFor();
+  await openRecords();
+  assert.equal(await garage.getAttribute('data-state'), 'owned');
+  await panel.getByRole('button', { name: 'Save & restore' }).click();
+  const saving = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Save tour file' }).click();
+  await panel.locator('input[type=file]').setInputFiles(await (await saving).path());
+  await panel.getByRole('button', { name: 'Combine progress' }).click();
+  assert.deepEqual(await readCareer(), returnSave, 'restoring twice must not duplicate credit');
   for (const message of platformErrors) console.warn('Platform extension unavailable:', message);
   assert.deepEqual(errors, []);
-  console.log('Career passed: retry, five tour passes, backstage navigation, Overdrive, platinum, downloads, reload and revisit.');
+  console.log('Career passed: retry, five tour passes, backstage navigation, Overdrive, platinum, downloads, return show, B-side and portable save.');
 } finally {
   await browser.close();
 }

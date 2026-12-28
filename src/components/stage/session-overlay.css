@@ -237,6 +237,25 @@
 .session-encore-goal strong, .session-encore-goal svg { color: var(--color-accent); flex-shrink: 0; }
 .session-encore-goal p { color: var(--color-muted); line-height: 1.45; }
 .session-encore .tour-record { min-height: 0; }
+.session-sleeve { width: 25%; flex: none; aspect-ratio: 1; }
+.session-pressing { display: flex; gap: 14px; align-items: center; text-align: left; }
+.session-pressing .tour-label { color: var(--color-accent); }
+.session-pressing h2 { font-size: 1.625rem; margin-block: 4px; }
+.session-pressing p { font-size: .875rem; line-height: 1.4; color: var(--color-fg); }
+.session-return {
+  text-align: left;
+  padding: 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-elevated);
+  box-shadow: inset 3px 0 var(--color-tungsten);
+}
+.session-return[data-earned="true"] { box-shadow: inset 3px 0 var(--color-accent); }
+.session-return .tour-record { min-height: 0; gap: 12px; }
+.session-return .session-sleeve { width: min(29%, 104px); }
+.session-return .tour-record h4 { font-size: 1.625rem; }
+.session-return .tour-record p { font-size: var(--session-text-sm); }
+.session-return button { width: 100%; margin-top: 12px; }
 .session-encore .tour-record h4 { font: 700 1.4375rem/1.15 var(--font-display); }
 .session-encore .tour-record p { font-size: var(--session-text-sm); }
 .session-encore button { margin-top: 12px; width: 100%; }

@@ -7,8 +7,8 @@
 | 1b | Menu controls, icons, focus and motion | Implemented, awaiting player feedback |
 | 2 | More accurate highways for imported songs | Implemented, awaiting player feedback |
 | 3 | Band performance, crowd reactions and feedback on player timing | Implemented, awaiting player feedback |
-| 4 | Career progression and reasons to revisit venues | Next |
-| 5 | Final controller, accessibility and performance checks | Planned |
+| 4 | Career progression and reasons to revisit venues | Implemented, awaiting player feedback |
+| 5 | Final controller, accessibility and performance checks | Next |
 
 ## 1a and 1b. Desktop playtest
 
@@ -53,3 +53,16 @@ Playtest **First Rehearsal** and an imported track with the crowd on, then
 try **Calm**. Look for players correcting early or late hits on their own.
 Check whether they can follow the next note during a streak or a crowd
 response. Watch the saved take and compare the four claps after a seek.
+
+## 4. Career progression
+
+Each tour pass opens a return show. Beat that room's challenge to keep
+a new arrangement of a familiar song. The five [B-sides](../README.md#return-shows-and-b-sides)
+work in Studio, practice, custom concerts and replays. Portable tour saves
+let players keep the collection when switching browsers or offline builds.
+
+For the next player session, clear the garage and see whether the player
+can find both the next venue and the return show. Try the two-key part of
+**Basement Tapes** on Chill. Ask the player to add the new song to a live
+bill, then restore the career in a second browser. Check that the first
+pass, earned songs and band memories survive the transfer.

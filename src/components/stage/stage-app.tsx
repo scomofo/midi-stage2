@@ -23,8 +23,12 @@ import {
 import { RiffGuide } from "./riff-guide";
 import { OverdriveControl } from "@/components/stage/overdrive-control";
 import { ShowPoster } from "./show-poster";
-import { checkNewAchievements, encoreBlocker, encoreProgress, getTourProgress, loadCareerData, newCareer, saveCareerData, VENUES, ENCORES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
+import { checkNewAchievements, tourMastery, encoreBlocker, encoreProgress, getTourProgress, loadCareerData, newCareer, saveCareerData, VENUES, ENCORES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
 import { makeEncoreSongs } from "@/lib/midi-stage/encore-songs";
+import { makeBSides } from "@/lib/midi-stage/b-sides";
+import { activeReturnShow, RETURN_SHOWS, returnProgress } from "@/lib/midi-stage/return-shows";
+import { RecordSleeve } from "./return-shows";
+import { exportTour, MAX_TOUR_BYTES, mergeTour } from "@/lib/midi-stage/tour-save";
 import { Button } from "@/components/ui/button";
 import { FeelPanel } from "@/components/stage/feel-panel";
 import { SessionOverlay, type SessionResults } from "@/components/stage/session-overlay";
@@ -74,6 +78,7 @@ import {
   keyLabel,
   makeChart,
   noteName,
+  stars,
   defaultPlayers,
 } from "@/lib/midi-stage/engine";
 import { loadFeel, saveFeel, FEEL_COPY, withPreset, type Feel } from "@/lib/midi-stage/feel";
@@ -121,7 +126,9 @@ const CareerPanel = lazy(async () => ({ default: (await import("./career-panel")
 
 function restoredCatalog(difficulty: Difficulty, riff: Riff, career: CareerData, imports: SavedChart[]) {
   const bonus = career.encoreSongIds.length ? makeEncoreSongs(difficulty) : [];
-  return [...catalog(difficulty, riff), ...bonus.filter((s) => career.encoreSongIds.includes(s.id)), ...imports.map(songFromSavedChart)];
+  const records = career.bSideSongIds?.length ? makeBSides(difficulty) : [];
+  return [...catalog(difficulty, riff), ...bonus.filter((s) => career.encoreSongIds.includes(s.id)),
+    ...records.filter(s => career.bSideSongIds?.includes(s.id)), ...imports.map(songFromSavedChart)];
 }
 
 type Bag = {
@@ -271,6 +278,7 @@ export function StageApp() {
   const [careerData, setCareerData] = useState(newCareer);
   const careerDataRef = useRef(careerData);
   const venueAtStart = useRef(careerData.selectedVenueId);
+  const returnAtStart = useRef(false);
   const careerSaveFailed = useRef(false);
   const readLatestCareer = useCallback(() => {
     // Keep unsaved results usable during this visit. Otherwise read updates from other tabs.
@@ -370,8 +378,11 @@ export function StageApp() {
   const originals = useMemo(() => catalog(difficulty, houseRiff), [difficulty, houseRiff]);
   const hasEncores = careerData.encoreSongIds.length > 0;
   const encores = useMemo(() => hasEncores ? makeEncoreSongs(difficulty) : [], [difficulty, hasEncores]);
-  const builtInSongs = useMemo(() => [...originals, ...encores.filter((s) => careerData.encoreSongIds.includes(s.id))],
-    [originals, encores, careerData.encoreSongIds]);
+  const hasRecords = Boolean(careerData.bSideSongIds?.length);
+  const records = useMemo(() => hasRecords ? makeBSides(difficulty) : [], [difficulty, hasRecords]);
+  const builtInSongs = useMemo(() => [...originals, ...encores.filter(s => careerData.encoreSongIds.includes(s.id)),
+    ...records.filter(s => careerData.bSideSongIds?.includes(s.id))],
+    [originals, encores, records, careerData.encoreSongIds, careerData.bSideSongIds]);
   const songs = useMemo(() => [...builtInSongs, ...importedCharts.map(songFromSavedChart)], [builtInSongs, importedCharts]);
   const booking = useMemo(() => nextTourSet(careerData, builtInSongs), [careerData, builtInSongs]);
   const importedSelection = importedCharts.find((entry) => entry.id === songId);
@@ -971,6 +982,7 @@ export function StageApp() {
     b.guitarFeedback = null;
     if (!resuming) {
       venueAtStart.current = live?.bill.venueId ?? careerDataRef.current.selectedVenueId;
+      returnAtStart.current = Boolean(activeReturnShow(careerDataRef.current, venueAtStart.current, b.song.id));
       if (!repeating) {
         b.practicePass = 1;
         setPracticePass(1);
@@ -1205,6 +1217,7 @@ export function StageApp() {
       mode: careerMode,
       songId: b.song.id,
       venueId: venueAtStart.current,
+      returnAtStart: returnAtStart.current,
       accuracy,
       hits: perfect + great + good,
       perfect,
@@ -1218,10 +1231,11 @@ export function StageApp() {
     } : { mode: careerMode });
     if (updatedData !== currentCareer) commitCareer(updatedData);
     if (newlyUnlocked.length > 0) setUnlockedToast(newlyUnlocked[0]!);
-    if (tour?.encore?.earned || tour?.platinum) {
-      b.audio.encoreSting(Boolean(tour.platinum));
+    const record = tour?.returnShow?.earned && RETURN_SHOWS.find(s => s.venueId === tour.venueId);
+    if (record || tour?.encore?.earned || tour?.platinum) {
+      b.audio.encoreSting(Boolean(tour?.platinum));
     }
-    if (newlyUnlocked.length || tour?.encore?.earned || tour?.platinum) {
+    if (newlyUnlocked.length || record || tour?.encore?.earned || tour?.platinum) {
       b.audio.crowdCheer(3.2, 1.0);
     }
 
@@ -1304,6 +1318,7 @@ export function StageApp() {
     b.position = b.song.duration;
     const live = showRef.current;
     if (live && b.audience && live.current === b.song) {
+      if (record) setToast(`B-side unlocked · ${record.rewardTitle} is ready for your next show.`);
       const energy = b.audience.energy;
       b.audio.crowdCheer(2.25, .25 + .75 * energy);
       setOverlay(false);
@@ -1649,7 +1664,7 @@ export function StageApp() {
         let score = 0;
         let combo = 0;
         let multiplier = 1;
-        let maxCombo = 0, perfect = 0, miss = 0, holdBreaks = 0;
+        let maxCombo = 0, perfect = 0, miss = 0, holdBreaks = 0, holds = 0, missedHolds = 0;
         let overdriveActivated = false;
         let weight = 0;
         let n = 0;
@@ -1660,6 +1675,8 @@ export function StageApp() {
           perfect += j.stats.perfect;
           miss += j.stats.miss;
           holdBreaks += j.stats.holdBreaks;
+          holds += j.stats.holds;
+          missedHolds += j.missedHolds;
           overdriveActivated ||= j.overdriveActivated;
           multiplier = Math.max(multiplier, j.multiplier);
           weight += j.stats.weight;
@@ -1682,7 +1699,12 @@ export function StageApp() {
         const nextFrets = nextGuitarShape?.lanes.map((lane) => lane + 1).sort().join(" + ") ?? "";
         const guitarShape = nextGuitarShape?.targets ?? [];
         const accuracy = n ? (100 * weight) / n : 100;
-        const encore = b.status === "playing" && !b.practice && !b.demo
+        const scoring = b.status === "playing" && !b.practice && !b.demo;
+        const returning = scoring && returnAtStart.current;
+        const encore = returning
+          ? returnProgress(venueId, { maxCombo, perfect, overdriveActivated, accuracy: n ? accuracy : 0,
+              stars: n ? stars(tourMastery({ accuracy, holds, holdTargets: holds + holdBreaks + missedHolds })) : 0 })
+          : scoring
           && ENCORES.some((e) => e.venueId === venueId && !careerDataRef.current.encoreSongIds.includes(e.songId))
           ? encoreProgress(venueId, { maxCombo, perfect, miss, overdriveActivated, accuracy, unfinished: holdBreaks })
           : undefined;
@@ -2174,7 +2196,8 @@ export function StageApp() {
     const latest = readLatestCareer();
     const next = builtInSongs.find((entry) => entry.id === songId);
     if (!next || !getTourProgress(latest).unlocked.some((venue) => venue.id === venueId)
-      || (ENCORES.some((e) => e.songId === songId) && !latest.encoreSongIds.includes(songId))) return;
+      || (ENCORES.some((e) => e.songId === songId) && !latest.encoreSongIds.includes(songId))
+      || (RETURN_SHOWS.some(s => s.rewardId === songId) && !latest.bSideSongIds?.includes(songId))) return;
     commitCareer({ ...latest, selectedVenueId: venueId });
     setCareerOpen(false);
     selectSong(next);
@@ -2569,26 +2592,32 @@ export function StageApp() {
               <Upload className="size-4" /> Import songs
             </Button>
             <div className="setlist-tracks -m-1 flex flex-col gap-2 overflow-y-auto p-1">
-              {songs.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={s.id === song.id}
-                  disabled={busy}
-                  onClick={() => selectSong(s)}
-                  className="setlist-track"
-                  title={s.name}
-                >
-                  <span className="album" data-art={s.art}><ShowPoster song={s} venueId={ENCORES.find((e) => e.songId === s.id)?.venueId ?? careerData.selectedVenueId} /></span>
-                  <span className="min-w-0">
-                    <strong className="block truncate font-semibold">{s.name}</strong>
-                    <small className="mt-0.5 block text-label text-muted tabular-nums">
-                      {Math.round(s.bpm)} BPM · {formatTime(Math.ceil(s.duration))}{s.original ? "" : " · IMPORT"}
-                      {careerData.encoreSongIds.includes(s.id) && <span className="text-accent"> · ENCORE</span>}
-                    </small>
-                  </span>
-                </button>
-              ))}
+              {songs.map((s) => {
+                const record = RETURN_SHOWS.find(r => r.rewardId === s.id);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={s.id === song.id}
+                    disabled={busy}
+                    onClick={() => selectSong(s)}
+                    className="setlist-track"
+                    title={s.name}
+                  >
+                    <span className="album" data-art={s.art}>{record
+                      ? <RecordSleeve venueId={record.venueId} />
+                      : <ShowPoster song={s} venueId={ENCORES.find((e) => e.songId === s.id)?.venueId ?? careerData.selectedVenueId} />}</span>
+                    <span className="min-w-0">
+                      <strong className="block truncate font-semibold">{s.name}</strong>
+                      <small className="mt-0.5 block text-label text-muted tabular-nums">
+                        {Math.round(s.bpm)} BPM · {formatTime(Math.ceil(s.duration))}{s.original ? "" : " · IMPORT"}
+                        {careerData.encoreSongIds.includes(s.id) && <span className="text-accent"> · ENCORE</span>}
+                        {record && <span className="text-tungsten"> · B-SIDE</span>}
+                      </small>
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             {libraryWarning ? <p className="mt-2 text-[11px] leading-relaxed text-tungsten">{libraryWarning}</p> : null}
           </div>
@@ -3256,6 +3285,13 @@ export function StageApp() {
             <Suspense fallback={<button type="button" className="p-4" onClick={() => setCareerOpen(false)}>Opening World Tour… Cancel</button>}>
               <CareerPanel
                 data={careerData}
+                saveFailed={careerSaveFailed.current}
+                onRestore={incoming => {
+                  const combined = mergeTour(readLatestCareer(), incoming);
+                  if (new Blob([exportTour(combined)]).size > MAX_TOUR_BYTES) return false;
+                  commitCareer(combined);
+                  return true;
+                }}
                 concert={concert}
                 lastFilm={lastFilm}
                 onWatch={watchConcert}

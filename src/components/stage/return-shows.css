@@ -1,0 +1,143 @@
+.record-sleeve {
+  --paper: #fff1ce;
+  --ink: #131427;
+  --stock: var(--ink);
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  font-family: var(--font-display);
+  font-weight: 700;
+  overflow: hidden;
+}
+.record-sleeve[data-room="garage"] {
+  --stock: #fc7849;
+  --spot: #8ee8c7;
+  --foil: #ff6232;
+}
+.record-sleeve[data-room="neon-club"] {
+  --stock: #4432a4;
+  --spot: #fa4981;
+  --foil: #ffb165;
+  --paper: #91ffff;
+}
+.record-sleeve[data-room="music-hall"] {
+  --ink: #291743;
+  --spot: #b095fc;
+  --foil: #fe7974;
+}
+.record-sleeve[data-room="amphitheater"] {
+  --stock: #5292a6;
+  --spot: #f55739;
+  --foil: #ffbd58;
+  --ink: #142e45;
+}
+.record-sleeve[data-room="world-arena"] {
+  --stock: #f43c2c;
+  --spot: #fff05f;
+  --foil: var(--paper);
+}
+.return-feature {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 46%) minmax(0, 1fr);
+  gap: 4%;
+  padding: 24px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--label) 16%, var(--color-surface)), var(--color-surface) 58%);
+}
+.return-pressing {
+  position: relative;
+  isolation: isolate;
+  width: 72%;
+  max-width: 264px;
+}
+.return-disc {
+  position: absolute;
+  inset: 1% auto 1% 40%;
+  aspect-ratio: 1;
+  z-index: -1;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-border-strong), 3px 6px 16px var(--color-bg);
+  background:
+    radial-gradient(circle, var(--color-bg) 2%, var(--label) 2.5% 24%, var(--color-bg) 24.5% 25%, var(--label) 25.5% 30%, var(--color-bg) 31% 35%, transparent 35% 65%, var(--color-bg) 66%),
+    repeating-radial-gradient(circle, transparent 0 2px, var(--color-border) 2px 3px),
+    repeating-conic-gradient(from 30deg, var(--color-bg) 8%, var(--color-subtle) 16%, var(--color-elevated) 22%, var(--color-bg) 38% 50%);
+}
+.return-pressing .record-sleeve {
+  box-shadow: 3px 6px 12px color-mix(in srgb, var(--color-bg) 80%, transparent);
+}
+.return-detail .tour-label { color: var(--color-tungsten); }
+.return-detail h3 {
+  margin-block: 4px 8px;
+  font: italic 700 clamp(2rem, 5.5cqw, 3rem)/1.05 var(--font-display);
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+.return-detail p {
+  color: var(--color-muted);
+  font-size: .9375rem;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+.return-detail p + p { margin-top: 12px; color: var(--color-fg); }
+.return-detail strong { font-weight: 600; color: var(--color-accent); }
+.return-detail button { margin-top: 16px; }
+.return-count {
+  margin-block: 24px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.return-count::after {
+  content: "";
+  height: 1px;
+  background: var(--color-border-strong);
+  flex: 1;
+}
+.return-count h4 span {
+  color: var(--color-accent);
+  font: 600 .9375rem/1 var(--font-mono);
+  letter-spacing: 0;
+}
+.return-count > span { order: 1; color: var(--color-muted); font-size: var(--text-meta); }
+.return-shelf {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+}
+.return-shelf button {
+  color: var(--color-muted);
+  font: 600 var(--text-meta)/1.4 var(--font-sans);
+}
+.return-shelf button > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+.return-shelf [data-state="ready"] { color: var(--color-tungsten); }
+.return-shelf [data-state="owned"] { color: var(--color-accent); }
+.return-shelf [data-state="locked"][aria-pressed="false"]:not(:hover, :focus-visible) .record-sleeve {
+  filter: saturate(.48) brightness(.78);
+}
+.return-shelf button[aria-pressed="true"] .record-sleeve {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+.tour-panel .return-shelf button:focus-visible { outline-offset: 5px; }
+.return-shelf button:focus-visible .record-sleeve { outline: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .return-shelf .record-sleeve { transition: filter 150ms ease-out, transform 150ms ease-out; }
+  .return-shelf button:hover .record-sleeve { transform: translateY(-3px); }
+  .return-disc { animation: return-pull 300ms cubic-bezier(.22, 1, .36, 1) both; }
+}
+@keyframes return-pull {
+  from { transform: translateX(-32%) rotate(-36deg); }
+}
+@media (height < 800px) {
+  .return-feature { padding: 16px 24px; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); }
+  .return-count { margin-top: 16px; }
+}

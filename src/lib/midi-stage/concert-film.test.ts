@@ -1,23 +1,33 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { newCareer, VENUES } from "./career.ts";
+import { makeBSides } from "./b-sides.ts";
 import { archiveFilm, finishFilm, loadFilm, restoreFilm, saveFilm } from "./concert-film.ts";
 import { defaultPlayers } from "./engine.ts";
 import { withPreset } from "./feel.ts";
 import { closeTrack, cueTrack, openDoors } from "./live-performance.ts";
-import { liveBill } from "./live-set.ts";
+import { liveBill, placeTrack, setlistChoices } from "./live-set.ts";
 import { bestKey, TakeRecorder } from "./performance-take.ts";
 import { catalog, replayArrangement } from "./songs.ts";
 import { defaultStemMix } from "./stem-mix.ts";
 import { validTake } from "./take-store.ts";
 
 const settings = { players: defaultPlayers(), difficulty: "chill" as const, feel: withPreset("arena") };
-function recordNight() {
-  const songs = catalog("chill");
-  const bill = liveBill({
+function recordNight(withRecord = false) {
+  const songs = [...catalog("chill"), ...makeBSides("chill")];
+  const career = {
     ...newCareer(), selectedVenueId: "world-arena", clearedVenueIds: VENUES.map(v => v.id),
     songStars: { "first-rehearsal": 5, "paper-planes": 5, "copper-wire": 5, "open-stage": 3 },
-  }, songs, "20100002")!;
+  };
+  const standard = liveBill(career, songs, "20100002")!;
+  let bill = standard;
+  if (withRecord) {
+    const id = "b-side-garage";
+    assert.ok(!setlistChoices(career, songs).some(s => s.id === id));
+    const choices = setlistChoices({ ...career, bSideSongIds: [id] }, songs);
+    assert.deepEqual(choices.filter(s => s.id.startsWith("b-side-")).map(s => s.id), [id]);
+    bill = placeTrack(standard, 0, choices.find(s => s.id === id)!);
+  }
   const show = openDoors(bill, songs, "chill")!;
   const interval = { energy: .5, duration: 1.1, taps: [{ time: .25, velocity: 91 }] };
   let next = cueTrack(show);
@@ -42,6 +52,14 @@ function recordNight() {
 }
 
 describe("latest full concert", () => {
+  it("keeps a collected B-side and its accompaniment in a custom concert after a reload", () => {
+    const film = finishFilm(recordNight(true), settings)!;
+    const replay = restoreFilm(archiveFilm(film))!;
+    assert.equal(replay.chapters[0].song.id, "b-side-garage");
+    assert.deepEqual(replay.chapters[0].song.parts, film.chapters[0].song.parts);
+    assert.deepEqual(replay.bill, film.bill);
+  });
+
   it("restores the score that accompanied the captured notes before and after a rearrangement", () => {
     const archive = archiveFilm(finishFilm(recordNight(), settings)!);
     const track = archive.takes.findIndex(take => take.songId === "voltage-run");

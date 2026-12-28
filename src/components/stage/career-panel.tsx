@@ -1,4 +1,8 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Save } from "lucide-react";
+import { ReturnShows } from "./return-shows";
+import { TourSave } from "./tour-save";
+import { RETURN_SHOWS } from "@/lib/midi-stage/return-shows";
 import { ArrowRight, Award, Check, Disc3, Drum, Film, Flame, Guitar, Lock, MapPin, Music2, Play, Star, Trophy, X, Zap } from "lucide-react";
 import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
 import { formatTime } from "@/lib/midi-stage/engine";
@@ -24,6 +28,8 @@ type CareerPanelProps = {
   onBand: (id: Instrument) => void;
   onClose: () => void;
   onSelectVenue: (venueId: string) => void;
+  onRestore: (incoming: CareerData) => boolean;
+  saveFailed: boolean;
   onLoadSong: (songId: string, venueId: string) => void;
 };
 
@@ -91,7 +97,9 @@ function LatestConcert({ film, onWatch }: { film: ConcertFilmData; onWatch: () =
   );
 }
 
-export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong }: CareerPanelProps) {
+export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed }: CareerPanelProps) {
+  const [view, setView] = useState<"tour" | "return" | "save">("tour");
+  const collected = data.bSideSongIds?.length ?? 0;
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
   const chapters = data.clearedVenueIds.length + Number(data.finaleCleared);
   const destination = booking && VENUES.find(v => v.id === booking.venueId);
@@ -149,7 +157,22 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
           <X size={20} />
         </Button>
       </header>
-      <div className="tour-list">
+      <div className="tour-views" role="group" aria-label="World Tour views">
+        <button type="button" aria-pressed={view === "tour"} onClick={() => setView("tour")}>
+          <MapPin size={16} aria-hidden /> Tour map
+        </button>
+        <button type="button" aria-pressed={view === "return"} onClick={() => setView("return")}>
+          <Disc3 size={17} aria-hidden /> Return shows <span data-open={data.clearedVenueIds.length > collected}>{collected}/{RETURN_SHOWS.length} B-sides</span>
+        </button>
+        <button type="button" aria-pressed={view === "save"} onClick={() => setView("save")}>
+          <Save size={16} aria-hidden /> Save &amp; restore
+        </button>
+      </div>
+      {view === "return" ? <div className="tour-list" key="return">
+        <ReturnShows data={data} onLoadSong={onLoadSong} booking={booking} />
+      </div> : view === "save" ? <div className="tour-list" key="save">
+        <TourSave data={data} onRestore={onRestore} saveFailed={saveFailed} />
+      </div> : <div className="tour-list" key="tour">
         {booking && destination && <section className="tour-booking" aria-label="Tour itinerary">
           {chapters ? <button className="tour-backstage" aria-label="Backstage" type="button" onClick={() => onBackstage(chapters - 1)}>
             <BackstageArt chapter={chapters - 1} />
@@ -229,7 +252,7 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
             })}
           </div>
         </section>
-      </div>
+      </div>}
     </div>
   );
 }

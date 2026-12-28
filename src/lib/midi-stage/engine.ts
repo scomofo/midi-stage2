@@ -302,6 +302,8 @@ export class Judge {
   drums: boolean;
   onJudge: (r: JudgeResult) => void;
   cursor = 0;
+  // A missed attack never enters activeHolds, but still counts against tour mastery.
+  missedHolds = 0;
   held = new Map<string, Set<ChartNote>>();
   activeHolds = new Set<ChartNote>();
   readonly holdOutcomes = new Map<number, { time: number; completed: boolean }>();
@@ -460,6 +462,7 @@ export class Judge {
       if (!n.state) {
         n.state = 2;
         this.stats.miss++;
+        if (this.isHold(n)) this.missedHolds++;
         if (this.pendingCombo?.attacks[0]?.note === n) this.reconcileCombo();
         else this.breakCombo();
         this.onJudge({ grade: "miss", note: n, delta: 0 });

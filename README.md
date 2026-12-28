@@ -56,6 +56,44 @@ Circuit Club**, **Metropolis Music Hall**, **Sunburst Amphitheater** and
 or choose an unlocked venue in **World Tour**. Practice and autoplay leave
 career records alone. Older saves retain previously unlocked rooms.
 
+### Return shows and B-sides
+
+Once you clear a room, choose **Load return show** on your results screen
+or open **World Tour → Return shows**. Choose a record sleeve to see the
+booking. Use the arrow keys to browse, then load the song. You can play
+on any difficulty, solo or with the band.
+
+Earn at least three stars and meet the goal in the same performance of the
+listed song at its home venue. A tied best counts. You can also earn an
+encore during that set. Return shows are optional for platinum.
+
+| Room | Play | Goal | B-side | Arrangement |
+| --- | --- | --- | --- | --- |
+| Garage | First Rehearsal | 6 Perfect hits | Basement Tapes | Shuffle with walking bass, 104 BPM |
+| Club | Neon Circuit | 16-note streak on one part | Night Shift | Four-on-the-floor, 124 BPM |
+| Music hall | After Hours | 92% attack accuracy | Velvet Echo | Bossa with guitar replies, 92 BPM |
+| Amphitheater | Overdrive Horizon | Activate Overdrive | Open Skies | Half-time piano feature, 110 BPM |
+| Stadium | Voltage Run | 5 stars | Victory Lap | Major-key march, 152 BPM |
+
+For Overdrive, press **Shift + Enter** at 30% charge. Five stars take at
+least 97% attack accuracy and 97% of any holds. Your unlocked tracks join
+the setlist at every venue and can go on a custom concert bill.
+
+### Carry a career between builds
+
+Use **World Tour → Save & restore → Save tour file**. In the other browser
+or build, choose **Open tour file**, review the totals and choose **Combine
+progress**. Both collections carry over. The game keeps each song's best
+stars, the higher career score, existing first-clear passes and the first
+five memories per band member, starting with local ones. Restoring the
+same file twice gives no extra credit.
+
+The tour file contains career data only. Keep your original songs and
+browser profile for imports, personal best scores, replays and settings.
+Older offline builds save in the browser. Keep a backup of the old HTML
+and open the new build at the same path in the same profile to access
+that save where the browser supports it.
+
 ### Hear the band
 
 Try a light touch on a MIDI keyboard, then dig in. The electric piano rings

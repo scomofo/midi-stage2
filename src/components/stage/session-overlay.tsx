@@ -10,6 +10,9 @@ import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
+import { activeReturnShow, RETURN_SHOWS, type ReturnShow } from "@/lib/midi-stage/return-shows";
+import { B_SIDE_SUBTITLES } from "@/lib/midi-stage/b-sides";
+import { RecordSleeve } from "./return-shows";
 import { PlatinumDownload } from "./platinum-download";
 import { BackstageArt } from "./backstage-art";
 import { BandReply } from "./band-portraits";
@@ -198,6 +201,40 @@ function TourProgress({
         Go to {current.name}<ArrowRight size={16} aria-hidden="true" />
       </Button>}
       {careerSaveFailed && <p role="status">Tour progress is available for this visit only.</p>}
+    </section>
+  );
+}
+
+function returnGoal(show: ReturnShow) {
+  if (show.venueId === "world-arena") return "Earn 5 stars with 97% attacks and holds.";
+  if (show.venueId === "amphitheater") return "Activate Overdrive at 30% charge with Shift + Enter and earn 3 stars.";
+  return `${show.goal} Earn 3 stars in the same set.`;
+}
+
+function ReturnReport({ tour, career, onLoadSong, busy }: Pick<SessionOverlayProps,
+  "career" | "onLoadSong" | "busy"> & { tour: TourResult }) {
+  const show = RETURN_SHOWS.find(r => r.venueId === tour.venueId);
+  const attempt = tour.returnShow;
+  if (!show || (!attempt && !tour.cleared)) return null;
+  const count = career.bSideSongIds?.length ?? 0;
+  const earned = attempt?.earned;
+  return (
+    <section className="session-return" aria-label="Return show" data-earned={Boolean(earned)}>
+      <div className="tour-record" data-earned={Boolean(earned)}>
+        <div className="session-sleeve"><RecordSleeve venueId={show.venueId} /></div>
+        <div>
+          <span className="tour-label">{earned ? count === RETURN_SHOWS.length ? "Collection complete" : "B-side unlocked"
+            : tour.cleared ? "Return show open" : "Return show"} · {count}/{RETURN_SHOWS.length}</span>
+          <h4>{show.rewardTitle}</h4>
+          <p>{earned ? `${attempt.detail} · Now in your setlist.`
+            : attempt?.met ? `${attempt.detail}. Earn 3 stars in the same set to unlock this B-side.`
+            : <>{attempt ? `${attempt.detail}. ` : `Come back for ${show.title}. `}{returnGoal(show)}</>}</p>
+        </div>
+      </div>
+      {(earned || tour.cleared) && <Button type="button" variant={earned ? "primary" : "secondary"} disabled={busy}
+        onClick={() => onLoadSong(earned ? show.rewardId : show.songId, show.venueId)}>
+        {earned ? `Load ${show.rewardTitle}` : "Load return show"} <ArrowRight size={16} aria-hidden />
+      </Button>}
     </section>
   );
 }
@@ -406,6 +443,8 @@ export function SessionOverlay({
   const venue = VENUES.find((place) => place.id === venueId) ?? VENUES[0]!;
   const goal = getTourProgress(career);
   const challenge = ENCORES.find((track) => track.venueId === venue.id && !career.encoreSongIds.includes(track.songId));
+  const returning = song && !practice ? activeReturnShow(career, venue.id, song.id) : undefined;
+  const pressing = returning ?? (!practice && RETURN_SHOWS.find(r => r.rewardId === song?.id));
   const finale = venue.id === "world-arena" && song?.id === FINALE_ID && !practice;
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
@@ -501,6 +540,8 @@ export function SessionOverlay({
             <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1} aria-describedby="session-result-summary">
               {results.tour?.platinum
                 ? "You went platinum."
+                : results.tour?.returnShow?.earned
+                ? career.bSideSongIds?.length === RETURN_SHOWS.length ? "All five B-sides are yours." : "You unlocked a B-side."
                 : results.demo
                 ? "Now make it yours."
                 : results.practice
@@ -522,6 +563,7 @@ export function SessionOverlay({
               {results.tour?.unlocked && ` ${results.tour.unlocked.name} unlocked.`}
               {chapter !== null && " New Backstage chapter unlocked."}
               {results.tour?.encore?.earned && ` Encore unlocked. ${ENCORES.find((track) => track.venueId === venue.id)?.title} is in your setlist.`}
+              {results.tour?.returnShow?.earned && ` ${RETURN_SHOWS.find(r => r.venueId === venue.id)?.rewardTitle} is in your setlist.`}
               {" "}{runContext}.
               {results.practice ? ` ${results.practice.name}, take ${results.practice.pass}. Practice score not saved.` : ""}
               {!results.practice && results.newBest && !results.bestSaved ? " Could not save your personal best on this device. Your score is still shown here." : ""}
@@ -630,6 +672,7 @@ export function SessionOverlay({
                 </p>
               </div>
               <div className="session-results-review">
+                {results.tour && <ReturnReport tour={results.tour} career={career} busy={busy} onLoadSong={onLoadSong} />}
                 {!results.demo && !results.practice && results.recommendation && onPractice ? (
                   <RecommendedPractice recommendation={results.recommendation} busy={busy} onPractice={onPractice} />
                 ) : null}
@@ -705,20 +748,31 @@ export function SessionOverlay({
           </>
         ) : (
           <>
-            <div className="session-eyebrow stage-label">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : finale ? "WORLD TOUR · FINALE" : career.encoreSongIds.includes(song?.id ?? "") ? "WORLD TOUR · ENCORE" : "YOUR NEXT SESSION"}</div>
-            <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1}>{openingGig ? "Play the hook." : finale ? "One last song." : "Take the stage."}</h2>
-            {practice ? <PracticeSummary practice={practice} /> : null}
-            <p className="session-description">
-              {realGuitar
-                ? "Six lanes, six strings. Play the fret number as it crosses the strike line; 0 means an open string. Let long notes ring."
-                : guitarMode
-                ? "Hold every fret in the gem, then strum as it crosses the strike line. Frets choose the shape; only a strum scores. Keep holding through long tails."
-                : rhythm
-                ? "Tap once per gem as it crosses the strike line. Use your mapped key, tap the HIT pad, or play any MIDI note. No holds needed."
-                : openingGig
-                ? gigInstructions
-                : "Hit each gem as it crosses the strike line. Hold long notes to the end. You can use keys, MIDI, or tap the lanes."}
-            </p>
+            {pressing ? <div className="session-pressing" data-return-show={returning ? "challenge" : "collected"}>
+              <div className="session-sleeve"><RecordSleeve venueId={pressing.venueId} /></div>
+              <div>
+                <div className="tour-label">{returning ? "Return show · Play for a B-side" : "World Tour · B-side"}</div>
+                <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1}>
+                  {returning ? `Unlock ${returning.rewardTitle}` : "Spin the B-side."}
+                </h2>
+                <p>{returning ? returnGoal(returning) : B_SIDE_SUBTITLES[pressing.rewardId]}</p>
+              </div>
+            </div> : <>
+              <div className="session-eyebrow stage-label">{practice ? "SECTION PRACTICE" : openingGig ? "HOUSE LIGHTS · SIDE B" : finale ? "WORLD TOUR · FINALE" : career.encoreSongIds.includes(song?.id ?? "") ? "WORLD TOUR · ENCORE" : "YOUR NEXT SESSION"}</div>
+              <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1}>{openingGig ? "Play the hook." : finale ? "One last song." : "Take the stage."}</h2>
+              {practice ? <PracticeSummary practice={practice} /> : null}
+              <p className="session-description">
+                {realGuitar
+                  ? "Six lanes, six strings. Play the fret number as it crosses the strike line; 0 means an open string. Let long notes ring."
+                  : guitarMode
+                  ? "Hold every fret in the gem, then strum as it crosses the strike line. Frets choose the shape; only a strum scores. Keep holding through long tails."
+                  : rhythm
+                  ? "Tap once per gem as it crosses the strike line. Use your mapped key, tap the HIT pad, or play any MIDI note. No holds needed."
+                  : openingGig
+                  ? gigInstructions
+                  : "Hit each gem as it crosses the strike line. Hold long notes to the end. You can use keys, MIDI, or tap the lanes."}
+              </p>
+            </>}
             <KeyGuide controls={controls} rhythm={rhythm} guitarMode={guitarMode} realGuitar={realGuitar} />
             {scoredGuitar && !realGuitar ? <p className="session-footnote">Guitar needs a separate MIDI assignment in Soundcheck for pitch scoring. Turn guitar off to play the other parts with keys, or watch the whole band without scoring.</p> : null}
             <div className="session-actions">
@@ -737,7 +791,7 @@ export function SessionOverlay({
               <Film size={16} aria-hidden="true" />Watch best take
               <span className="font-mono text-xs text-accent">{bestTake.score.toLocaleString()}</span>
             </Button>}
-            {!practice && (challenge || finale) && <div className="session-encore-goal">
+            {!practice && !returning && (challenge || finale) && <div className="session-encore-goal">
               <Disc3 aria-hidden="true" size={20} />
               <div>
                 <strong>{finale ? career.finaleCleared ? "Platinum record earned" : "Play for platinum" : `Unlock ${challenge?.title}`}</strong>
@@ -761,6 +815,7 @@ export function SessionOverlay({
                 ? "Start with a count-in. Repeat section gives you a fresh score on every take. Practice scores aren’t saved."
                 : guitarMode
                   ? "Arcade guitar · keyboard / touch. Choose another song to play MIDI."
+                  : returning ? challenge ? `Also available · ${challenge.title}. ${challenge.goal}` : "Collect all five B-sides in World Tour → Return shows."
                   : goal.complete ? "World Tour complete. Play any unlocked venue."
                   : goal.cleared ? `World Tour · Earn ${goal.needed} more ${goal.needed === 1 ? "star" : "stars"} from song bests.`
                   : goal.current.id !== venue.id ? `World Tour · Play your next gig at ${goal.current.name}.`

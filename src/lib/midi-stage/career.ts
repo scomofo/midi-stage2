@@ -1,5 +1,6 @@
 import { stars } from "./engine";
 import { parseBonds, updateBonds, type BandBonds } from "./band-bonds";
+import { activeReturnShow, collectedBSides, returnProgress } from "./return-shows";
 import type { Instrument } from "./types";
 
 export type Venue = {
@@ -148,6 +149,7 @@ export type CareerData = {
   tourPasses?: Record<string, TourPass>; // first clear by venue, absent on older saves
   band?: BandBonds;
   encoreSongIds: string[];
+  bSideSongIds?: string[];
   finaleCleared: boolean;
   totalScore: number;
   selectedVenueId: string;
@@ -239,7 +241,7 @@ export function getTourProgress(data: CareerData) {
   return { totalStars, unlocked, current, next, needed, cleared, complete: !next && cleared };
 }
 
-function tourMastery({ accuracy, holds, holdTargets }: Pick<TourPass, "accuracy" | "holds" | "holdTargets">) {
+export function tourMastery({ accuracy, holds, holdTargets }: Pick<TourPass, "accuracy" | "holds" | "holdTargets">) {
   return Math.min(accuracy, holdTargets ? 100 * holds / holdTargets : 100);
 }
 
@@ -303,6 +305,10 @@ export function parseCareer(raw: string | null, fallback = newCareer()): CareerD
       data.finaleCleared = parsed.finaleCleared === true && data.encoreSongIds.includes(FINALE_ID)
         && data.songStars[FINALE_ID] >= 3;
     }
+    if (parsed.version === 2 && Array.isArray(parsed.bSideSongIds)) {
+      const records = collectedBSides(data, parsed.bSideSongIds);
+      if (records.length) data.bSideSongIds = records;
+    }
     if (getTourProgress(data).unlocked.some(({ id }) => id === parsed.selectedVenueId)) {
       data.selectedVenueId = parsed.selectedVenueId;
     }
@@ -338,6 +344,7 @@ export type TourResult = {
   unlocked?: Venue;
   credited: boolean;
   encore?: { met: boolean; detail: string; earned: boolean };
+  returnShow?: { met: boolean; detail: string; earned: boolean };
   platinum?: boolean;
 };
 
@@ -345,6 +352,7 @@ export function checkNewAchievements(
   currentData: CareerData,
   session: { mode: "practice" | "autoplay" } | PerformanceStats & {
     mode: "performance";
+    returnAtStart?: boolean;
     songId: string;
     venueId: string;
     hits: number;
@@ -360,19 +368,24 @@ export function checkNewAchievements(
   const tour: TourResult = { venueId: session.venueId, stars: 0, gained: 0, cleared: false, credited: false };
   const before = getTourProgress(currentData);
   const challenge = ENCORES.find(({ venueId }) => venueId === session.venueId);
-  if (challenge && before.unlocked.some(({ id }) => id === session.venueId)
-    && !currentData.encoreSongIds.includes(challenge.songId)) {
+  const open = before.unlocked.some(({ id }) => id === session.venueId);
+  if (challenge && open && !currentData.encoreSongIds.includes(challenge.songId)) {
     const progress = encoreProgress(session.venueId, { ...session, unfinished: session.holdTargets - session.holds });
     if (progress) tour.encore = { met: progress.met, detail: progress.detail, earned: false };
-  }
-  if (session.hits <= 0 || session.score <= 0 || (session.holdTargets > 0 && session.holds === 0)) {
-    return { updatedData: currentData, newlyUnlocked: [], tour };
   }
   // Score still rewards individual hits. Tour stars require both the attacks
   // and the sustains, including missed holds that never had a key-down.
   const mastery = tourMastery(session);
-  tour.credited = true;
-  tour.stars = stars(mastery);
+  tour.credited = session.hits > 0 && session.score > 0 && (session.holdTargets === 0 || session.holds > 0);
+  tour.stars = tour.credited ? stars(mastery) : 0;
+  // Check the previous clears before granting this performance's pass.
+  // A clear in another tab during the set cannot turn this gig into a return.
+  const show = open && session.returnAtStart !== false && activeReturnShow(currentData, session.venueId, session.songId);
+  if (show) {
+    const progress = returnProgress(show.venueId, { ...session, stars: tour.stars });
+    if (progress) tour.returnShow = { met: progress.met, detail: progress.detail, earned: progress.met && tour.stars >= 3 };
+  }
+  if (!tour.credited) return { updatedData: currentData, newlyUnlocked: [], tour };
   tour.gained = Math.max(0, tour.stars - (currentData.songStars[session.songId] ?? 0));
   tour.cleared = tour.stars >= 3 && !before.cleared && session.venueId === before.current.id;
   const nextData: CareerData = {
@@ -383,6 +396,9 @@ export function checkNewAchievements(
     totalScore: currentData.totalScore + session.score,
   };
   if (tour.gained) nextData.songStars[session.songId] = tour.stars;
+  if (show && tour.returnShow?.earned) {
+    nextData.bSideSongIds = collectedBSides(nextData, [...(currentData.bSideSongIds ?? []), show.rewardId]);
+  }
   if (tour.stars >= 1) {
     const { bonds, earned, met } = updateBonds(currentData.band, session.songId, session);
     if (bonds) nextData.band = bonds;

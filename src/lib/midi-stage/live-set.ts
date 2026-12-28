@@ -32,6 +32,7 @@ const bills: Record<string, string[][]> = {
 function playable(career: CareerData, song: Song) {
   return song.original && !song.guitarMode && !song.audioAssetId && song.matching !== "rhythm" &&
     (!song.id.startsWith("encore-") || career.encoreSongIds.includes(song.id)) &&
+    (!song.id.startsWith("b-side-") || career.bSideSongIds?.includes(song.id)) &&
     INSTRUMENTS.every(type => song.parts.some(part => part.type === type && part.notes.length));
 }
 

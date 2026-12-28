@@ -1,4 +1,5 @@
 import { VENUES } from "./career";
+import { makeBSides } from "./b-sides";
 import { makeEncoreSongs } from "./encore-songs";
 import { defaultPlayers } from "./engine";
 import { parseFeel, type Feel } from "./feel";
@@ -81,6 +82,7 @@ export function restoreFilm(raw: unknown): ConcertFilmData | null {
       (riff !== null && (!stadium || typeof riff !== "string" || !decodeRiff(riff)))) return null;
 
   const charts = [...catalog(difficulty, decodeRiff(riff) ?? undefined), ...makeEncoreSongs(difficulty)];
+  if (takes.some(t => typeof t?.songId === "string" && t.songId.startsWith("b-side-"))) charts.push(...makeBSides(difficulty));
   const players = defaultPlayers().map(p => ({ ...p, enabled: enabled.includes(p.id) }));
   const chapters: ConcertFilmData["chapters"] = [];
   for (const [i, take] of takes.entries()) {
