@@ -4,6 +4,9 @@ Play an original riff and hear the band play it back. MIDI Stage is a local
 rhythm game built with React 19, TanStack Start, Canvas2D and Web Audio.
 It grew out of [the original MIDI Stage](https://github.com/scomofo/midi-stage).
 
+[Development roadmap](docs/roadmap.md) · The next review covers the type on
+the record sleeve, in Studio and on the highway.
+
 ## Play House Lights
 
 ![The guitarist answers an eight-step riff in House Lights](screenshots/house-lights.webp)
