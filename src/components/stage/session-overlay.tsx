@@ -11,6 +11,8 @@ import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { ShowPoster } from "./show-poster";
+import { showFinish, type Finish } from "@/lib/midi-stage/show-finish";
+import { FinaleArt } from "./finale-art";
 import { activeReturnShow, RETURN_SHOWS, type ReturnShow } from "@/lib/midi-stage/return-shows";
 import { B_SIDE_SUBTITLES } from "@/lib/midi-stage/b-sides";
 import { RecordSleeve } from "./return-shows";
@@ -46,6 +48,20 @@ export type SessionResults = {
   practice?: PracticeContext;
   recommendation?: PracticeRecommendation | null;
 };
+
+function resultTitle(results: SessionResults, finish: Finish | undefined, career: CareerData) {
+  if (results.demo) return "Now make it yours.";
+  if (results.practice) return "One passage stronger.";
+  if (finish === "platinum") return "You went platinum.";
+  if (finish === "tour") return "World tour complete.";
+  if (results.tour?.returnShow?.earned) {
+    return career.bSideSongIds?.length === RETURN_SHOWS.length ? "All five B-sides are yours." : "You unlocked a B-side.";
+  }
+  if (finish === "retry") return results.holdBreaks > 0 ? "Let the notes ring." : "One more take.";
+  if (results.tour?.cleared) return "You owned the room.";
+  if (results.newBest) return results.bestSaved ? "Your best set yet." : "Your set is complete.";
+  return results.tour && results.tour.stars >= 4 ? "You found the pocket." : "One set further.";
+}
 
 const DIFFICULTY_LABELS: Record<Difficulty, string> = {
   chill: "Chill",
@@ -132,6 +148,8 @@ type SessionOverlayProps = {
   career: CareerData;
   booking: TourSet | null;
   onBackstage: (chapter: number) => void;
+  onHighlights: () => void;
+  calm: boolean;
   onBand: (id: Instrument) => void;
   activeVenueId: string;
   encoreUnavailable?: string;
@@ -421,6 +439,8 @@ export function SessionOverlay({
   career,
   booking,
   onBackstage,
+  onHighlights,
+  calm,
   onBand,
   activeVenueId,
   encoreUnavailable,
@@ -465,6 +485,7 @@ export function SessionOverlay({
   const finale = venue.id === "world-arena" && song?.id === FINALE_ID && !practice;
   const sections = useMemo(() => song ? practiceSections(song) : [], [song]);
   const isResults = mode === "results" && results;
+  const finish = isResults && !results.demo && !results.practice ? showFinish(results.tour) : undefined;
   const chapter = isResults && results.tour?.platinum ? VENUES.length
     : isResults && results.tour?.cleared ? VENUES.indexOf(venue) : null;
   const openingGig = song?.id === LIVE_ID && !practice && controls.length === 1 && controls[0]?.keys.length === 2;
@@ -517,6 +538,8 @@ export function SessionOverlay({
     <div className="session-overlay" data-session-overlay={mode}>
       <section
         className={`session-panel session-panel--${mode}`}
+        data-finish={finish}
+        data-calm={calm || undefined}
         aria-labelledby="session-heading"
         aria-busy={busy}
       >
@@ -552,28 +575,19 @@ export function SessionOverlay({
         </div>
         {isResults ? (
           <>
-            <div className="session-eyebrow stage-label">
-              {results.practice ? "PRACTICE COMPLETE" : "SET COMPLETE"}{results.demo ? " · AUTOPLAY" : ""}
+            <div className={finish ? "finish-banner" : "contents"}>
+              {finish && <FinaleArt finish={finish} venueId={venue.id} />}
+              <div className="session-eyebrow stage-label">
+                {results.practice ? "PRACTICE COMPLETE" : "SET COMPLETE"}{results.demo ? " · AUTOPLAY" : ""}
+              </div>
+              <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1} aria-describedby="session-result-summary">
+                {resultTitle(results, finish, career)}
+              </h2>
+              {(finish === "tour" || finish === "platinum") && goal.complete &&
+                <button type="button" className="finish-watch" disabled={busy} onClick={onHighlights}>
+                  <Film size={17} aria-hidden /> Watch tour highlights
+                </button>}
             </div>
-            <h2 ref={sessionHeadingRef} id="session-heading" className="stage-panel-title" tabIndex={-1} aria-describedby="session-result-summary">
-              {results.tour?.platinum
-                ? "You went platinum."
-                : results.tour?.returnShow?.earned
-                ? career.bSideSongIds?.length === RETURN_SHOWS.length ? "All five B-sides are yours." : "You unlocked a B-side."
-                : results.demo
-                ? "Now make it yours."
-                : results.practice
-                  ? "One passage stronger."
-                  : !results.tour?.credited && results.holdTargets > 0 && results.holdBreaks > 0
-                    ? "Let the notes ring."
-                  : results.newBest && !results.bestSaved
-                    ? "Your set is complete."
-                    : results.newBest
-                      ? "Your best set yet."
-                      : results.tour && results.tour.stars >= 4
-                        ? "You found the pocket."
-                        : "One set further."}
-            </h2>
             <p id="session-result-summary" className="sr-only">
               {songName}. {results.demo ? "Autoplay score" : results.practice ? "Practice score" : "Your score"} {results.score.toLocaleString()}.
               {" "}Attack accuracy {attackPercent} percent.

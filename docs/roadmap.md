@@ -13,6 +13,7 @@
 | 7 | Audience movement, crowd camera and concert finales | Implemented in live sets and replays, desktop playtest pending |
 | 8 | Adaptive graphics and input timing | Implemented and tested in desktop Chromium, hardware timing checks pending |
 | 9 | Frame stability, controller polling and device timing | Implemented for desktop, physical playtest pending |
+| 10 | Opening titles, concert transitions, results and tour highlights | Implemented for desktop, player feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -153,3 +154,18 @@ output. Keep the song, venue, difficulty and lineup constant.
   Independent measurements are still needed for key-to-speaker delay.
 - Try a long imported chart with many chords. Confirm the first downbeat,
   chord names, pause, tempo changes and replay line up with the recording.
+
+## 10. Curtain Call
+
+Follow [Watch tour highlights](../README.md#watch-tour-highlights) after
+a first stadium clear and again after earning platinum.
+
+- Start a take or import a song during the opening. Confirm the first
+  input reaches the intended control. Replay the title with reduced motion.
+- Finish one set below three stars and replay it to earn a pass. Check the
+  advice, score, new stars and availability of the next action on each.
+- During a full concert, check that the cue follows the chosen setlist,
+  including the fourth slot at the stadium. Pause during the handoff.
+- Revisit the highlights through World Tour after a reload. Confirm the
+  original stadium score survives a better later performance. Check a
+  legacy career without passes, a removed import and a long song title.

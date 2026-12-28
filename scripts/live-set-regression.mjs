@@ -157,6 +157,8 @@ try {
   const earned = await career();
   assert.equal(earned.songStars['first-rehearsal'], 5);
   assert.deepEqual(earned.encoreSongIds, ['encore-ignition']);
+  assert.equal(await card.locator('.live-running-order [data-cue="played"]').count(), 1);
+  assert.equal(await card.locator('.live-running-order [data-cue="next"]').count(), 1);
   const energy = () => card.locator('.live-set-energy b').textContent();
   assert.equal(await energy(), '72%');
   await page.keyboard.press('a');
@@ -189,6 +191,7 @@ try {
   await finish('complete');
   assert.deepEqual(await page.evaluate(() => window.concert.starts), ['first-rehearsal', 'paper-planes', 'copper-wire']);
   assert.equal(await card.locator('[aria-label="5 out of 5 stars"]').count(), 3);
+  assert.equal(await card.locator('.live-curtain-call').textContent(), 'Take a bow');
   assert.equal(await read('midi-stage/session-preferences'), setup);
   const total = (await career()).totalScore;
   assert.equal(await card.locator('figcaption strong').innerText(), total.toLocaleString('en-US'));

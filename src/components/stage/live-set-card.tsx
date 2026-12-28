@@ -7,6 +7,7 @@ import { LIVE_ID } from "@/lib/midi-stage/house-encore";
 import { HOUSE_RIFF } from "@/lib/midi-stage/house-lights";
 import { placeTrack, saveBill, stageBanter, type LiveBill, type LiveResult, type LiveTrack } from "@/lib/midi-stage/live-set";
 import { Portrait } from "./band-portraits";
+import { LiveMarquee } from "./live-marquee";
 import { ShowPoster } from "./show-poster";
 import "./live-set-card.css";
 
@@ -60,10 +61,15 @@ function EncoreRiff({ riff }: Pick<LiveBill, "riff">) {
 
 function Setlist({ bill, results, speed }: Pick<Props, "bill" | "results" | "speed">) {
   const played = results.length > 0;
+  const stars = results.reduce((sum, track) => sum + track.stars, 0);
   return (
     <div className="live-set-list">
+      {played && <div className="live-set-tally">
+        <h3>Final setlist</h3>
+        <span><Star size={18} fill="currentColor" aria-hidden />{stars}/{bill.tracks.length * 5} stars</span>
+      </div>}
       <div className="live-set-label">
-        <span>{played ? "Final setlist" : "Tonight’s setlist"}</span>
+        <span>{played ? "Song" : "Tonight’s setlist"}</span>
         <span>{played ? "Stars" : "BPM"}</span>
         <span>{played ? "Score" : "Time"}</span>
       </div>
@@ -203,6 +209,7 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
   const phase = complete ? "complete" : between ? "break" : "ready";
   return (
     <article className="live-set-card" data-phase={phase} data-track={Math.min(results.length + 1, bill.tracks.length)}
+      data-paused={paused || !!error}
       onKeyDown={event => {
         if (draft && event.key === "Escape") {
           event.preventDefault();
@@ -216,7 +223,8 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
       </header>
       <div className="live-set-stub">
         <figure>
-          <ShowPoster venueId={bill.venueId} />
+          {results.length ? <LiveMarquee bill={bill} slots={slots} played={results.length} rallies={rallies ?? 0} speed={speed} />
+            : <ShowPoster venueId={bill.venueId} />}
           <figcaption aria-live="polite">
             <span className="live-set-label">
               {complete ? "Concert complete · Total score" : between ? encore ? "Stadium encore" : "Up next" : draft ? "Music duration" : "World Tour"}
@@ -252,7 +260,9 @@ export function LiveSetCard({ bill, results, remaining, paused, countIn, speed, 
       </footer> : <footer>
         <Button type="button" variant="ghost" onClick={onLeave}>{between ? "End concert" : "Back to tour"}</Button>
         {between && !error ? <>
-          <span role="timer">{paused ? "Paused" : "Next in " + Math.max(0, Math.ceil(remaining)) + "s"}</span>
+          <span role="timer" data-imminent={!paused && remaining <= 3}>
+            {paused ? "Paused" : "Next in " + Math.max(0, Math.ceil(remaining)) + "s"}
+          </span>
           <Button type="button" variant="secondary" onClick={onPause}>
             {paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
             {paused ? "Resume" : "Pause"}

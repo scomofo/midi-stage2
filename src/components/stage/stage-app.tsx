@@ -126,6 +126,7 @@ import { cn } from "@/lib/utils";
 const ConcertReplay = lazy(() => import("./concert-replay"));
 const ConcertFilm = lazy(() => import("./concert-replay").then(m => ({ default: m.ConcertFilm })));
 const Backstage = lazy(() => import("./backstage"));
+const TourReel = lazy(() => import("./tour-reel"));
 const BandRoom = lazy(() => import("./band-room"));
 const CareerPanel = lazy(async () => ({ default: (await import("./career-panel")).CareerPanel }));
 
@@ -312,6 +313,7 @@ export function StageApp() {
   }, []);
   const [careerOpen, setCareerOpen] = useState(false);
   const [chapter, setChapter] = useState<number | null>(null);
+  const [reelOpen, setReelOpen] = useState(false);
   const [bandMember, setBandMember] = useState<Instrument | null>(null);
   const knocks = useRef<((velocity: number) => void) | null>(null);
   const [unlockedToast, setUnlockedToast] = useState<Achievement | null>(null);
@@ -871,6 +873,17 @@ export function StageApp() {
     })();
     return () => { current = false; };
   }, [song.audioAssetId, importedCharts]);
+
+  function openHighlights() {
+    if (watching.current || !getTourProgress(careerData).complete) return;
+    watching.current = true;
+    setReelOpen(true);
+  }
+
+  function closeHighlights() {
+    watching.current = false;
+    setReelOpen(false);
+  }
 
   function openBand(id: Instrument) {
     if (watching.current) return;
@@ -2606,6 +2619,7 @@ export function StageApp() {
     [...(bag.current?.judges.values() ?? [])].map((j) => j.notes.length), !firstGig);
   return (
     <div data-live={liveTrack ? Math.min(show.results.length + 1, show.bill.tracks.length) : undefined}
+      data-calm={feel.preset === "calm" || undefined}
       className={cn("stage-shell flex min-h-dvh flex-col", (focusStage || liveTrack) && "stage-focused", (status === "playing" || liveTrack) && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
       {show && <img hidden alt="" src={PORTRAITS} />}
       {show && show.phase !== "playing" && bag.current &&
@@ -2620,6 +2634,9 @@ export function StageApp() {
       </Suspense>}
       {movie && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Opening replay…</div>}>
         <ConcertReplay {...movie} />
+      </Suspense>}
+      {reelOpen && <Suspense fallback={<button type="button" className="fixed inset-0 z-50 bg-bg" onClick={closeHighlights}>Opening highlights… Cancel</button>}>
+        <TourReel career={careerData} songs={songs} calm={feel.preset === "calm"} onClose={closeHighlights} />
       </Suspense>}
       {bandMember && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-bg">Meeting the band…</div>}>
         <BandRoom initial={bandMember} band={careerData.band} songs={songs} onPartner={choosePartner}
@@ -3102,6 +3119,8 @@ export function StageApp() {
                 career={careerData}
                 booking={booking}
                 onBackstage={openBackstage}
+                onHighlights={openHighlights}
+                calm={feel.preset === "calm"}
                 onBand={openBand}
                 activeVenueId={activeVenueId}
                 encoreUnavailable={unavailable}
@@ -3417,6 +3436,7 @@ export function StageApp() {
                 onConcert={openConcert}
                 booking={booking}
                 onBackstage={openBackstage}
+                onHighlights={openHighlights}
                 onBand={openBand}
                 onLoadSong={loadTourSet}
                 onClose={() => setCareerOpen(false)}

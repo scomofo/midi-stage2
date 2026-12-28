@@ -46,6 +46,10 @@
     align-items: center;
     gap: 11px;
   }
+  .logo b {
+    margin-left: -6px;
+    color: var(--mint);
+  }
   .logo svg {
     color: var(--mint);
     width: 32px;
@@ -57,6 +61,9 @@
     text-transform: uppercase;
   }
   .jacket {
+    position: relative;
+    isolation: isolate;
+    box-shadow: 0 24px 60px #0508155e, 0 0 0 1px #ede6db25;
     display: grid;
     grid-template-columns: 46fr 54fr;
     background: var(--paper);
@@ -70,7 +77,8 @@
     isolation: isolate;
     min-height: 546px;
   }
-  .art:after {
+  .art:after,
+  .hl-title:after {
     content: "";
     position: absolute;
     inset: 0;
@@ -220,6 +228,16 @@
     touch-action: manipulation;
     user-select: none;
   }
+  .hl-reel {
+    padding: 8px 12px;
+    min-height: 38px;
+    color: #c3c9d6;
+    font-size: 14px;
+    font-weight: 500;
+    gap: 7px;
+  }
+  .hl-reel:hover { color: var(--mint); }
+  .hl-reel:disabled { visibility: hidden; }
   button:hover {
     filter: brightness(1.09);
   }

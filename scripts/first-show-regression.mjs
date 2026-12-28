@@ -45,6 +45,18 @@ try {
   await status('ready');
   await page.waitForFunction(() => !document.querySelector('.hl-go')?.disabled);
   await page.evaluate(() => document.fonts.ready);
+  if (await button('Skip opening').count()) await button('Skip opening').click();
+  const startBox = await button('Start take').boundingBox();
+  await button('Replay opening').click();
+  await main.locator('.hl-title').waitFor({ state: 'attached' });
+  assert.deepEqual(await button('Start take').boundingBox(), startBox);
+  await page.keyboard.press('Escape');
+  await button('Replay opening').waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await button('Replay opening').click();
+  assert.equal(await main.locator('.hl-title').evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await button('Skip opening').click();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   assert.match(await notes(), /^Notes, eight steps\. (?:A|S|rest)(?: (?:A|S|rest)){7}$/);
   assert.match(await main.locator('.hl-hint').innerText(), /Try A and S/);
   await snap('house-lights');

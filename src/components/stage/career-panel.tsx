@@ -26,6 +26,7 @@ type CareerPanelProps = {
   onWatch: () => void;
   onConcert: (bill: LiveBill) => void;
   onBackstage: (chapter: number) => void;
+  onHighlights: () => void;
   onBand: (id: Instrument) => void;
   onClose: () => void;
   onSelectVenue: (venueId: string) => void;
@@ -98,7 +99,7 @@ function LatestConcert({ film, onWatch }: { film: ConcertFilmData; onWatch: () =
   );
 }
 
-export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed }: CareerPanelProps) {
+export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConcert, onBackstage, onHighlights, onBand, onClose, onSelectVenue, onLoadSong, onRestore, saveFailed }: CareerPanelProps) {
   const [view, setView] = useState<"tour" | "return" | "save">("tour");
   const collected = data.bSideSongIds?.length ?? 0;
   const { totalStars, unlocked, current, next, needed, complete, cleared } = getTourProgress(data);
@@ -174,6 +175,13 @@ export function CareerPanel({ data, booking, concert, lastFilm, onWatch, onConce
             {booking.kind === "complete" ? "Play finale" : !chapters ? "Begin tour" : "Continue tour"} <ArrowRight size={16} aria-hidden />
           </Button>
         </section>}
+        {complete && <button type="button" className="tour-film" onClick={onHighlights} aria-label="Watch tour highlights">
+          <Film size={21} aria-hidden />
+          <span><span className="tour-label">World Tour · {data.finaleCleared ? "Platinum" : "Tour complete"}</span>
+            <strong>Tour highlights</strong></span>
+          <span>{VENUES.length} venues · {totalStars} career stars</span>
+          <span>Watch highlights <Play size={15} fill="currentColor" aria-hidden /></span>
+        </button>}
         {concert && <LiveSetBill bill={concert} onOpen={() => onConcert(concert)} />}
         {lastFilm && <LatestConcert film={lastFilm} onWatch={onWatch} />}
         <TourBand band={data.band} onBand={onBand} />

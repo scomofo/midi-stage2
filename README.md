@@ -12,7 +12,11 @@ a scored set and press **C** during replay for **Crowd view**.
 
 ![The guitarist answers an eight-step riff in House Lights](screenshots/house-lights.webp)
 
-Open **/** on a desktop and press **Start take**. Listen for two bars, try
+Open **/** on a desktop. Press **Start take** at any point during the opening.
+You can also go straight to **Import songs** or **Open Studio**. Choose
+**Replay opening** to see the title sequence again.
+
+Listen for two bars, try
 **A** (E) and **S** (G), then invent a rhythm when the red light comes on.
 You can also use the pads or connect a MIDI keyboard and play E or G in
 any octave. With MIDI connected, the pads and grid show E and G. The small
@@ -168,6 +172,20 @@ Older offline builds save in the browser. Keep a backup of the old HTML
 and open the new build at the same path in the same profile to access
 that save where the browser supports it.
 
+### Watch tour highlights
+
+Earn three stars at World Arena Stadium to finish the tour. Choose
+**Watch tour highlights** on the results screen or open **World Tour →
+Tour map → Tour highlights**. Each illustrated stop shows the song,
+stars and score from your first clear when a pass is available. The
+finale shows your career totals. Earn Last Light, then play it for three
+stars at World Arena to see the platinum ending.
+
+Press **Pause** to hold a frame. Select a stop or use **←** and **→** to
+step through the tour. **Finale** jumps to your totals. **Replay** starts
+from the garage. **Esc** returns to the previous screen. Calm and reduced
+motion open on the final frame. You can still visit any stop.
+
 ### Hear the band
 
 Try a light touch on a MIDI keyboard, then dig in. The electric piano rings
@@ -187,6 +205,9 @@ see the running order. Pick your lineup, difficulty and tempo in Studio
 before starting. The concert uses those settings and your stage partner.
 Each venue has three songs, with a fourth at World Arena Stadium. Bonus
 songs you earn during a concert can join the next show.
+
+Between songs the running order marks the next slot and the lights
+follow its tempo. The final bow shows the full setlist and score.
 
 Choose **Edit setlist** to pick an opener, middle song and closer from
 the built-in full-band songs and unlocked encores. Use the arrows to move

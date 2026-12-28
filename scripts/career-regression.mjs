@@ -54,6 +54,10 @@ try {
   const progress = results.getByRole('region', { name: 'World Tour progress' });
   const invitation = progress.getByRole('button', { name: 'Go to Neon Circuit Club' });
   const goBackstage = results.getByRole('button', { name: 'Go backstage', exact: true });
+  const highlights = page.getByRole('dialog', { name: 'Tour highlights' });
+  const watchHighlights = root => root.getByRole('button', { name: 'Watch tour highlights' });
+  const finish = () => results.locator('.session-panel').getAttribute('data-finish');
+  const shot = id => highlights.and(page.locator(`[data-stop="${id}"]`)).waitFor();
   const backstage = page.getByRole('dialog', { name: 'Backstage', exact: true });
   const band = page.getByRole('dialog', { name: 'Meet the band', exact: true });
   const meet = name => band.locator('nav').getByRole('button', { name: new RegExp(name) });
@@ -113,6 +117,8 @@ try {
   assert.equal(await page.evaluate(() => window.careerProbe.stage.activeVenue.id), 'garage');
   await playRehearsal(false);
   assert.equal(await readCareer(), null, 'perfect attacks alone must not save tour progress');
+  assert.equal(await finish(), 'retry');
+  assert.equal(await watchHighlights(results).count(), 0);
   assert.equal(await results.locator('.session-stars').getAttribute('aria-label'), '0 out of 5 stars');
   assert.match(await progress.innerText(), /No tour credit/);
   assert.equal(await invitation.count(), 0);
@@ -123,6 +129,8 @@ try {
   await playRehearsal(true);
   assert.equal(await results.locator('.session-stars').getAttribute('aria-label'), '5 out of 5 stars');
   const earned = await readCareer();
+  assert.equal(await finish(), 'clear');
+  assert.equal(await watchHighlights(results).count(), 0);
   assert.deepEqual(earned.encoreSongIds, ['encore-ignition']);
   assert.match(await results.locator('.session-encore').innerText(), /First Sparks/);
   assert.deepEqual(earned.songStars, { 'first-rehearsal': 5 });
@@ -266,6 +274,28 @@ try {
     assert.deepEqual(data.tourPasses, passes, 'new shows must preserve every first-clear pass, including Daybreak at the stadium');
     await goBackstage.waitFor();
     console.log('Played', title, 'at', venueId, '·', collected.length, 'encores collected');
+    if (venueId === 'world-arena') {
+      assert.equal(await finish(), reward ? 'tour' : 'platinum');
+      const watch = watchHighlights(results);
+      await watch.click();
+      await shot('garage');
+      await highlights.getByRole('button', { name: 'Pause' }).click();
+      assert.match(await highlights.innerText(), /First Rehearsal/i);
+      await page.keyboard.press('ArrowRight');
+      await shot('neon-club');
+      await highlights.getByRole('button', { name: 'World Arena Stadium' }).click();
+      await shot('world-arena');
+      assert.match(await highlights.innerText(), /Daybreak/i, 'keep the original stadium pass after platinum');
+      await highlights.getByRole('button', { name: 'Play', exact: true }).click();
+      await shot('finale');
+      assert.equal(await highlights.getAttribute('data-platinum'), String(!reward));
+      assert.match(await highlights.innerText(), reward ? /You did it/i : /You went platinum/i);
+      await highlights.getByRole('button', { name: 'Replay' }).click();
+      await shot('garage');
+      await page.keyboard.press('Escape');
+      await watch.and(page.locator(':focus')).waitFor();
+      assert.deepEqual(await readCareer(), data);
+    }
     if (venueId === 'music-hall') {
       await goBackstage.click();
       await expectChapter(venueId);
@@ -295,6 +325,15 @@ try {
   await page.waitForFunction(() => window.fakeMidi.listeners().every(n => n === 1));
   await page.getByRole('button', { name: 'World Tour Career' }).click();
   await panel.locator('.tour-record[data-platinum="true"]').waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await watchHighlights(panel).click();
+  await shot('finale');
+  assert.equal(await highlights.evaluate(el => el.getAnimations({ subtree: true }).length), 0);
+  await page.keyboard.press('ArrowLeft');
+  await shot('world-arena');
+  await page.keyboard.press('Escape');
+  await watchHighlights(panel).and(page.locator(':focus')).waitFor();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await panel.getByRole('button', { name: 'Download tour poster' }).waitFor();
   assert.deepEqual(await readCareer(), complete);
   const mira = panel.getByRole('button', { name: /^Meet Mira/ });

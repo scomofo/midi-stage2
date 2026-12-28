@@ -1,0 +1,113 @@
+.live-marquee {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--stock);
+  background: #090c12;
+}
+.live-house { position: relative; overflow: hidden; height: clamp(144px, 25vh, 202px); }
+.live-set-stub .live-house .show-poster { display: block; height: 100%; }
+.live-house .show-poster img { object-position: 50% 35%; }
+.live-beams, .live-streamers, .live-shout { position: absolute; inset: 0; }
+.live-beams { mix-blend-mode: screen; opacity: .68; }
+.live-beams i {
+  position: absolute;
+  top: 3%;
+  left: 10%;
+  height: 115%;
+  width: 24%;
+  transform-origin: 50% 0;
+  transform: translateX(-50%) rotate(-16deg);
+  background: linear-gradient(#ffeabea8, #ffc36a13 90%);
+  mask-image: linear-gradient(90deg, transparent, black 40% 60%, transparent);
+  clip-path: polygon(43% 0, 57% 0, 100% 100%, 0 100%);
+}
+.live-beams i:nth-child(2) { left: 38%; }
+.live-beams i:nth-child(3) { left: 62%; }
+.live-beams i:last-child { left: 90%; }
+.live-beams i:nth-child(2n) {
+  transform: translateX(-50%) rotate(16deg);
+  background: linear-gradient(#a9fff2a6, #79eaf709 90%);
+}
+.live-front-row { position: absolute; width: 100%; height: 38%; left: 0; bottom: -1px; color: #090c12; }
+.live-shout { background: radial-gradient(ellipse at bottom, #ffdc68a8, transparent 72%); opacity: 0; }
+.live-streamers i { position: absolute; width: 4px; height: 9px; background: var(--color-tungsten); transform: rotate(-30deg); }
+.live-streamers i:nth-child(2n) { background: var(--color-accent); transform: rotate(50deg); }
+.live-streamers i:nth-child(3n) { background: var(--stock); height: 5px; }
+.live-streamers i:nth-child(4n) { background: #ff6755; }
+.live-running-order {
+  display: flex;
+  padding: 0 24px;
+  gap: 4px;
+  margin-top: 2px;
+  transform: skewX(-12deg);
+}
+.live-running-order > span {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  color: var(--color-muted);
+  background: #252934;
+  font: 700 17px/1 var(--font-display);
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
+.live-running-order [data-cue="played"] { background: #193c3b; color: var(--color-accent); }
+.live-running-order [data-cue="next"] { position: relative; color: var(--ink); background: var(--color-accent); }
+.live-curtain-call {
+  position: relative;
+  width: fit-content;
+  margin: -32px auto 8px;
+  padding: 1px 20px 6px;
+  color: var(--stock);
+  background: #ba3023;
+  box-shadow: 4px 4px 0 var(--color-tungsten);
+  transform: rotate(-4deg) skewX(-4deg);
+  font: italic 700 clamp(38px, 6vh, 54px)/1 var(--font-display);
+  text-transform: uppercase;
+  text-shadow: 2px 2px #822121;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .live-front-row g {
+    transform-origin: bottom;
+    animation: front-row-bounce var(--beat) ease-out 6;
+  }
+  .live-beams i { animation: live-sweep calc(4 * var(--beat)) ease-in-out 4 alternate; }
+  .live-beams i:nth-child(2n) { animation-direction: alternate-reverse; }
+  .live-shout { animation: live-respond 450ms ease-out; }
+  .live-streamers i { animation: live-confetti 2.4s linear 2 forwards; }
+  .live-running-order span:has(+ [data-cue="next"]) svg { animation: cue-strike 300ms ease-out; }
+  .live-running-order [data-cue="next"]::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--color-tungsten);
+    animation: cue-switch 720ms ease-out both;
+  }
+  .live-curtain-call { animation: live-stamp 440ms 150ms cubic-bezier(.25,1.4,.42,1) backwards; }
+  .live-set-card[data-paused=true] .live-house * { animation-play-state: paused; }
+  .stage-shell[data-calm] .live-marquee *,
+  .stage-shell[data-calm] .live-marquee [data-cue="next"]::after { animation: none; }
+  @keyframes front-row-bounce { 40% { transform: translateY(14px); } }
+  @keyframes live-sweep {
+    from { transform: translateX(-50%) rotate(-21deg); }
+    to { transform: translateX(-50%) rotate(21deg); }
+  }
+  @keyframes live-respond { from { opacity: .96; } }
+  @keyframes live-confetti {
+    from { transform: translate(-24px, -210px) rotate(0); }
+    to { transform: translate(24px, 210px) rotate(440deg); }
+  }
+  @keyframes cue-strike { from { transform: scale(1.9); } }
+  @keyframes cue-switch {
+    from { transform: translateX(calc(-100% - 4px)); }
+    60% { transform: none; opacity: 1; }
+    to { opacity: 0; }
+  }
+  @keyframes live-stamp { from { transform: rotate(-10deg) scale(1.35); opacity: 0; } }
+}

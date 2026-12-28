@@ -18,6 +18,20 @@ Stadium, the featured musician also appears on a live video wall when the
 lights are on and the stage is at least 960 by 410 pixels. Turn the camera
 off for a wide shot without close-ups. Shake and punch have separate controls.
 
+## After the last note
+
+A spotlight stays on the microphone when a scored set ends below three
+stars. Three or more stars bring out a record. The first stadium clear
+and first platinum show unlock distinct endings. **Watch tour highlights**
+visits the five venues in order with the band's Backstage illustrations.
+The highlights use the saved first-clear passes. Older saves with missing
+passes show only the venues for those stops.
+
+In Calm or with reduced motion, concert handoffs, the final bow and the
+results artwork stay still. The highlights open on your career totals.
+Select a numbered stop to see its first-clear pass or press **Replay**
+to advance through the stills automatically.
+
 ## Graphics quality and timing
 
 The stage and note lanes share logical coordinates. In Full the artist and

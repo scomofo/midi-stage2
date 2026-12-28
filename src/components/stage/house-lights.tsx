@@ -1,8 +1,20 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Pause, Piano, Play, RotateCcw, Upload, Volume2 } from "lucide-react";
+import {
+  ArrowUpRight,
+  AudioLines,
+  Film,
+  Pause,
+  Piano,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Upload,
+  Volume2,
+} from "lucide-react";
 import { getPerformerAtlas } from "@/lib/midi-stage/performer-assets";
 import { useStageMidi } from "./use-stage-midi";
 import { useGamepad } from "./use-gamepad";
+import { OpeningTitle } from "./opening-title";
 import { MENU, PAD_LABELS } from "@/lib/midi-stage/gamepad";
 import { HouseSession, openingFrame, type HouseFrame } from "@/lib/midi-stage/house-session";
 import type { InputTime } from "@/lib/midi-stage/input-clock";
@@ -51,11 +63,24 @@ const Sleeve = memo(function Sleeve({ feature }: { feature: string }) {
             <stop offset=".87" stopColor="#141620" />
             <stop offset="1" stopColor="#111321" />
           </radialGradient>
+          <pattern
+            id="hl-dots"
+            width="5"
+            height="5"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(35)"
+          >
+            <circle cx="2" cy="2" r="1.5" fill="#171429" />
+          </pattern>
+          <path id="hl-flare" d="M0 -27Q1 -2 19 0Q1 2 0 27Q-1 2 -19 0Q-1 -2 0 -27" />
           <path id="hl-arc" d="M 242 402 A63 63 0 1 1 368 402 A63 63 0 1 1 242 402" />
         </defs>
         <path d="M-60 315L620 139V660H-60Z" fill="url(#hl-stripe)" />
         <path d="M-80 570L540 160V660H-80Z" fill="#3729a8" />
+        <path d="M273 562H-20V472L544 160V562" fill="url(#hl-dots)" opacity=".32" />
         <g transform="rotate(-6 305 402)">
+          <circle cx="305" cy="408" r="234" fill="#141327" />
+          <circle cx="305" cy="402" r="234" fill="#f9e9c5" />
           <circle cx="305" cy="402" r="232" fill="url(#hl-vinyl)" />
           {Array.from({ length: 33 }, (_, i) => (
             <circle
@@ -74,6 +99,11 @@ const Sleeve = memo(function Sleeve({ feature }: { feature: string }) {
             fill="#9c9fec"
             opacity=".1"
           />
+          <path
+            d="M305 402L135 257A224 224 0 0 1 143 248ZM305 402L475 547A224 224 0 0 1 467 556Z"
+            fill="#e7e2ff"
+            opacity=".1"
+          />
           <circle cx="305" cy="402" r="90" fill="#fc563d" stroke="#ead29c" strokeWidth="1.5" />
           <circle cx="305" cy="402" r="77" fill="none" stroke="#161424" strokeWidth="1.1" />
           <g className="spin">
@@ -87,8 +117,15 @@ const Sleeve = memo(function Sleeve({ feature }: { feature: string }) {
           </g>
           <circle cx="305" cy="402" r="8" fill="#121521" />
         </g>
+        <g fill="#fff1c8">
+          <use href="#hl-flare" transform="translate(455 225) rotate(16) scale(1.28)" />
+          <use href="#hl-flare" transform="translate(486 209) rotate(16) scale(.6)" />
+          <use href="#hl-flare" transform="translate(128 309) rotate(16) scale(.7)" />
+        </g>
         <g transform="translate(86 425) rotate(-12)">
+          <circle cy="35" r="49" fill="#101124" />
           <circle cy="30" r="48" fill="#98f2cf" />
+          <circle cy="30" r="43" stroke="#151725" fill="none" strokeWidth="1.2" />
           <text
             y="32"
             fontFamily="var(--font-sleeve)"
@@ -240,6 +277,9 @@ function instructions(
 
 const clock = (seconds: number) => "00:" + String(seconds).padStart(2, "0");
 
+// One automatic entrance per page load. Returning from Studio goes straight to the pads.
+let openingSeen = false;
+
 export function HouseLights({
   onStudio,
   onImport,
@@ -251,6 +291,10 @@ export function HouseLights({
 }) {
   const [frame, setFrame] = useState(openingFrame);
   const [initialized, setInitialized] = useState(false);
+  const [opening, setOpening] = useState<"auto" | "replay" | null>(() =>
+    openingSeen ? null : "auto",
+  );
+  const dismissOpening = useCallback(() => setOpening(null), []);
   const session = useRef<HouseSession | null>(null);
   const pads = useRef<(HTMLButtonElement | null)[]>([]);
   const tap = useCallback((key: HouseKey, event?: InputTime) => {
@@ -264,6 +308,7 @@ export function HouseLights({
   const midi = useStageMidi(
     {
       onNoteOn(note, _velocity, _token, _source, event) {
+        if (opening) dismissOpening();
         const key = midiKey(note);
         if (key) tap(key, event);
       },
@@ -276,6 +321,7 @@ export function HouseLights({
   );
 
   useEffect(() => {
+    openingSeen = true;
     const game = new HouseSession((next) => {
       rememberHouseTake(next);
       setFrame(next);
@@ -327,6 +373,7 @@ export function HouseLights({
   const gamepad = useGamepad({
     buttons(down) {
       if (!initialized || gamepad.settings.route === "off" || !down || status === "starting") return;
+      if (opening) dismissOpening();
       // A gamepad event alone may not unlock a browser audio context.
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
       if (down & (1 << MENU)) {
@@ -356,6 +403,7 @@ export function HouseLights({
             ? "guitar"
             : "band";
   const seconds = (TOTAL_STEPS - first) * EIGHTH;
+  const showTitle = idle && opening !== null;
 
   function mainAction() {
     if (running) session.current?.pause();
@@ -378,8 +426,21 @@ export function HouseLights({
         <header>
           <div className="logo stage-mark">
             <AudioLines aria-hidden="true" />
-            MIDI / STAGE
+            MIDI / STAGE <b>2</b>
           </div>
+          <button
+            type="button"
+            className="hl-reel"
+            disabled={!idle}
+            onClick={() => setOpening(showTitle ? null : "replay")}
+          >
+            {showTitle ? (
+              <SkipForward size={16} aria-hidden="true" />
+            ) : (
+              <Film size={16} aria-hidden="true" />
+            )}
+            {showTitle ? "Skip opening" : "Replay opening"}
+          </button>
           <div className="hl-destinations">
             <button
               type="button"
@@ -395,8 +456,9 @@ export function HouseLights({
             </button>
           </div>
         </header>
-        <div className="jacket">
+        <div className="jacket" data-opening={showTitle ? opening : undefined}>
           <Sleeve feature={feature} />
+          {showTitle && <OpeningTitle auto={opening === "auto"} dismiss={dismissOpening} />}
           <section className="side" aria-label="House Lights">
             <div className="row eyebrow">
               <strong className={"hl-cue" + (playable ? (step < WRITE ? " warm" : " live") : "")}>
