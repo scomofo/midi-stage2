@@ -49,10 +49,11 @@ const FIGURES = [
     feet: [209, 712, 471, 717],
     hip: [326, 423],
     neck: [327, 211],
-    head: "M240 91H416V243L369 232L347 220L333 212L307 237L277 231L250 204Z",
+    head: "M240 91H416V213L385 228L374 225L368 230L355 215L346 211L336 209L308 229L299 236L296 229L279 238L282 222L275 227L281 207Q263 202 259 197L254 190L248 196L250 186L240 191Z",
+    hairline: "M240 91H416V200L382 210L350 197L328 202L302 216Q277 180 258 182L240 191Z",
     torso: "M128 70H660V375L384 402L319 452L280 480H237V495H128Z",
     base: "M0 495H238V466H283L319 437L373 389L768 380V768H0Z",
-    arms: ["M200 312 Q209 290 233 300 L260 338 Q310 355 306 376 L283 396 Q264 391 247 364 Q217 339 200 312Z"],
+    arms: ["M200 312 Q221 285 236 305 Q244 323 264 341 Q273 345 284 348 Q308 360 304 369 Q309 373 300 383 Q296 391 284 393 Q271 393 267 382 Q259 377 252 362 L244 355 Q206 331 200 312Z"],
   },
   {
     id: "bass",
@@ -60,10 +61,11 @@ const FIGURES = [
     feet: [182, 704, 431, 714],
     hip: [303, 421],
     neck: [307, 188],
-    head: "M272 85H387V211L342 205L316 189L286 171L272 161Z",
+    head: "M272 85H387V192L345 197Q343 205 332 203Q323 201 303 181L291 168H272Z",
+    hairline: "M272 85H387V193L344 198L334 198L321 189L298 165Q290 158 287 165L272 168Z",
     torso: "M125 70H669V369L374 394L372 429L280 439L250 483H196V505H125Z",
     base: "M0 502H198V466H238L270 428L344 416L386 370L768 383V768H0Z",
-    arms: ["M176 329 Q185 306 208 311 L224 334 Q238 340 251 384 L215 393 Q203 384 199 353Z"],
+    arms: ["M177 329 Q192 303 210 314 Q216 326 223 331 Q228 340 237 346 Q250 371 246 380 Q244 385 239 385 Q235 392 222 390 L218 387 Q211 390 207 375 Q201 362 200 347Z"],
   },
 ] as const;
 
@@ -79,7 +81,7 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
     const body = new Path2D();
     body.rect(0, 0, 768, 768);
     // Retain a few pixels of collar beneath the rotating head.
-    if (figure.id === "keys") body.addPath(new Path2D(figure.hairline));
+    if ("hairline" in figure) body.addPath(new Path2D(figure.hairline));
     else body.addPath(head, new DOMMatrix().translate(0, -6));
     const hands = figure.id === "keys" ? makeKeyboardHands() : undefined;
     const kit = figure.id === "drums" ? makeDrumKit(ctx) : undefined;
@@ -100,10 +102,10 @@ function makeRig(ctx: Context, atlas: HTMLImageElement) {
       sleeve = new Path2D("M160 194 H239 Q267 212 252 246 L240 306 Q222 331 208 325 H160Z");
       noSleeve = new Path2D(sleeve);
       noSleeve.rect(0, 0, 768, 768);
-      wood = ctx.createLinearGradient(0, -52, 0, 17);
-      wood.addColorStop(0, "#784107");
-      wood.addColorStop(0.45, "#a96513");
-      wood.addColorStop(1, "#d6a854");
+      wood = ctx.createLinearGradient(0, -48, 0, 17);
+      wood.addColorStop(0, "#643606");
+      wood.addColorStop(0.45, "#a9711a");
+      wood.addColorStop(1, "#c7943a");
     }
     return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, wood };
   });
@@ -157,6 +159,11 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
 
 function wrist(ctx: Context, rig: Rig, arm: number, x: number, y: number, angle: number) {
   ctx.save();
+  // A rounded elbow stays inside the cuff through the entire arc.
+  ctx.beginPath();
+  ctx.arc(x, y, 17, 0, 2 * Math.PI);
+  ctx.fillStyle = "#42261b";
+  ctx.fill();
   pivot(ctx, x, y, angle);
   ctx.fillStyle = rig.texture!;
   ctx.fill(rig.arms[arm]);
@@ -179,7 +186,7 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
       ctx.save();
       ctx.clip(rig.arms[0]);
       ctx.fillStyle = "#211a18";
-      ctx.fillRect(bass ? 165 : 244, 290, 158, 118);
+      ctx.fillRect(244, 290, 80, 118);
       ctx.beginPath();
       if (bass) {
         ctx.moveTo(157, 347);
@@ -192,25 +199,34 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
       ctx.lineTo(321, 411);
       ctx.lineTo(157, 411);
       ctx.clip();
-      ctx.translate(bass ? 230 : 278, bass ? 370 : 366);
+      ctx.translate(bass ? 230 : 278, bass ? 370 : 368);
       ctx.rotate(-0.38);
       ctx.fillStyle = rig.wood ?? "#649e81";
       ctx.fillRect(-64, -52, 91, 86);
-      ctx.fillStyle = "#f6e3bd";
-      if (bass) ctx.fillRect(-23, -23, 61, 52);
-      else {
-        ctx.beginPath();
-        ctx.moveTo(-19, 33);
-        ctx.quadraticCurveTo(-40, -20, -2, -23);
-        ctx.lineTo(38, -23);
-        ctx.lineTo(38, 33);
-        ctx.fill();
-      }
-      ctx.fillStyle = "#393032";
-      ctx.fillRect(13, -17, 9, 38);
+      // Continue the curved pickguard and the pickup behind the player's
+      // hand. Keep the strings fixed while the forearm clears the bridge.
+      ctx.beginPath();
+      ctx.moveTo(38, -23);
+      if (bass) ctx.bezierCurveTo(6, -23, -5, -19, 1, 29);
+      else ctx.bezierCurveTo(-13, -22, -18, -18, -16, 31);
+      ctx.lineTo(38, 33);
+      ctx.closePath();
+      ctx.strokeStyle = "#593720";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.fillStyle = "#eed6ad";
+      ctx.fill();
+      ctx.fillStyle = bass ? "#2b2423" : "#674324";
+      ctx.fillRect(bass ? -16 : -23, -17, 10, 36);
+      ctx.fillStyle = bass ? "#56473e" : "#c49d68";
+      ctx.fillRect(bass ? -15 : -22, -16, 2, 34);
       const strings = bass ? 4 : 6;
       for (let i = 0; i < strings; i++) {
-        ctx.fillRect(-49, -9 + i * 18 / (strings - 1), 87, bass ? 2 : 1.3);
+        const y = -9 + i * 18 / (strings - 1);
+        ctx.fillStyle = "#62432c";
+        ctx.fillRect(-49, y, 87, bass ? 1.6 : 1.1);
+        ctx.fillStyle = "#ffeda377";
+        ctx.fillRect(-49, y - 0.65, 87, 0.7);
       }
       ctx.restore();
       if (bass) wrist(ctx, rig, 0, 192, 326, (0.235 + feature * 0.06) * swing - 0.04 * follow);
