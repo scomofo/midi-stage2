@@ -126,6 +126,7 @@ try {
   // reviewable without replacing the renderer, its Judge, or real Canvas APIs.
   await page.evaluate(async () => {
     const { StageRenderer, spawnHitJuice } = await import('/src/lib/midi-stage/renderer.ts');
+    const { createNoteArt } = await import('/src/lib/midi-stage/concert-art.ts');
     const { makeOpenStage } = await import('/src/lib/midi-stage/songs.ts');
     const { defaultPlayers, makeChart, Judge } = await import('/src/lib/midi-stage/engine.ts');
     const { withPreset } = await import('/src/lib/midi-stage/feel.ts');
@@ -513,8 +514,35 @@ try {
       const club = renderer.clubArt;
       renderer.resize();
       if (renderer.clubArt !== club) throw Error('Unchanged viewport rebuilt scenery cache');
-      if (state.strumGuide && ![...renderer.noteArt.keys()].some((key) => key.endsWith(':down'))) {
-        throw Error('Strum-enabled chart must draw arrow note materials');
+      if (state.strumGuide) {
+        // A cache entry may belong to a previous chart. Check the actual
+        // textures composited this frame, including after toggling contrast.
+        const rhythm = song.matching === 'rhythm';
+        const id = rhythm ? 'keys' : 'guitar';
+        const lanes = judges.get(id).lanes;
+        const points = lanes.map((_, lane) => renderer.geom.get(id).point(lane + 0.5, 1));
+        const drawImage = renderer.ctx.drawImage;
+        for (const highContrast of [false, true, false]) {
+          const drawn = new Set();
+          renderer.ctx.drawImage = function (image, ...args) {
+            if (image instanceof HTMLCanvasElement) drawn.add(image);
+            return drawImage.call(this, image, ...args);
+          };
+          try {
+            renderer.draw({ ...state, feel: { ...state.feel, highContrast } });
+          } finally {
+            renderer.ctx.drawImage = drawImage;
+          }
+          const arrows = new Set(lanes.map(({ color }, lane) =>
+            createNoteArt(color, rhythm ? 'rhythm' : 'guitar', lane, 'down', highContrast).toDataURL()));
+          if (![...renderer.noteArt.values()].some(art => drawn.has(art) && arrows.has(art.toDataURL()))) {
+            throw Error(`${mode} must draw a down arrow with high contrast ${highContrast ? 'on' : 'off'}`);
+          }
+          points.forEach(({ x, y }, lane) => {
+            const target = renderer.hitTest(x, y);
+            if (target?.player.id !== id || target.lane !== lane) throw Error('Contrast moved a strum target');
+          });
+        }
       }
       const timings = [];
       for (let i = 0; i < 10; i++) {
