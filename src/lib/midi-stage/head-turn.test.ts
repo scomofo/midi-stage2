@@ -73,10 +73,10 @@ describe("turning toward the next player", () => {
     }, id, t * song.bpm / 60)!;
     for (const t of [2.5, 3]) {
       assert.equal(at(t, "drums").turn, -.5);
-      assert.equal(at(t, "drums").portrait.audience, 1);
-      assert.equal(at(t, "bass").portrait.audience, 0);
-      assert.equal(at(t, "drums", true).portrait.audience, 0);
+      assert.equal(at(t, "drums").portrait?.audience, 1);
+      assert.equal(at(t, "bass").portrait?.audience, 0);
+      assert.equal(at(t, "drums", true).portrait?.audience, 0);
     }
-    for (const t of [2, 3.5]) assert.equal(at(t, "drums").portrait.audience, 0);
+    for (const t of [2, 3.5]) assert.equal(at(t, "drums").portrait?.audience, 0);
   });
 });
