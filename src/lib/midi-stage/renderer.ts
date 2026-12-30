@@ -6,7 +6,7 @@ import type { Signature } from "./band-cues";
 import type { Ovation } from "./ovation";
 import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
 import { concertLighting, paintIris } from "./concert-lighting";
-import { bandMark, replayFrame } from "./cinematic-stage";
+import { bandMark, replayFrame, type BandView } from "./cinematic-stage";
 import { paintCompactPlayer, paintTourBand } from "./tour-band";
 import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
@@ -71,6 +71,7 @@ export type DrawState = {
   practice?: boolean;
   /** A viewer-selected wide lens, used only in concert films. */
   crowdView?: boolean;
+  bandView?: BandView;
   controller?: { id: Instrument; labels: readonly string[] };
   song: Song;
   players: Player[];
@@ -313,6 +314,12 @@ export class StageRenderer {
   }
 
   draw(state: DrawState) {
+    if (state.demo && state.bandView && state.tour !== false && state.t >= 0
+      && (state.status === "playing" || state.status === "paused")) {
+      this.active = [];
+      this.geom.clear();
+      return this.drawReplay(state);
+    }
     this.stillReplay = "";
     const { ctx } = this;
     const { w, h, dpr } = this;
@@ -416,7 +423,7 @@ export class StageRenderer {
     // Unlike play mode, a parked replay has no moving notes. Leave the
     // canvas alone until the artwork, viewport, venue or lighting changes.
     const portrait = state.solo && soloPortrait();
-    const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id, state.crowdView,
+    const still = quiet ? JSON.stringify([state.feel, tour, state.activeVenue?.id, state.crowdView, state.bandView,
       state.players.filter(p => p.enabled).length, !!this.bandAtlas.image, state.solo?.view, !!portrait]) : "";
     if (still && still === this.stillReplay) return;
     this.stillReplay = still;

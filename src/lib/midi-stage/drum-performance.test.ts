@@ -90,6 +90,45 @@ describe("Dex's sticks", () => {
     }
   });
 
+  it("leads a loud snare with the shoulder, then carries the weight after contact", () => {
+    const arm = (age: number, velocity = 1) => play(age, [38], velocity)[1];
+    const soft = arm(-0.13, 0.2), raised = arm(-0.13), hit = arm(0), follow = arm(0.066);
+    assert.ok(raised.y + 14 < follow.y && raised.shoulderY + 9 < follow.shoulderY);
+    assert.ok(raised.shoulderX > hit.shoulderX && hit.shoulderX > follow.shoulderX);
+    assert.ok(follow.shoulderY > hit.shoulderY && follow.angle > hit.angle);
+    assert.ok(Math.abs(soft.y - arm(0, 0.2).y) < 2);
+    assert.ok(Math.abs(soft.angle - arm(0, 0.2).angle) > 0.6);
+    assert.deepEqual(play(-0.13, [38])[0], play(0, [])[0]);
+  });
+
+  it("keeps the sleeves attached through a crash and a two-handed fill", () => {
+    const events = [[0, 49], [0.28, 48], [0.39, 41], [0.52, 38], [0.52, 51]];
+    for (let frame = -30; frame < 150; frame++) {
+      const drums = new DrumPerformance();
+      events.forEach(([time, pitch], i) => drums.note(frame / 100 - time, pitch, i, 1, 1));
+      const arms = drums.pose(0.075, 1);
+      for (const hand of [0, 1] as const) {
+        const { ex, ey, sx, sy } = drumPivots[hand];
+        const { x, y, shoulderX, shoulderY } = arms[hand];
+        const length = Math.hypot(ex + x - sx - shoulderX, ey + y - sy - shoulderY);
+        assert.ok(Math.abs(length - Math.hypot(ex - sx, ey - sy)) < 1e-8);
+      }
+    }
+  });
+
+  it("holds the outside arm steady on soft ride taps", () => {
+    const poses = Array.from({ length: 51 }, (_, frame) => {
+      const drums = new DrumPerformance();
+      for (let i = 0; i < 6; i++) drums.note(frame / 100 - i * 0.25, 51, i, 1, 0.28);
+      return drums.pose(0, 0)[1];
+    });
+    const range = (key: keyof Arms[1]) => {
+      const values = poses.map(arm => arm[key]);
+      return Math.max(...values) - Math.min(...values);
+    };
+    assert.ok(range("shoulderY") < 0.5 && range("y") < 2 && range("angle") > 0.3);
+  });
+
   it("prepares only the backing player, freezes a pause and respects quiet modes", () => {
     const state: Parameters<typeof bandMotion>[0] = {
       t: 0.84, now: 1, speed: 1, status: "playing", demo: false, reduced: false,

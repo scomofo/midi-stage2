@@ -19,6 +19,7 @@
 | 13 | Your Music, Your Tour. Imported concert setlists, band races and personal bests | Implemented for desktop, player balance feedback pending |
 | 14 | Take Your Tour With You. Offline backups for imported songs and performances | Implemented for desktop, cross-device playtest pending |
 | 14a | Band animation. Independent drum strokes and phrasing for all four players | Implemented for desktop, musician feedback pending |
+| 15 | Soundcheck. Shoulder movement, facial expression, cues between musicians and selectable cameras | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -241,3 +242,20 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   in a full-band passage. Pause, seek, then repeat with Calm enabled.
 - Ask a drummer whether the kit work feels playable. Ask a first-time
   player whether any body motion pulls attention off the strike line.
+
+## 15. Soundcheck
+
+- In Studio, compare Copper Wire on Expert with the previous build
+  at `c658f32`. Choose Watch the house, then Focus stage. With the band
+  camera on Dex, look for quiet wrists between accents and a free elbow
+  on the reach to the ride. Watch the sleeve and collar at full lift.
+- Use Full band on the approach to Double Time at 1:11. Check whether
+  the viewer can tell who gave the cue without prompting them. Watch
+  Jules and Sol at 1:20. Try a sparse imported MIDI song and a recording
+  with a single rhythm lane. The latter should have no arranged exchanges.
+- After a scored song, pause Watch performance. Switch from Director to
+  a musician, enter Crowd view, return and scrub. Check the note, stick
+  position and playback time. Repeat with Calm and with reduced motion.
+- Ask a drummer to compare the two takes at normal speed. Record which
+  hits feel stiff and where a stick seems to miss the drum. Check the
+  results on an ordinary laptop before deciding how much motion to add.

@@ -35,18 +35,22 @@ try {
   assert.ok(typography.size >= 13, 'a compact primary action must stay legible');
   assert.equal(typography.color, typography.foreground, 'custom type sizes must preserve the dark primary button text');
   await page.evaluate(async () => {
-    const { AudioEngine } = await import('/src/lib/midi-stage/audio.ts');
-    const { StageRenderer } = await import('/src/lib/midi-stage/renderer.ts');
+    const loaded = path => performance.getEntriesByType('resource')
+      .find(entry => entry.name.startsWith(location.origin + path))?.name ?? path;
+    const { AudioEngine } = await import(loaded('/src/lib/midi-stage/audio.ts'));
+    const { StageRenderer } = await import(loaded('/src/lib/midi-stage/renderer.ts'));
     const probe = window.hudProbe = { time: -1, live: null, stings: 0 };
     AudioEngine.prototype.songAt = function () { return probe.time; };
     AudioEngine.prototype.overdriveSting = function () { probe.stings++; };
     const draw = StageRenderer.prototype.draw;
     StageRenderer.prototype.draw = function (state) {
       probe.live = state;
-      return draw.call(this, state);
+      draw.call(this, state);
+      probe.lanes = this.geom.size;
     };
   });
   const boost = page.getByRole('button', { name: 'Activate Overdrive', exact: true });
+  const camera = page.getByRole('combobox', { name: 'Band camera', exact: true });
   const solo = page.getByRole('button', { name: 'Take solo', exact: true });
   const meter = page.getByRole('meter', { name: 'Overdrive charge', exact: true });
   const transport = page.getByRole('group', { name: 'Playback controls', exact: true });
@@ -89,6 +93,7 @@ try {
   await transport.getByRole('button', { name: 'Start set', exact: true }).click();
   await page.waitForFunction(() => window.hudProbe.live?.status === 'playing');
   await charge(40);
+  assert.equal(await camera.count(), 0, 'a scored take always shows the highway');
   assert.equal(await boost.isDisabled(), true, 'count-in cannot activate');
   assert.equal(await solo.isDisabled(), true);
   await page.keyboard.press('q');
@@ -187,9 +192,21 @@ try {
   await page.evaluate(() => { window.hudProbe.time = 0.1; });
   await page.getByRole('button', { name: 'Watch the house', exact: true }).click();
   await page.waitForFunction(() => window.hudProbe.live?.demo && window.hudProbe.live.status === 'playing');
-  await charge(100);
-  assert.equal(await boost.isDisabled(), true, 'autoplay cannot activate boost');
+  await camera.waitFor();
+  assert.equal(await camera.inputValue(), '');
+  await page.evaluate(() => {
+    for (const judge of window.hudProbe.live.judges.values()) judge.overdriveMeter = 100;
+  });
+  assert.equal(await boost.count(), 0, 'the camera replaces boost in autoplay');
   assert.equal(await solo.count(), 0);
+  await camera.selectOption('drums');
+  await page.waitForFunction(() => window.hudProbe.live.bandView === 'drums' && !window.hudProbe.lanes);
+  assert.equal(await page.evaluate(() => window.hudProbe.live.t), .1);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
+  if (output) await page.screenshot({ path: `${output}/house-drums.png` });
+  await camera.selectOption('');
+  await page.waitForFunction(() => window.hudProbe.lanes > 0 && !window.hudProbe.live.bandView);
+  await camera.evaluate(control => control.blur());
   await page.keyboard.press('Shift+Enter');
   assert.equal(await active(), false);
   await page.evaluate(() => { window.hudProbe.time = window.hudProbe.live.song.duration + 1; });

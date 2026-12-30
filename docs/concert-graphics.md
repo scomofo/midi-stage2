@@ -158,6 +158,20 @@ A practice section starts with the same lighting cue as the full song.
   An earned spotlight follows the musician who brought the crowd in.
   Procedural performers appear while the atlas loads and
   remain available on a decode, network or dimension error or a 15-second timeout.
+- **Drums.** A tap mostly moves the wrist. A hard hit travels through
+  the shoulder, rotating the upper arm and carrying the sleeve with it.
+  The elbow position used to paint the arm also sets the start of the
+  forearm when solving for stick contact. Each side settles independently.
+- **Faces and cues.** At section changes and four-bar turns, the band
+  checks for an active part and another part about to enter. One player
+  glances over before the other answers. Their eyes, head movement and
+  hair follow song time. These cues never trigger notes. A rhythm-only
+  chart and a single active instrument have no partner cues. The faces
+  retain the three-quarter angle of the painted artwork.
+- **Camera.** With Tour scenery on, Watch the house offers Highway,
+  Full band and one camera per musician. Replay offers Director in place
+  of Highway. Selecting a performer holds the shot through transitions.
+  Calm and reduced motion let the viewer choose a still close-up.
 - **Audience and Overdrive.** Clean playing brings up hands, clapping and
   phone lights. Mistakes cool the crowd and rests let the reaction fade.
   Streaks and Overdrive send waves through the wings. Demo play earns no

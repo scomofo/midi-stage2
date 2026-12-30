@@ -3,12 +3,13 @@ import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-m
 import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
 import { preceding } from "./concert-cues";
-import { makeDrumKit, playCymbals, playDrums } from "./drum-kit";
+import { makeDrumKit, playCymbals, playDrums, playDrumShoulders } from "./drum-kit";
 import { makeFretHand, playFretHand } from "./fret-hand";
 import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
 import { LIVE_ID } from "./house-encore";
 import { clapMotion } from "./ovation";
 import { PERFORMER_CELLS } from "./performer-assets";
+import { paintPortrait } from "./performer-portrait";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 import type { Instrument, Song } from "./types";
@@ -35,7 +36,8 @@ const FIGURES = [
     lamp: 496,
     hip: [386, 411],
     neck: [385, 254],
-    head: "M348 150H483V252L437 252L430 276L417 279L397 272L377 245L348 240Z",
+    hairline: "M348 150H483V252L441 251L440 260L433 261Q431 267 427 270Q425 280 414 277Q394 268 389 250L385 241L348 237Z",
+    head: "M348 150H483V251H441Q441 261 432 260Q431 266 426 269Q424 280 414 276C404 272 393 262 390 253Q390 242 387 243L380 238Q373 244 365 237L348 236Z",
     torso: "M214 144H557V311L528 315L514 368L466 381L433 429L307 444L283 352L214 323Z",
     base: "M0 296H213L283 345L302 426L423 416L468 383L514 374L540 308H768V768H0Z",
     arms: [
@@ -451,6 +453,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     else {
       ctx.clip(pose.base);
       if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
+      if (pose.kit) ctx.clip(pose.kit.noSleeves, "evenodd");
       ctx.clip(pose.body, "evenodd");
     }
   }
@@ -465,9 +468,39 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     }
     if (pose.kit) ctx.translate(0, motion.chest);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
+    if (pose.kit) {
+      // Complete the shirt collar and neck independently under the jaw.
+      // A raised chin exposes both edges of the original portrait cut.
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(398, 271);
+      ctx.quadraticCurveTo(403, 244, 445, 265);
+      ctx.lineTo(448, 290);
+      ctx.lineTo(404, 289);
+      ctx.clip();
+      ctx.translate(0, -23);
+      ctx.fillStyle = pose.texture;
+      ctx.fillRect(398, 270, 54, 45);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(364, 242);
+      ctx.quadraticCurveTo(378, 230, 388, 231);
+      ctx.quadraticCurveTo(409, 235, 409, 268);
+      ctx.lineTo(387, 282);
+      ctx.lineTo(365, 269);
+      const shade = ctx.createLinearGradient(389, 244, 405, 267);
+      shade.addColorStop(0, "#bd693b");
+      shade.addColorStop(0.45, "#d88750");
+      shade.addColorStop(1, "#843c18");
+      ctx.fillStyle = shade;
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.save();
     ctx.clip(pose.body, "evenodd");
     if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
+    if (pose.kit) ctx.clip(pose.kit.noSleeves, "evenodd");
     if (pose.noSticks) ctx.clip(pose.noSticks, "evenodd");
     if (pose.noSleeve && motion.move && motion.move.sweep > 0 && motion.move.sweep < 1) {
       // The lifted sleeve reveals the side of the black shirt.
@@ -478,11 +511,11 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     ctx.fillStyle = pose.texture;
     ctx.fill(pose.torso);
     ctx.restore();
+    if (pose.kit) playDrumShoulders(ctx, pose.kit, pose.texture, motion);
     ctx.save();
     ctx.translate(0, motion.headY);
     pivot(ctx, figure.neck[0], figure.neck[1], motion.nod);
-    ctx.fillStyle = pose.texture;
-    ctx.fill(pose.head);
+    paintPortrait(ctx, figure.id, pose.head, pose.texture, motion.portrait);
     ctx.restore();
     play(ctx, pose, figure.id, motion);
     ctx.restore();
@@ -507,6 +540,8 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0, headY: 0, chest: 0, drumPose: undefined,
+      portrait: { time: t, beat, look: duo ? (actor === id ? 1 : -1) * (move?.light ?? 0) : 0,
+        expression: move?.light ?? 0, lag: (move?.nod ?? 0) * 2 },
       shift: move?.shift ?? 0, sink: 0,
     };
     // Reserve the full reach of the windmill on the picking side.

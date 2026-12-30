@@ -16,7 +16,9 @@ export function bandMark(w: number, h: number, id: Instrument) {
   };
 }
 
-type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation" | "crowdView">;
+export type BandView = "band" | Instrument;
+
+type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation" | "crowdView" | "bandView">;
 
 /** Resolve from song position alone, so a seek has the same framing as a
  * continuous take. Reserve the apron for the front rows in ensemble shots.
@@ -32,6 +34,20 @@ export function replayFrame(w: number, h: number, state: Scene) {
     && state.tour !== false && !state.overdriveActive && !state.ovation;
   const shot = moving ? concertShot(state.song, state.t, state.speed, state.feel.preset === "arena") : null;
   const lead = shot?.feature;
+  // A locked lens changes framing only. Keep the same musical spotlight
+  // and performance as the director's cut, including across a seek.
+  const view = state.tour !== false && state.bandView;
+  if (view === "band") {
+    return { width: w * 1.44, height: h * 2.13, x: -w * .22, y: 0, zoom: 1, feature: lead, close: false };
+  }
+  if (view) {
+    const { center, floor, size } = bandMark(width, height, view);
+    const zoom = Math.min(h * 1.69, w * (view === "drums" ? 1.07 : 1.28)) / size;
+    const offset = view === "bass" ? .065 : view === "guitar" ? .038 : 0;
+    const x = w * .5 - (center - size * offset) * zoom;
+    const y = h * .135 - (floor - size * hairline[view]) * zoom;
+    return { width, height, x, y, zoom, feature: lead, close: true };
+  }
   if (lead && lead.amount >= 0.62) {
     const { center, floor, size } = bandMark(width, height, lead.id);
     const drift = Math.sin(0.43 * state.t / state.speed);

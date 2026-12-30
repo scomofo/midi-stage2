@@ -54,6 +54,7 @@ export class PlayingBody {
   private energy = 0;
   private shoulder = 0;
   private head = 0;
+  private trailing = 0;
   private release = 0;
   private left = 0;
   private right = 0;
@@ -82,6 +83,10 @@ export class PlayingBody {
     this.energy = Math.max(this.energy, force * rise * (1 - ease((age - .26) / .7)));
     this.shoulder = Math.max(this.shoulder, push);
     this.head = Math.max(this.head, nod);
+    // Hair and loose clothing carry on as the neck reverses. Sample the
+    // same impulse 110 ms earlier so rewinds need no animation history.
+    const trailing = amount * ease((age - .155) / (lag + .03)) * (1 - ease((age - lag - .185) / .35));
+    this.trailing = Math.max(this.trailing, trailing);
     this.release = Math.max(this.release, amount * ease((age - .27) / .22) * (1 - ease((age - .49) / .42)));
   }
 
@@ -126,6 +131,7 @@ export class PlayingBody {
     // Leave the full ensemble cue for a section change. In between,
     // different players pick out different bar lines, mostly when active.
     const accent = .09 + .62 * presence * ease((gaze + 1) / 2);
-    return { lean, nod, headY, chest, shift, sink, accent };
+    const lag = (this.head - this.trailing) * 1.7;
+    return { lean, nod, headY, chest, shift, sink, accent, lag };
   }
 }

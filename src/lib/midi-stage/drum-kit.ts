@@ -16,15 +16,12 @@ export function makeDrumKit(ctx: Context) {
   baseCut.rect(479, 348, 23, 18);
   baseCut.rect(0, 0, 768, 768);
 
-  // Trim the two short ends of the printed sticks from the gripping hands.
-  const palms = [
-    new Path2D("M250 258L260 256L257 266L250 263Z M240 295L247 299L242 317L231 316Z"),
-    new Path2D("M510 245H535L528 260Q522 266 516 258H510Z M527 297L536 295L540 316L531 317Z"),
-  ];
-  for (const mask of palms) mask.rect(0, 0, 768, 768);
-  const cuffs = new Path2D("M225 297H273V338H225Z M475 298H550V329Q515 367 492 364Q471 359 475 338Z");
-  const fists = new Path2D("M224 250H273V303Q247 314 224 295Z M498 250H556V301Q516 315 498 293Z");
-  const fingers = new Path2D("M224 251H274V305L242 296L223 298Z M500 250H552V298L533 295L505 301Z");
+  // Preserve the atlas knuckles and thumbs. Follow the actual edges of
+  // the curled fingers, excluding the two ends of each printed stick.
+  const cuffs = new Path2D("M245 305L264 298L269 333Q254 333 238 326L240 315Z M475 298H528V327Q513 361 492 364Q471 359 475 338Z");
+  const fingers = new Path2D(
+    "M224 251H243Q252 260 255 269Q257 259 264 254H273V294Q262 310 250 305L246 299Q239 296 224 295Z " +
+    "M500 250H515Q520 255 522 267Q528 259 538 253H552V291Q541 296 532 295Q527 296 527 303Q518 310 501 296Z");
   function skin(x: number, y: number, r: number) {
     const tone = ctx.createRadialGradient(x, y, 0, x, y, r);
     tone.addColorStop(0, "#e9a76e");
@@ -35,23 +32,39 @@ export function makeDrumKit(ctx: Context) {
   }
   const joints = [
     {
-      upper: new Path2D("M247 337Q237 313 254 314Q270 314 284 345L269 352Z"),
-      palm: new Path2D("M233 287Q232 278 243 265Q249 257 260 263Q269 274 260 300L249 318L238 315Q230 295 233 287Z"),
+      seam: 333,
+      armpit: 305,
+      yoke: new Path2D("M299 281Q304 261 333 249L330 283L310 338Q295 317 299 281Z"),
+      wrist: new Path2D("M239 295Q242 282 254 288Q264 298 263 310Q252 323 241 313Z"),
+      sleeve: new Path2D("M264 313L280 291L304 265Q315 266 316 300Q319 317 314 334L289 353L283 347Q276 330 264 326Z"),
+      upper: new Path2D("M241 324Q250 308 271 317Q287 325 286 343Q281 357 255 351Q237 345 241 324Z"),
+      palm: new Path2D("M232 287Q232 268 244 266L259 269Q269 277 260 300Q247 311 235 303Q229 298 232 287Z"),
       shade: skin(251, 283, 35),
-      elbow: new Path2D("M240 334C238 314 258 308 269 325Q281 338 284 347Q243 355 240 334Z"),
+      heel: skin(242, 292, 18),
+      elbow: new Path2D("M240 334Q236 316 254 314Q272 314 274 334Q270 355 250 349Q242 347 240 334Z"),
       shadow: skin(262, 326, 27),
     },
     {
-      upper: new Path2D("M459 341L478 323Q489 319 497 331L501 355Q494 369 480 357Z"),
-      palm: new Path2D("M511 282L514 266Q519 251 529 262Q541 266 544 289Q541 307 529 310L518 303Z"),
+      seam: 429,
+      armpit: 448,
+      yoke: new Path2D("M429 269L439 259L454 265Q466 294 444 338L435 311Z"),
+      wrist: new Path2D("M509 303Q507 283 526 283Q542 293 532 305L525 315Q514 317 509 303Z"),
+      sleeve: new Path2D("M443 261Q461 264 478 298L494 320Q483 324 471 338Q462 354 451 344Q442 333 443 317Z"),
+      upper: new Path2D("M455 336L477 317Q496 315 504 332Q512 351 496 362Q484 367 459 344Z"),
+      palm: new Path2D("M511 282L514 269Q519 266 529 266Q541 266 544 289Q540 303 529 304L518 302Z"),
       shade: skin(524, 284, 27),
+      heel: skin(533, 293, 18),
       elbow: new Path2D("M466 339Q477 312 495 323Q509 330 506 350Q503 363 490 364Q480 362 466 345Z"),
       shadow: skin(484, 341, 28),
     },
   ];
+  // Use the same cut on the static base and the moving torso. This also
+  // removes the original bicep between the left cuff and the cymbal.
+  const noSleeves = new Path2D("M224 242H319L306 282L305 340L292 362H224Z M441 242H515V367L447 357L448 285Z");
+  noSleeves.rect(0, 0, 768, 768);
   const shaft = new Path2D("M-26 0H107");
   const bevel = new Path2D("M-25 -1H106");
-  return { hat, crash, tom, baseCut, palms, cuffs, fists, fingers, joints, shaft, bevel };
+  return { hat, crash, tom, baseCut, noSleeves, cuffs, fingers, joints, shaft, bevel };
 }
 
 type Kit = ReturnType<typeof makeDrumKit>;
@@ -63,38 +76,57 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
   ctx.translate(-x, -y);
 }
 
-function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand: number, motion: BandMotion) {
-  const { ex, ey, gx, gy } = drumPivots[hand];
-  const joint = kit.joints[hand];
-  const pose = (motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross))[hand];
+type Arm = ReturnType<DrumPerformance["pose"]>[number];
 
+function shoulder(ctx: Context, kit: Kit, texture: CanvasPattern, hand: number, pose: Arm) {
+  const { sx, sy } = drumPivots[hand];
+  const { shoulderX, shoulderY } = pose;
+  const joint = kit.joints[hand];
+
+  // Keep the collar and underarm seated. The fabric between them
+  // follows the shoulder seam, with the original creases and shadows.
   ctx.save();
+  const slope = (joint.seam - joint.armpit) / (340 - 268);
+  const u = shoulderX / (sx - joint.seam), v = shoulderY / (sx - joint.seam);
+  const start = joint.seam + 268 * slope;
+  ctx.transform(1 + u, v, slope * u, 1 + slope * v, -start * u, -start * v);
+  ctx.fillStyle = texture;
+  ctx.fill(joint.yoke);
+  ctx.restore();
+
+  // Follow the shoulder-to-elbow line. The shirt turns with the bicep,
+  // separately from the forearm and wrist.
+  ctx.save();
+  ctx.translate(shoulderX, shoulderY);
+  pivot(ctx, sx, sy, pose.roll);
   ctx.fillStyle = joint.shadow;
   ctx.fill(joint.upper);
-  ctx.translate(pose.x, pose.y);
   ctx.fill(joint.elbow);
+  ctx.fillStyle = texture;
+  ctx.fill(joint.sleeve);
+  ctx.restore();
+}
+
+function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand: number, pose: Arm) {
+  const { ex, ey, gx, gy } = drumPivots[hand];
+  const joint = kit.joints[hand];
+  ctx.save();
+  ctx.translate(pose.x, pose.y);
   pivot(ctx, ex, ey, pose.bend);
   // Roll the grip independently of the forearm. The wrist overlaps the
   // cuff so the heel of the hand stays attached at both ends of the arc.
   ctx.fillStyle = joint.shade;
-  ctx.fill(joint.palm);
+  ctx.fill(joint.wrist);
   ctx.save();
   ctx.clip(kit.cuffs);
-  ctx.clip(kit.palms[hand], "evenodd");
   ctx.fillStyle = texture;
   ctx.fill(path);
   ctx.restore();
   const flex = 0.39 * Math.sin(pose.angle - pose.bend + (hand ? 1.76 : 1.24));
   pivot(ctx, gx, gy, flex);
-  ctx.save();
-  ctx.clip(kit.fists);
   // The stick may expose the heel of the palm between thumb and fingers.
-  ctx.fillStyle = joint.shade;
+  ctx.fillStyle = joint.heel;
   ctx.fill(joint.palm);
-  ctx.clip(kit.palms[hand], "evenodd");
-  ctx.fillStyle = texture;
-  ctx.fill(path);
-  ctx.restore();
   ctx.save();
   ctx.translate(gx, gy);
   ctx.rotate(pose.angle - pose.bend - flex);
@@ -111,15 +143,21 @@ function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand:
   ctx.stroke(kit.bevel);
   ctx.restore();
   ctx.clip(kit.fingers);
-  ctx.clip(kit.palms[hand], "evenodd");
   ctx.fillStyle = texture;
   ctx.fill(path);
   ctx.restore();
 }
 
+export function playDrumShoulders(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion) {
+  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross);
+  shoulder(ctx, kit, texture, 0, poses[0]);
+  shoulder(ctx, kit, texture, 1, poses[1]);
+}
+
 export function playDrums(ctx: Context, kit: Kit, texture: CanvasPattern, arms: Path2D[], motion: BandMotion) {
-  arm(ctx, kit, texture, arms[0], 0, motion);
-  arm(ctx, kit, texture, arms[1], 1, motion);
+  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross);
+  arm(ctx, kit, texture, arms[0], 0, poses[0]);
+  arm(ctx, kit, texture, arms[1], 1, poses[1]);
 }
 
 export function playCymbals(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion) {

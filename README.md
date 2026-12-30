@@ -467,6 +467,15 @@ Choose **The room → Calm** for a still stage, or switch off **Tour scenery**
 to play in the original club. See [World Tour graphics](docs/concert-graphics.md)
 for the visual cues and desktop test guide.
 
+### Watch the band
+
+In Studio, choose **Copper Wire → Expert → Watch the house**. With Tour
+scenery on, the **Band camera** menu replaces Overdrive during autoplay.
+Choose **Dex · Drums** for the fill into Double Time at 1:11. Switch to
+**Full band** to catch Jules and Sol at 1:20. **Highway** brings the note
+lanes back. The camera resets at the start of a new take. Scored play
+always keeps the highway.
+
 ## How it works
 
 - Pick a song from the setlist and a lineup of 1–4 players on drums, keys,
@@ -544,7 +553,11 @@ a moment, drag the timeline to scrub, or use the arrow keys to skip five
 seconds. Press **Esc** to go back to the results. **Play again** starts a
 fresh scored set.
 
-**Crowd view** or **C** switches between the band camera and a wide view
+Use **Band camera** to follow a musician or hold the whole band in frame.
+Choose **Director** to return to the usual replay shots. You can change
+views while paused and compare the same moment from each angle.
+
+**Crowd view** or **C** switches between your chosen camera and a wide view
 from the pit, even while paused. It is available with Tour scenery and
 the crowd turned on. **Finale** starts playback two beats before the last
 four beats of the current song. It follows tempo changes on imported MIDI

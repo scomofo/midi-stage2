@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Camera, Film, Pause, Play, RotateCcw, Sparkles, Star, Users, Volume2, VolumeX, X } from "lucide-react";
 import { finaleLeadIn } from "@/lib/midi-stage/curtain-call";
 import { MEMBERS } from "@/lib/midi-stage/bandmates";
+import type { BandView } from "@/lib/midi-stage/cinematic-stage";
+import { BandCamera } from "./band-camera";
 import { VENUES } from "@/lib/midi-stage/career";
 import { concertCut, cutAt, singleCut, type CutChapter, type FilmBacking } from "@/lib/midi-stage/concert-cut";
 import type { ConcertFilmData } from "@/lib/midi-stage/concert-film";
@@ -73,6 +75,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
   const [idle, setIdle] = useState(false);
   const [crowdView, setCrowdView] = useState(false);
   const pitCamera = useRef(false);
+  const [bandView, setBandView] = useState<BandView>();
+  const lens = useRef<BandView>(undefined);
   const hasCrowd = feel.tour !== false && feel.crowd >= .03;
   const lastActive = useRef(performance.now());
   const { chapters, soundtrack } = cut;
@@ -100,6 +104,14 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
     if (!hasCrowd) return;
     pitCamera.current = !pitCamera.current;
     setCrowdView(pitCamera.current);
+    transport.current?.redraw();
+  }
+
+  function selectLens(view?: BandView) {
+    pitCamera.current = false;
+    setCrowdView(false);
+    lens.current = view;
+    setBandView(view);
     transport.current?.redraw();
   }
 
@@ -132,6 +144,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       renderer.drawReplay({ ...base, ...frame, song: cue.chapter.song, speed: cue.chapter.take.speed,
         frameStamp: stamp,
         crowdView: pitCamera.current,
+        bandView: lens.current,
         solo: cue.bridge || state === "ended" ? undefined : frame.solo,
         status: running ? "playing" : "paused", reduced: motion.matches,
         applause: crowd && !motion.matches ? frame.applause : undefined,
@@ -150,7 +163,8 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       if (stamp - lastPaint >= 80 || position >= duration) {
         lastPaint = stamp;
         setTime(position);
-        if (stamp - lastActive.current > 3200 && !motion.matches && !dragging && !modal.querySelector("button:hover")) setIdle(true);
+        if (stamp - lastActive.current > 3200 && !motion.matches && !dragging
+          && !modal.querySelector("button:hover, select:hover, select:focus-visible")) setIdle(true);
       }
     }
     async function play(at: number) {
@@ -248,7 +262,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
       onKeyDown={e => {
         reveal();
         if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") e.preventDefault();
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLSelectElement) return;
         if (e.code === "KeyC" && hasCrowd) {
           e.preventDefault();
           if (!e.repeat) switchCamera();
@@ -269,6 +283,7 @@ function Viewer({ cut, film, players, volume, feel, onClose, loadBacking }: View
           <h2>{song.name}</h2>
         </div>
         <div className="replay-views">
+          {feel.tour !== false && <BandCamera replay view={bandView} crowd={crowdView} onChange={selectLens} />}
           {hasCrowd && <button type="button" aria-pressed={crowdView} title="Toggle crowd view (C)" aria-keyshortcuts="C"
             onClick={switchCamera}>
             <Camera size={18} aria-hidden="true" />Crowd view <kbd aria-hidden="true">C</kbd>

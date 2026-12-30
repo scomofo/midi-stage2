@@ -22,6 +22,8 @@ import {
 } from "lucide-react";
 import { RiffGuide } from "./riff-guide";
 import { OverdriveControl } from "@/components/stage/overdrive-control";
+import { BandCamera } from "./band-camera";
+import type { BandView } from "@/lib/midi-stage/cinematic-stage";
 import { ShowPoster } from "./show-poster";
 import { checkNewAchievements, tourMastery, encoreBlocker, encoreProgress, getTourProgress, loadCareerData, newCareer, saveCareerData, VENUES, ENCORES, type CareerData, type Achievement } from "@/lib/midi-stage/career";
 import { makeEncoreSongs } from "@/lib/midi-stage/encore-songs";
@@ -159,6 +161,7 @@ type Bag = {
   judges: Map<Instrument, Judge>;
   status: Status;
   demo: boolean;
+  bandView?: BandView;
   speed: number;
   difficulty: Difficulty;
   practice: PracticeSection | null;
@@ -304,6 +307,7 @@ export function StageApp() {
   const [songId, setSongId] = useState("open-stage");
   const [players, setPlayers] = useState<Player[]>(() => defaultPlayers());
   const [status, setStatus] = useState<Status>("ready");
+  const [demoView, setDemoView] = useState<BandView>();
   const [difficulty, setDifficulty] = useState<Difficulty>("standard");
   const [speed, setSpeed] = useState(1);
   const [practiceSelection, setPracticeSelection] = useState<{ songId: string; sectionId: string } | null>(null);
@@ -1101,6 +1105,8 @@ export function StageApp() {
         setLastPracticeTake(null);
       }
       b.demo = demo;
+      b.bandView = undefined;
+      setDemoView(undefined);
       // If audio setup is interrupted before a practice take starts, Resume
       // still owes the player its count-in rather than jumping to the notes.
       b.position = b.practice || live ? -(4 * 60 / b.song.bpm) : 0;
@@ -1869,6 +1875,7 @@ export function StageApp() {
         judges: b.judges,
         status: b.status,
         demo: b.demo,
+        bandView: b.demo ? b.bandView : undefined,
         speed: b.speed,
         t,
         now,
@@ -3202,7 +3209,15 @@ export function StageApp() {
                 <span><span aria-label="Remaining time">{formatTime(Math.max(0, stageSong.duration - elapsed) / speed)}</span> <small>remaining</small></span>
               </div>
             </div>
-            {firstGig ? (
+            {bag.current?.demo && feel.tour !== false && (status === "playing" || status === "paused") ? (
+              <div className="house-camera">
+                <div><strong>Band camera</strong><small>Autoplay · No score</small></div>
+                <BandCamera view={demoView} onChange={view => {
+                  if (bag.current?.demo) bag.current.bandView = view;
+                  setDemoView(view);
+                }} />
+              </div>
+            ) : firstGig ? (
               <RiffGuide riff={liveTrack ? decodeRiff(song.variation ?? null) ?? HOUSE_RIFF : houseRiff} section={currentSectionName} elapsed={elapsed}
                 bpm={song.bpm} running={status === "playing" && !countIn} />
             ) : <OverdriveControl charge={hud.overdriveMeter} active={hud.overdriveActive}

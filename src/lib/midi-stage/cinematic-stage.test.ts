@@ -42,6 +42,30 @@ describe("concert film", () => {
     }
   });
 
+  it("locks the chosen lens while the same song continues under it", () => {
+    for (const [w, h] of viewports) {
+      for (const bandView of [...INSTRUMENTS, "band"] as const) {
+        const { feature, ...shot } = replayFrame(w, h, { ...state, bandView });
+        assert.deepEqual(feature, replayFrame(w, h, state).feature);
+        assert.equal(shot.close, bandView !== "band");
+        for (const t of [0, 15, 45]) {
+          const still = replayFrame(w, h, { ...state, bandView, reduced: true, t });
+          assert.deepEqual(still, { ...shot, feature: undefined });
+        }
+        const { width, height, zoom, x, y } = shot;
+        assert.ok(x <= 0 && y <= 0 && x + width * zoom >= w && y + height * zoom >= h);
+        for (const id of bandView === "band" ? INSTRUMENTS : [bandView]) {
+          const mark = bandMark(width, height, id);
+          const cx = mark.center * zoom + x;
+          const floor = mark.floor * zoom + y;
+          const size = mark.size * zoom;
+          assert.ok(cx > 0 && cx < w && floor - size * (id === "drums" ? .77 : .85) > 0);
+          assert.ok(floor - size * .34 < h);
+        }
+      }
+    }
+  });
+
   it("parks for quiet modes, the club, Overdrive and the closing bar", () => {
     const wide = replayFrame(1280, 720, { ...state, t: 0 });
     for (const change of [{ reduced: true }, { feel: withPreset("calm") }, { tour: false },
