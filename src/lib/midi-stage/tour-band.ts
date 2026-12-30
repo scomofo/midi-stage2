@@ -10,6 +10,7 @@ import { LIVE_ID } from "./house-encore";
 import { clapMotion } from "./ovation";
 import { PERFORMER_CELLS } from "./performer-assets";
 import { paintPortrait } from "./performer-portrait";
+import { activeTorso, jointOffset, makeTorsoPanels, type TorsoTurn } from "./torso-turn";
 import type { DrawState } from "./renderer";
 import { tourColors } from "./tour-art";
 import type { Instrument, Song } from "./types";
@@ -25,8 +26,8 @@ const FIGURES = [
     feet: [245, 705, 468, 692],
     hip: [346, 375],
     neck: [352, 225],
-    head: "M296 116H432V245L392 240L370 233L342 228L324 218L297 226Z",
-    hairline: "M296 116H432V247L391 243L370 230L342 222L324 214L297 226Z",
+    head: "M296 116H432V245L392 240Q367 230 359 229L352 224L352 228Q342 222 337 215L326 214L297 226Z",
+    hairline: "M296 116H432V247L393 243L370 230L342 222L324 216L297 226Z",
     torso: "M238 105H502V351L422 364L391 369L290 374L238 361Z",
     base: "M0 371L266 363L450 355L768 353V768H0Z",
     arms: [],
@@ -53,8 +54,8 @@ const FIGURES = [
     feet: [209, 712, 471, 717],
     hip: [326, 423],
     neck: [327, 211],
-    head: "M240 91H416V213L385 228L374 225L368 230L355 215L346 211L336 209L308 229L299 236L296 229L279 238L282 222L275 227L281 207Q263 202 259 197L254 190L248 196L250 186L240 191Z",
-    hairline: "M240 91H416V200L382 210L350 197L328 202L302 216Q277 180 258 182L240 191Z",
+    head: "M240 91H416V227Q396 221 388 230L390 227Q374 233 365 218L364 223L357 208L352 203Q343 222 319 192L315 206Q313 217 306 220L309 214Q293 225 287 215L293 217Q276 209 281 199Q278 207 271 207L276 201Q265 206 261 197L267 199Q259 188 248 196L253 188L240 191Z",
+    hairline: "M240 91H416V239Q394 225 379 222Q358 215 350 214Q338 208 317 199L303 215Q280 189 264 196L240 201Z",
     torso: "M128 70H660V375L384 402L319 452L280 480H237V495H128Z",
     base: "M0 495H238V466H283L319 437L373 389L768 380V768H0Z",
     arms: ["M200 312 Q221 285 236 305 Q244 323 264 341 Q273 345 284 348 Q308 360 304 369 Q309 373 300 383 Q296 391 284 393 Q271 393 267 382 Q259 377 252 362 L244 355 Q206 331 200 312Z"],
@@ -65,13 +66,36 @@ const FIGURES = [
     feet: [182, 704, 431, 714],
     hip: [303, 421],
     neck: [307, 188],
-    head: "M272 85H387V192L345 197Q343 205 332 203Q323 201 303 181L291 168H272Z",
-    hairline: "M272 85H387V193L344 198L334 198L321 189L298 165Q290 158 287 165L272 168Z",
+    head: "M272 85H387V195L345 197Q343 205 332 203Q323 202 306 185L303 181L304 168Q296 169 291 158Q287 151 272 158Z",
+    hairline: "M272 85H387V193L348 197L338 207L330 205Q305 188 300 168Q291 164 287 159L272 168Z",
     torso: "M125 70H669V369L374 394L372 424L302 430Q232 520 182 433H125Z",
     base: "M0 535H185L201 505L204 468H234Q256 463 270 444L298 422L344 416L386 370L768 383V768H0Z",
     arms: ["M177 329 Q192 303 210 314 Q216 326 223 331 Q228 340 237 346 Q250 371 246 380 Q244 385 239 385 Q235 392 222 390 L218 387 Q211 390 207 375 Q201 362 200 347Z"],
   },
 ] as const;
+
+// Extend the original neck, collar and roots under the jaw. A turned
+// head exposes the opposite side of the face cut. All samples use the
+// same atlas exposure as the surrounding shirt and skin.
+type Patch = readonly [path: string, fromX: number, fromY: number,
+  toX: number, toY: number, scaleX: number, scaleY: number, shade?: number];
+const patches: Record<Instrument, Patch[]> = {
+  drums: [
+    ["M398 271Q403 244 445 265L448 290L404 289Z", 398, 294, 398, 271, 1, 1],
+    ["M364 242Q378 230 388 231Q407 235 406 268L387 282L365 269Z", 364, 247, 364, 231, 1.55, 1.45, .34],
+  ],
+  keys: [
+    ["M332 223Q343 199 360 211Q366 215 366 230L358 233Z", 332, 222, 332, 210, 1.1, 2],
+  ],
+  guitar: [
+    ["M262 199Q314 155 354 187Q368 196 367 204Q383 208 381 219Q387 220 387 228Q383 223 380 224L376 227Q366 222 361 225Q354 227 348 218L310 215L279 210Z", 266, 185, 262, 178, 3, 1.5, .38],
+    ["M313 208L316 186Q330 181 341 192L339 210L321 217Z", 316, 205, 312, 181, 1.25, 2.7, .21],
+  ],
+  bass: [
+    ["M311 192Q328 188 346 198L353 213L316 216Z", 311, 213, 311, 192, 1, 1],
+    ["M286 170Q292 131 320 146Q320 184 327 199L307 203Z", 289, 166, 286, 138, 2.1, 2, .37],
+  ],
+};
 
 function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasElement) {
   return FIGURES.map((figure) => {
@@ -85,8 +109,7 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
     const body = new Path2D();
     body.rect(0, 0, 768, 768);
     // Retain a few pixels of collar beneath the rotating head.
-    if ("hairline" in figure) body.addPath(new Path2D(figure.hairline));
-    else body.addPath(head, new DOMMatrix().translate(0, -6));
+    body.addPath(new Path2D(figure.hairline));
     const hands = figure.id === "keys" ? makeKeyboardHands() : undefined;
     const kit = figure.id === "drums" ? makeDrumKit(ctx) : undefined;
     const fret = figure.id === "guitar" || figure.id === "bass" ? makeFretHand(figure.id) : undefined;
@@ -108,7 +131,11 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
       noSleeve = new Path2D(sleeve);
       noSleeve.rect(0, 0, 768, 768);
     }
-    return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, bridge, legs };
+    const panels = makeTorsoPanels(figure.id);
+    const collar = patches[figure.id].map(([d, x, y, u, v, scaleX, scaleY, shade]) => ({
+      cut: new Path2D(d), x: u - x * scaleX, y: v - y * scaleY, scaleX, scaleY, shade,
+    }));
+    return { texture, base, torso, head, body, arms, hands, kit, fret, noSticks, sleeve, noSleeve, bridge, legs, panels, collar };
   });
 }
 
@@ -252,14 +279,14 @@ function playBridge(ctx: Context, rig: Rig, bass: boolean) {
   ctx.restore();
 }
 
-function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
+function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?: TorsoTurn) {
   const { follow, swing, feature, move } = motion;
   switch (id) {
     case "drums":
       playDrums(ctx, rig.kit!, rig.texture!, rig.arms, motion);
       break;
     case "keys":
-      playKeyboardHands(ctx, rig.hands!, rig.texture!, motion);
+      playKeyboardHands(ctx, rig.hands!, rig.texture!, motion, turn);
       break;
     case "guitar":
     case "bass": {
@@ -271,6 +298,10 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion) {
         const angle = move.sweep * Math.PI * 2;
         const shoulder = 0.76 * (1 - Math.cos(angle));
         ctx.save();
+        if (turn) {
+          const shift = jointOffset(turn, 250, 222);
+          ctx.translate(shift.x, shift.y);
+        }
         pivot(ctx, 250, 222, shoulder);
         ctx.save();
         ctx.clip(rig.body, "evenodd");
@@ -443,6 +474,71 @@ function bassCable(ctx: Context, motion: BandMotion) {
   ctx.restore();
 }
 
+function paintShirt(ctx: Context, pose: Rig, raised: boolean, base = false) {
+  if (!base) for (const patch of pose.collar) {
+    ctx.save();
+    ctx.clip(patch.cut);
+    ctx.translate(patch.x, patch.y);
+    ctx.scale(patch.scaleX, patch.scaleY);
+    ctx.fillStyle = pose.texture!;
+    ctx.fillRect(0, 0, 768, 768);
+    if (patch.shade) {
+      ctx.fillStyle = `rgba(61, 12, 0, ${patch.shade})`;
+      ctx.fillRect(0, 0, 768, 768);
+    }
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.clip(pose.body, "evenodd");
+  if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
+  if (pose.kit) ctx.clip(pose.kit.noSleeves, "evenodd");
+  if (pose.noSticks) ctx.clip(pose.noSticks, "evenodd");
+  if (pose.noSleeve && raised) {
+    // The lifted sleeve reveals the side of the black shirt.
+    ctx.fillStyle = "#221f20";
+    ctx.fillRect(244, 217, 21, 107);
+    ctx.clip(pose.noSleeve, "evenodd");
+  }
+  ctx.fillStyle = pose.texture!;
+  ctx.fill(pose.torso);
+  ctx.restore();
+}
+
+// Print the overlapping collar and shirt stencils once per lighting
+// exposure. Keep the hands and instruments on their original planes.
+function paintTurn(ctx: Context, pose: Rig, turn: TorsoTurn, raised: boolean) {
+  const panels = pose.panels;
+  const { base, edge, top } = panels;
+  let print = raised ? panels.lifted : panels.rest;
+  if (!print) {
+    print = document.createElement("canvas");
+    print.width = turn.radius * 2;
+    print.height = turn.anchor - top;
+    const ink = print.getContext("2d");
+    if (!ink) return paintShirt(ctx, pose, raised);
+    ink.translate(-edge, -top);
+    paintShirt(ink, pose, raised);
+    if (raised) panels.lifted = print;
+    else panels.rest = print;
+  }
+  ctx.save();
+  ctx.clip(base, "evenodd");
+  paintShirt(ctx, pose, raised, true);
+  ctx.restore();
+  for (const side of ["left", "right"] as const) {
+    ctx.save();
+    ctx.transform(...turn[side].sleeve);
+    ctx.clip(panels[side].arm);
+    ctx.drawImage(print, edge, top);
+    ctx.restore();
+    ctx.save();
+    ctx.transform(...turn[side].shoulder);
+    ctx.clip(panels[side].chest);
+    ctx.drawImage(print, edge, top);
+    ctx.restore();
+  }
+}
+
 function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: Rig, motion: BandMotion | null) {
   const cell = atlas.naturalWidth / 2;
   const [col, row] = PERFORMER_CELLS[figure.id];
@@ -468,56 +564,21 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     }
     if (pose.kit) ctx.translate(0, motion.chest);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
-    if (pose.kit) {
-      // Complete the shirt collar and neck independently under the jaw.
-      // A raised chin exposes both edges of the original portrait cut.
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(398, 271);
-      ctx.quadraticCurveTo(403, 244, 445, 265);
-      ctx.lineTo(448, 290);
-      ctx.lineTo(404, 289);
-      ctx.clip();
-      ctx.translate(0, -23);
-      ctx.fillStyle = pose.texture;
-      ctx.fillRect(398, 270, 54, 45);
-      ctx.restore();
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(364, 242);
-      ctx.quadraticCurveTo(378, 230, 388, 231);
-      ctx.quadraticCurveTo(409, 235, 409, 268);
-      ctx.lineTo(387, 282);
-      ctx.lineTo(365, 269);
-      const shade = ctx.createLinearGradient(389, 244, 405, 267);
-      shade.addColorStop(0, "#bd693b");
-      shade.addColorStop(0.45, "#d88750");
-      shade.addColorStop(1, "#843c18");
-      ctx.fillStyle = shade;
-      ctx.fill();
-      ctx.restore();
-    }
+    const twist = activeTorso(figure.id, motion.twist);
+    const raised = !!motion.move && motion.move.sweep > 0 && motion.move.sweep < 1;
+    if (twist) paintTurn(ctx, pose, twist, raised);
+    else paintShirt(ctx, pose, raised);
+    if (pose.kit) playDrumShoulders(ctx, pose.kit, pose.texture, motion, twist);
     ctx.save();
-    ctx.clip(pose.body, "evenodd");
-    if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
-    if (pose.kit) ctx.clip(pose.kit.noSleeves, "evenodd");
-    if (pose.noSticks) ctx.clip(pose.noSticks, "evenodd");
-    if (pose.noSleeve && motion.move && motion.move.sweep > 0 && motion.move.sweep < 1) {
-      // The lifted sleeve reveals the side of the black shirt.
-      ctx.fillStyle = "#221f20";
-      ctx.fillRect(244, 217, 21, 107);
-      ctx.clip(pose.noSleeve, "evenodd");
+    if (twist) {
+      const neck = jointOffset(twist, figure.neck[0], figure.neck[1]);
+      ctx.translate(neck.x, neck.y);
     }
-    ctx.fillStyle = pose.texture;
-    ctx.fill(pose.torso);
-    ctx.restore();
-    if (pose.kit) playDrumShoulders(ctx, pose.kit, pose.texture, motion);
-    ctx.save();
     ctx.translate(0, motion.headY);
     pivot(ctx, figure.neck[0], figure.neck[1], motion.nod);
-    paintPortrait(ctx, figure.id, pose.head, pose.texture, motion.portrait);
+    paintPortrait(ctx, figure.id, pose.head, pose.texture, motion.portrait, motion.turn);
     ctx.restore();
-    play(ctx, pose, figure.id, motion);
+    play(ctx, pose, figure.id, motion, twist);
     ctx.restore();
     if (pose.kit) playCymbals(ctx, pose.kit, pose.texture, motion);
   }
@@ -535,12 +596,14 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     const actor = figure.id;
     if (actor !== id && actor !== partner) continue;
     const move = signaturePose(actor, cue, t, 1, 100);
+    const turn = duo ? (actor === id ? 1 : -1 / .78) * (move?.light ?? 0) : 0;
     const motion: BandMotion = {
+      turn, twist: turn * .8,
       move, lean: move?.lean ?? 0, dip: move?.dip ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0, headY: 0, chest: 0, drumPose: undefined,
-      portrait: { time: t, beat, look: duo ? (actor === id ? 1 : -1) * (move?.light ?? 0) : 0,
+      portrait: { time: t, beat, look: turn, audience: 0,
         expression: move?.light ?? 0, lag: (move?.nod ?? 0) * 2 },
       shift: move?.shift ?? 0, sink: 0,
     };

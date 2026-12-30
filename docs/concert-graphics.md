@@ -164,10 +164,17 @@ A practice section starts with the same lighting cue as the full song.
   forearm when solving for stick contact. Each side settles independently.
 - **Faces and cues.** At section changes and four-bar turns, the band
   checks for an active part and another part about to enter. One player
-  glances over before the other answers. Their eyes, head movement and
-  hair follow song time. These cues never trigger notes. A rhythm-only
-  chart and a single active instrument have no partner cues. The faces
-  retain the three-quarter angle of the painted artwork.
+  glances over before the other answers. The eyes lead, then the head
+  turns and the shoulders follow. The shoulders settle last. The turns
+  follow song time and never trigger notes. A rhythm-only chart and a
+  single active instrument have no partner cues.
+- **Head and torso rotation.** Each painted head has its own cheek,
+  brow and jaw measurements. The renderer projects the face through a
+  front view, caches the intermediate angles and uses the same curves
+  for the eyelids. Each torso pivots from the waist. The arm geometry
+  follows the new shoulder positions while the kit and keys stay put.
+  During an earned ovation the featured player looks toward the crowd
+  on the middle two claps. A duet takes priority over the crowd.
 - **Camera.** With Tour scenery on, Watch the house offers Highway,
   Full band and one camera per musician. Replay offers Director in place
   of Highway. Selecting a performer holds the shot through transitions.

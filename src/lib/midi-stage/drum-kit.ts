@@ -1,5 +1,6 @@
 import type { BandMotion } from "./band-motion";
 import { DrumPerformance, drumPivots } from "./drum-performance";
+import { jointOffset, type TorsoTurn } from "./torso-turn";
 
 type Context = CanvasRenderingContext2D;
 
@@ -78,7 +79,7 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
 
 type Arm = ReturnType<DrumPerformance["pose"]>[number];
 
-function shoulder(ctx: Context, kit: Kit, texture: CanvasPattern, hand: number, pose: Arm) {
+function shoulder(ctx: Context, kit: Kit, texture: CanvasPattern, hand: number, pose: Arm, turn?: TorsoTurn) {
   const { sx, sy } = drumPivots[hand];
   const { shoulderX, shoulderY } = pose;
   const joint = kit.joints[hand];
@@ -87,7 +88,9 @@ function shoulder(ctx: Context, kit: Kit, texture: CanvasPattern, hand: number, 
   // follows the shoulder seam, with the original creases and shadows.
   ctx.save();
   const slope = (joint.seam - joint.armpit) / (340 - 268);
-  const u = shoulderX / (sx - joint.seam), v = shoulderY / (sx - joint.seam);
+  const shift = turn ? jointOffset(turn, sx, sy) : { x: 0, y: 0 };
+  if (turn) ctx.transform(...(hand ? turn.right : turn.left).shoulder);
+  const u = (shoulderX - shift.x) / (sx - joint.seam), v = (shoulderY - shift.y) / (sx - joint.seam);
   const start = joint.seam + 268 * slope;
   ctx.transform(1 + u, v, slope * u, 1 + slope * v, -start * u, -start * v);
   ctx.fillStyle = texture;
@@ -148,14 +151,14 @@ function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand:
   ctx.restore();
 }
 
-export function playDrumShoulders(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion) {
-  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross);
-  shoulder(ctx, kit, texture, 0, poses[0]);
-  shoulder(ctx, kit, texture, 1, poses[1]);
+export function playDrumShoulders(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion, turn?: TorsoTurn) {
+  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross, motion.chest, motion.twist);
+  shoulder(ctx, kit, texture, 0, poses[0], turn);
+  shoulder(ctx, kit, texture, 1, poses[1], turn);
 }
 
 export function playDrums(ctx: Context, kit: Kit, texture: CanvasPattern, arms: Path2D[], motion: BandMotion) {
-  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross);
+  const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross, motion.chest, motion.twist);
   arm(ctx, kit, texture, arms[0], 0, poses[0]);
   arm(ctx, kit, texture, arms[1], 1, poses[1]);
 }

@@ -132,6 +132,10 @@ export class PlayingBody {
     // different players pick out different bar lines, mostly when active.
     const accent = .09 + .62 * presence * ease((gaze + 1) / 2);
     const lag = (this.head - this.trailing) * 1.7;
-    return { lean, nod, headY, chest, shift, sink, accent, lag };
+    // Carry a heavy reach through the ribcage and then let it settle.
+    // String players open the picking shoulder as they change stance.
+    const twist = (id === "drums" ? .64 : .39) * aim + .19 * torso * (.8 * energy + .45 * sustain)
+      + (id === "guitar" ? -.32 : id === "bass" ? .24 : .08) * push;
+    return { lean, nod, headY, chest, shift, sink, accent, lag, twist };
   }
 }

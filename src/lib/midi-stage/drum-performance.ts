@@ -1,3 +1,5 @@
+import { activeTorso, jointOffset, type TorsoTurn } from "./torso-turn";
+
 // Shoulder, elbow and grip landmarks in the 768px atlas cell. The same
 // chain drives both the moving sleeve and the stick's contact solve.
 export const drumPivots = [
@@ -98,7 +100,7 @@ function strike(hit: Hit, lean: number, chest: number, contact: ReturnType<typeo
   return { bend, angle, length: Math.hypot(dx, dy) };
 }
 
-function stroke(hit: Hit, lean: number, feature: number, chest: number): Arm {
+function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: { x: number; y: number }): Arm {
   const { age, power, offset, voice } = hit;
   const drum = kit[voice];
   const reach = reaches[voice];
@@ -125,7 +127,7 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number): Arm {
   const sx = reach.x + offset * power * 1.6;
   const sy = reach.y + weight * 2;
   const roll = reach.roll + 0.022 * offset * power;
-  const contact = upperArm(drum.hand, sx, sy, roll);
+  const contact = upperArm(drum.hand, sx + shift.x, sy + shift.y, roll);
   const shoulder = upperArm(drum.hand,
     sx + side * (3 * lift - 4 * carry),
     sy - 10 * lift,
@@ -136,8 +138,10 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number): Arm {
   return { ...shoulder, bend: pose.bend + drum.lift * arm, angle: pose.angle + drum.arc * wrist, length: pose.length };
 }
 
-function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number): Arm {
+function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number, turn?: TorsoTurn): Arm {
   const { last, next } = window;
+  const { sx, sy } = drumPivots[hand];
+  const shift = turn ? jointOffset(turn, sx, sy) : { x: 0, y: 0 };
   // Hover over the hat and snare between phrases. Short gaps flow from
   // the previous rebound straight into the next stroke without resetting.
   const ready: Arm = hand
@@ -154,12 +158,12 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   }
   if (last) {
     const release = 0.24 + last.power * 0.16;
-    pose = mix(hand, stroke(last, lean, feature, chest), pose, ease((last.age - 0.075) / release));
+    pose = mix(hand, stroke(last, lean, feature, chest, shift), pose, ease((last.age - 0.075) / release));
   }
   if (next) {
     const lead = Math.min(kit[next.voice].lead, last ? last.age - next.age : Infinity);
     const travel = ease((1 + next.age / lead) * 1.43);
-    pose = mix(hand, pose, stroke(next, lean, feature, chest), travel);
+    pose = mix(hand, pose, stroke(next, lean, feature, chest, shift), travel);
   }
   if (cross) {
     // The band book and stage share the same crossed-stick salute.
@@ -169,6 +173,12 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
     // Gather the sticks before the flourish, even mid-ride.
     pose = mix(hand, mix(hand, pose, ready, ease(cross * 3)), salute, cross);
   }
+  // The whole arm follows the projected shoulder. Solve the tip above
+  // with this same shift to keep each target still throughout a turn.
+  pose.shoulderX += shift.x;
+  pose.shoulderY += shift.y;
+  pose.x += shift.x;
+  pose.y += shift.y;
   return pose;
 }
 
@@ -187,7 +197,7 @@ export class DrumPerformance {
     this.hits.push({ age, voice, power, offset, force });
   }
 
-  pose(lean: number, feature: number, cross = 0, chest = 0): [Arm, Arm] {
+  pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0): [Arm, Arm] {
     const hands: [Window, Window] = [{}, {}];
     let ride = 0;
     for (const hit of this.hits) {
@@ -208,6 +218,7 @@ export class DrumPerformance {
         (current.age === age && current.voice !== "ride" && current.voice !== "hat"))) continue;
       hand[side] = share ? { ...hit, voice: "inside" } : hit;
     }
-    return [sample(0, hands[0], lean, feature, cross, ride, chest), sample(1, hands[1], lean, feature, cross, ride, chest)];
+    const turn = activeTorso("drums", twist);
+    return [sample(0, hands[0], lean, feature, cross, ride, chest, turn), sample(1, hands[1], lean, feature, cross, ride, chest, turn)];
   }
 }

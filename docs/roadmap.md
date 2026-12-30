@@ -20,6 +20,7 @@
 | 14 | Take Your Tour With You. Offline backups for imported songs and performances | Implemented for desktop, cross-device playtest pending |
 | 14a | Band animation. Independent drum strokes and phrasing for all four players | Implemented for desktop, musician feedback pending |
 | 15 | Soundcheck. Shoulder movement, facial expression, cues between musicians and selectable cameras | Implemented for desktop, musician feedback pending |
+| 16 | In Concert. Head turns, torso rotation and a look toward the audience | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -259,3 +260,17 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
 - Ask a drummer to compare the two takes at normal speed. Record which
   hits feel stiff and where a stick seems to miss the drum. Check the
   results on an ordinary laptop before deciding how much motion to add.
+
+## 16. In Concert
+
+- Compare Copper Wire on Expert with Soundcheck at `c46777f`. Use
+  Watch the house and Full band at normal speed. At 1:11, see whether
+  a viewer can tell who Dex is cueing. Follow Jules and Sol at 1:20
+  and Mira and Dex at 1:29. Ask which exchange felt most natural.
+- Watch Dex close up. His gaze should lead his shoulders and his sticks
+  should reach the same surfaces throughout the turn. Check Mira's
+  fingertips on sustained chords and watch the collar and curls as
+  Jules turns back. Scrub the same moment in a scored replay.
+- Earn the four claps in a scored take. Check that the featured player
+  looks up on the middle two claps and returns by the fourth. Repeat
+  with reduced motion to check that the poses stay still.

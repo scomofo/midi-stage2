@@ -354,7 +354,18 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const free = 1 - (move?.light ?? 0);
   const drive = live ? (1 + feature * 0.32) * free : 0;
   const exchange = live ? exchangeAt(state.song, state.t, state.speed, id) : undefined;
-  const turn = (exchange?.bend ?? 0) * free;
+  const bend = (exchange?.bend ?? 0) * free;
+  const partner = state.signature?.id === id ? state.signature.partner : state.signature?.id;
+  const glance = partner ? Math.sign(stageOrder[partner] - stageOrder[id]) : 0;
+  // Only the musician who earned the claps looks out to the audience.
+  // Let the first clap land before looking up and return on the fourth.
+  const claps = live && !state.demo && state.ovation?.id === id ? state.ovation.beats : null;
+  const audience = claps ? ease((state.t - claps[0]) / Math.max(.01, claps[1] - claps[0]))
+    * ease((claps[3] - state.t) / Math.max(.01, claps[3] - claps[2])) : 0;
+  const signature = glance && move ? Math.min(1, move.light / (state.signature?.partner === id ? .78 : 1)) : 0;
+  const turn = ((exchange?.turn ?? 0) * (1 - audience) - .5 * audience) * (1 - signature) + glance * signature;
+  const twist = clamp(rhythm.twist * drive + .82 * (exchange?.twist ?? 0) * free * (1 - audience)
+    + .63 * glance * (move?.light ?? 0) - .32 * audience * free, -1, 1);
   const strings = id === "guitar" || id === "bass";
   // Section changes and the opening count keep their ensemble cue.
   // Let the individual player's phrasing shape the quieter bar lines.
@@ -364,27 +375,28 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const pose = live ? downbeat(state, id, cue) : { lean: 0, nod: 0, dip: 0 };
   const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
   const lean = clamp(rhythm.lean * drive + (response.lean + pose.lean) * free
-    + (strings ? .096 : .052) * turn, -limit, limit) + (move?.lean ?? 0);
+    + (strings ? .096 : .052) * bend, -limit, limit) + (move?.lean ?? 0);
   const dip = (move?.dip ?? 0) + pose.dip * free;
-  const shift = clamp(rhythm.shift * drive + (strings ? 19 * turn : 0), -30, 30) + (move?.shift ?? 0);
+  const shift = clamp(rhythm.shift * drive + (strings ? 19 * bend : 0), -30, 30) + (move?.shift ?? 0);
   const sink = rhythm.sink * drive;
-  const headY = clamp(rhythm.headY * drive - 2.8 * Math.abs(turn), -3, 7);
+  const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn), -4, 7);
   const chest = rhythm.chest * drive;
-  const nod = clamp(drive * rhythm.nod
+  // The same dip into a note rotates in the opposite direction when
+  // the musician is facing left. Keep roll out of the front view.
+  const nod = (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
     + (response.nod + pose.nod + (exchange?.nod ?? 0)) * free + (move?.nod ?? 0), -0.41, 0.35);
   // A signature temporarily takes precedence over a charted exchange.
-  const partner = state.signature?.id === id ? state.signature.partner : state.signature?.id;
-  const glance = partner ? Math.sign(stageOrder[partner] - stageOrder[id]) : 0;
   const portrait = live ? {
     time: beat * 60 / clamp(state.song.bpm, 70, 170), beat,
-    look: (exchange?.look ?? 0) * free + glance * (move?.light ?? 0),
-    expression: clamp((exchange?.expression ?? 0) * free + .74 * (move?.light ?? 0) + .42 * feature, 0, 1),
+    look: (exchange?.look ?? 0) * (1 - audience) * free + glance * (move?.light ?? 0),
+    audience: audience * free,
+    expression: clamp(((exchange?.expression ?? 0) + .74 * audience) * free + .74 * (move?.light ?? 0) + .42 * feature, 0, 1),
     lag: clamp((rhythm.lag + (exchange?.lag ?? 0) + 1.7 * (pose.nod + response.nod)) * free
       + (move?.nod ?? 0) * 2.4, -1, 1),
   } : null;
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
-    travelL: handL.travel(), travelR: handR.travel(), drumPose: drums?.pose(lean, feature, move?.cross, chest),
-    portrait,
+    travelL: handL.travel(), travelR: handR.travel(), drumPose: drums?.pose(lean, feature, move?.cross, chest, twist),
+    portrait, turn, twist,
     impact, held, follow, feature, move };
 }
 

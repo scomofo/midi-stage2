@@ -1,10 +1,12 @@
 import type { Instrument } from "./types";
+import { orientHead, turnedEyes } from "./head-turn";
 
 export type PortraitMotion = {
   time: number;
   beat: number;
   look: number;
   expression: number;
+  audience?: number;
   lag: number;
 };
 
@@ -38,7 +40,7 @@ export function expressionAt(id: Instrument, motion: PortraitMotion) {
   const instrument = ease((cycle - 7.8) / .4) * ease((9.45 - cycle) / .33);
   // Avoid interrupting a short exchange with a blink. A player can
   // briefly look along their own instrument between those exchanges.
-  const focus = .64 * glance + .21 * effort + .38 * instrument * (1 - glance);
+  const focus = .64 * glance + .21 * effort + (.5 * (motion.audience ?? 0) + .38 * instrument) * (1 - glance);
   const breath = (beat + offset) % 9;
   const exhale = ease((breath - 6.9) / .43) * ease((8.64 - breath) / .9);
   return {
@@ -185,9 +187,22 @@ function makeHair(id: Instrument) {
 
 const hair = new WeakMap<Path2D, ReturnType<typeof makeHair>>();
 
-export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, texture: CanvasPattern, motion: PortraitMotion | null) {
+export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, texture: CanvasPattern, motion: PortraitMotion | null, turn = 0) {
   ctx.fillStyle = texture;
   if (!motion) return ctx.fill(head);
+  if (turn) {
+    ctx.save();
+    const turned = orientHead(ctx, id, head, texture, turn);
+    const local = turn < -.5 ? { ...motion, look: -motion.look, lag: -motion.lag } : motion;
+    if (turned) {
+      const pose = expressionAt(id, local);
+      if (pose.open > .06) eyesAt(ctx, turnedEyes(id, turn, faces[id].eyes[0]), pose);
+    } else paintFace(ctx, id, head, local);
+    ctx.restore();
+  } else paintFace(ctx, id, head, motion);
+}
+
+function paintFace(ctx: Context, id: Instrument, head: Path2D, motion: PortraitMotion) {
   const pose = expressionAt(id, motion);
   if (locks[id].length && Math.abs(pose.trail) > .002) {
     let rig = hair.get(head);

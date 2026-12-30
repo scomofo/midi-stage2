@@ -7,10 +7,10 @@ import { withPreset } from "./feel.ts";
 
 type Arms = ReturnType<DrumPerformance["pose"]>;
 
-function play(age: number, pitches: number[], strength = 1, lean = 0, count = 1, chest = 0) {
+function play(age: number, pitches: number[], strength = 1, lean = 0, count = 1, chest = 0, twist = 0) {
   const drums = new DrumPerformance();
   for (const pitch of pitches) drums.note(age, pitch, count, 1, strength);
-  return drums.pose(lean, 0, 0, chest);
+  return drums.pose(lean, 0, 0, chest, twist);
 }
 
 // Forward-transform the painted grip and tip into the stationary kit's plane.
@@ -41,6 +41,24 @@ describe("Dex's sticks", () => {
         assert.ok(Math.abs(left.x - lx) <= 3 && Math.abs(left.y - ly) < 0.001);
         assert.ok(Math.abs(right.x - rx) <= 3 && Math.abs(right.y - ry) < 0.001);
         assert.deepEqual(arms, play(0, [...pitches].reverse(), 1, lean, 1, chest));
+      }
+    }
+  });
+
+  it("counter-rotates the shoulders without moving either stick off the kit", () => {
+    for (const lean of [-.075, .075]) {
+      for (const pitches of [[42, 38], [38, 51], [41, 48], [49, 38]]) {
+        const chest = 13;
+        const facing = play(0, pitches, 1, lean, 1, chest);
+        for (const twist of [-1, -.49, .49, 1]) {
+          const turned = play(0, pitches, 1, lean, 1, chest, twist);
+          for (const hand of [0, 1] as const) {
+            const dy = turned[hand].shoulderY - facing[hand].shoulderY;
+            assert.ok(dy * twist * (hand ? -1 : 1) > 0);
+            const a = tip(facing, hand, lean, chest), b = tip(turned, hand, lean, chest);
+            assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1e-8);
+          }
+        }
       }
     }
   });

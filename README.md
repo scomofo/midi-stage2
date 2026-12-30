@@ -471,8 +471,10 @@ for the visual cues and desktop test guide.
 
 In Studio, choose **Copper Wire → Expert → Watch the house**. With Tour
 scenery on, the **Band camera** menu replaces Overdrive during autoplay.
-Choose **Dex · Drums** for the fill into Double Time at 1:11. Switch to
-**Full band** to catch Jules and Sol at 1:20. **Highway** brings the note
+Choose **Full band** to see Dex cue Jules into Double Time at 1:11.
+Watch Jules turn toward Sol at 1:20. Switch to **Dex · Drums** at 1:27
+to catch Dex looking across the kit toward Mira as he plays the next
+entrance. **Highway** brings the note
 lanes back. The camera resets at the start of a new take. Scored play
 always keeps the highway.
 

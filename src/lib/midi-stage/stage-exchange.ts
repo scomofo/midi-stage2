@@ -103,12 +103,17 @@ export function exchangeAt(song: Song, time: number, speed: number, id: Instrume
   const arc = (a: number, b: number, c: number, d: number) =>
     ease((phase - a) / (b - a)) * ease((d - phase) / (d - c));
   const eyes = reply ? arc(-1.25, -.67, .2, 1.44) : arc(-2.17, -1.46, -.42, .64);
+  // The gaze lands first. Give a turn across the stage enough time to
+  // pass through the front view, then unwind the shoulders last.
+  const face = reply ? arc(-1.18, -.43, .34, 1.43) : arc(-2.03, -1.22, -.24, .73);
+  const chest = reply ? arc(-.85, -.03, .48, 1.78) : arc(-1.71, -.74, -.19, 1.14);
   const turn = reply ? arc(-1.04, -.32, .44, 1.82) : arc(-1.91, -.85, -.22, 1.06);
   const lift = reply ? arc(-.96, -.38, -.28, .19) : arc(-1.85, -1.06, -.72, -.08);
   const nod = reply ? arc(-.08, .36, .45, 1.06) : arc(-.72, -.28, -.2, .32);
   const settle = reply ? arc(.37, .97, 1.13, 2.11) : arc(-.05, .52, .62, 1.48);
-  if (!eyes && !turn && !settle) return;
+  if (!eyes && !turn && !settle && !face && !chest) return;
   return { other, look: direction * eyes * strength, expression: (.73 * turn + .22 * settle) * strength,
+    turn: direction * face, twist: direction * chest * strength,
     bend: direction * turn * strength, nod: strength * (-.29 * lift + .145 * nod - .09 * settle),
     lag: strength * (.81 * nod - .52 * lift - .36 * settle) };
 }

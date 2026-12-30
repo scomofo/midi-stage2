@@ -1,4 +1,5 @@
 import type { BandMotion } from "./band-motion";
+import { jointOffset, type TorsoTurn } from "./torso-turn";
 
 type Context = CanvasRenderingContext2D;
 
@@ -46,11 +47,13 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
 // Solve the elbow in the keyboard's frame. She can lean into a phrase
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
-  flourish: number, feature: number, rebound: number) {
+  flourish: number, feature: number, rebound: number, turn?: TorsoTurn) {
   const raised = 1 - Math.min(1, press * 1.25);
   const low = a.sx < 346;
-  const sx = 346 + (a.sx - 346) * Math.cos(lean) - (a.sy - 375) * Math.sin(lean);
-  const sy = 375 + (a.sx - 346) * Math.sin(lean) + (a.sy - 375) * Math.cos(lean);
+  const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
+  const px = a.sx + shift.x - 346, py = a.sy + shift.y - 375;
+  const sx = 346 + px * Math.cos(lean) - py * Math.sin(lean);
+  const sy = 375 + px * Math.sin(lean) + py * Math.cos(lean);
   // Intersect the sloping keyboard with the arm's reach circle. Leave a
   // little bend at full extension instead of lifting a finger off its key.
   const slope = 0.056;
@@ -94,7 +97,7 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.restore();
 }
 
-export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPattern, motion: BandMotion) {
+export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPattern, motion: BandMotion, turn?: TorsoTurn) {
   const { travelL, travelR, left, right, lean, move, feature } = motion;
   ctx.save();
   ctx.fillStyle = texture;
@@ -104,9 +107,15 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.fillStyle = "#211c18";
   ctx.fillRect(304, 367, 66, 11);
   pivot(ctx, 346, 375, lean);
+  // The shoulder turns above the belt. Keep the fabric beneath the
+  // forearm in the waist frame even when she twists toward the bass.
+  ctx.save();
+  if (turn) ctx.transform(...turn.left.shoulder);
   ctx.fillStyle = texture;
   ctx.clip(hands.cuts[0]);
   ctx.fill(hands.capL);
+  ctx.restore();
+  ctx.clip(hands.cuts[0]);
   ctx.clip(hands.shirt);
   ctx.fillStyle = "#1f1916";
   ctx.fillRect(288, 278, 87, 100);
@@ -127,6 +136,7 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.fillRect(290, 337, 85, 42);
   ctx.restore();
   ctx.save();
+  if (turn) ctx.transform(...turn.right.shoulder);
   ctx.clip(hands.cuts[1]);
   ctx.fill(hands.capR);
   ctx.restore();
@@ -143,7 +153,7 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.fill(hands.keybed);
   ctx.restore();
 
-  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR);
-  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL);
+  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR, turn);
+  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL, turn);
   ctx.restore();
 }
