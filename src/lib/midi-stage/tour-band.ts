@@ -463,6 +463,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
       playLegs(ctx, pose, motion.shift, drop);
       ctx.translate(motion.shift, drop);
     }
+    if (pose.kit) ctx.translate(0, motion.chest);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     ctx.save();
     ctx.clip(pose.body, "evenodd");
@@ -478,6 +479,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     ctx.fill(pose.torso);
     ctx.restore();
     ctx.save();
+    ctx.translate(0, motion.headY);
     pivot(ctx, figure.neck[0], figure.neck[1], motion.nod);
     ctx.fillStyle = pose.texture;
     ctx.fill(pose.head);
@@ -504,7 +506,7 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
       move, lean: move?.lean ?? 0, dip: move?.dip ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,
-      held: 0, impact: 0, follow: 0, feature: 0,
+      held: 0, impact: 0, follow: 0, feature: 0, headY: 0, chest: 0, drumPose: undefined,
       shift: move?.shift ?? 0, sink: 0,
     };
     // Reserve the full reach of the windmill on the picking side.
@@ -522,6 +524,17 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     if (actor === "drums") drumLogo(ctx, 0, tint, 1);
     ctx.restore();
   }
+}
+
+// Keep the same articulation on the compact stage without moving its floor.
+export function paintCompactPlayer(ctx: Context, atlas: HTMLImageElement, state: DrawState,
+  beat: number, id: Instrument, x: number, y: number, size: number) {
+  const i = FIGURES.findIndex(f => f.id === id);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(size / 768, size / 768);
+  drawMusician(ctx, atlas, FIGURES[i], getRig(ctx, atlas)[i], bandMotion(state, id, beat));
+  ctx.restore();
 }
 
 // The larger venues carry a live video wall on the featured player's side.

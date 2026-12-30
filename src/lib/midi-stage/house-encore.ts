@@ -5,7 +5,7 @@ import type { Difficulty, Song } from "./types";
 
 export const LIVE_ID = "house-lights-live";
 export const RIFF_STORAGE = "midi-stage/house-riff-v1";
-const FIRST_RIFF_STORAGE = "midi-stage/first-house-riff-v1";
+export const FIRST_RIFF_STORAGE = "midi-stage/first-house-riff-v1";
 let unsavedFirst: Riff | null = null;
 
 export function decodeRiff(raw: string | null): Riff | null {

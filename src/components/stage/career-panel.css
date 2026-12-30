@@ -66,20 +66,39 @@
 .tour-views button[aria-pressed="true"] { border-color: var(--color-accent); color: var(--color-accent); }
 .tour-views span { font: 500 var(--text-label)/1.4 var(--font-mono); }
 .tour-views span[data-open="true"] { color: var(--color-tungsten); }
-.tour-save {
-  padding: clamp(20px, 4cqi, 40px);
+.tour-backup, .tour-save {
+  padding: clamp(20px, 3.5cqi, 32px);
   border: 1px solid var(--color-border-strong);
   border-left: 4px solid var(--color-tungsten);
   background: var(--color-surface);
   border-radius: var(--radius-sm);
 }
-.tour-save h3 { margin-top: 6px; font: italic 700 2.5rem/1.1 var(--font-display); }
-.tour-save h4 { margin-top: 6px; font: 700 1.625rem/1.2 var(--font-display); }
-.tour-save p { max-width: 62ch; margin-top: 12px; color: var(--color-muted); text-wrap: pretty; }
+.tour-backup {
+  background: linear-gradient(112deg, #1d202a, #15151e 58%, #16272c);
+  border-left-color: var(--color-accent);
+}
+.tour-backup header { position: relative; padding-right: 30%; }
+.tour-backup .tour-label, .tour-backup [role="status"] { color: var(--color-accent); }
+.tour-backup [role="alert"] { color: var(--color-tungsten); }
+.tour-backup [role="status"]:empty { margin: 0; }
+.tour-backup h3 { margin-top: 6px; font: italic 700 clamp(2rem, 5.6cqi, 3rem)/1.05 var(--font-display); }
+.tour-tape {
+  width: 26%; position: absolute; right: 1%; top: 8px;
+  transform: rotate(7deg); filter: drop-shadow(1px 9px 6px #05070b80);
+}
+.tour-save { margin-top: 18px; }
+.tour-save h4, .backup-review h4 { margin-top: 6px; font: 700 1.625rem/1.2 var(--font-display); }
+.tour-save p, .tour-backup p { max-width: 68ch; margin-top: 10px; color: var(--color-muted); text-wrap: pretty; }
+.tour-backup header p { color: var(--color-fg); }
+.backup-actions { display: flex; gap: 12px; margin-top: 20px; }
+.tour-backup .backup-privacy { font-size: 0.9rem; }
+.backup-review { border-top: 1px dashed var(--color-border-strong); margin-top: 20px; padding-top: 18px; }
+.backup-review .backup-titles { color: var(--color-tungsten); overflow-wrap: anywhere; }
+.backup-review label { display: flex; gap: 10px; margin-top: 12px; align-items: center; }
+.backup-review input { width: 18px; height: 18px; accent-color: var(--color-accent); }
 .tour-save .tour-label { color: var(--color-tungsten); }
 .tour-save div { display: flex; gap: 12px; margin-top: 20px; }
 .tour-save section { border-top: 1px dashed var(--color-border-strong); margin-top: 24px; padding-top: 24px; }
-.tour-save [role="status"] { color: var(--color-accent); }
 .tour-list {
   overflow-y: auto;
   overscroll-behavior: contain;

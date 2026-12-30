@@ -160,18 +160,38 @@ the setlist at every venue and can go on a custom concert bill.
 
 ### Carry a career between builds
 
-Use **World Tour → Save & restore → Save tour file**. In the other browser
+Choose **World Tour → Save & restore → Save full backup**. Keep the
+`.midistage` file private. It contains your imported recordings and
+stems along with their mixes, playable charts, custom concert orders,
+House Lights riffs, tour progress, personal bests, available performance
+timelines and the latest playable concert. MIDI and MusicXML imports
+travel as their generated highways. Keep the original source files.
+
+On the other computer or in another browser, choose **Open full backup**.
+Check the song names, counts and the number of new imports. Choose
+**Restore backup** or **Cancel restore**. The combined library must fit
+12 charts and 3 MB of chart data. Audio is stored separately. If the
+browser runs out of room, free space and retry from the preview.
+
+- The better score wins for each song, lineup, difficulty and tempo.
+  Older scores without timelines still give you a target.
+- Local mixes, recordings, first riffs and the local concert take priority.
+  To replace conflicting custom orders, check the box for the listed venues.
+  The stadium still reserves your first riff for its encore.
+- Hardware, calibration, listening preferences and device settings stay local.
+  Finish or end a paused set before restoring a full backup.
+
+For a small career-only JSON file, choose **Save tour file**. In the other browser
 or build, choose **Open tour file**, review the totals and choose **Combine
 progress**. Both collections carry over. The game keeps each song's best
 stars, the higher career score, existing first-clear passes and the first
 five memories per band member, starting with local ones. Restoring the
 same file twice gives no extra credit.
 
-The tour file contains career data only. Keep your original songs and
-browser profile for imports, personal best scores, replays and settings.
 Older offline builds save in the browser. Keep a backup of the old HTML
 and open the new build at the same path in the same profile to access
-that save where the browser supports it.
+that save where the browser supports it. Once the songs appear, make
+a full backup before moving to a new location.
 
 ### Head to Head
 
@@ -375,6 +395,15 @@ platinum, the tour takes you back for any encores you missed.
 
 ### Meet the band
 
+For a close look at Dex, watch the house play **Copper Wire** on Expert.
+Listen for the fill into Double Time. His hands share the snare and ride,
+the elbows lead the lift, and the sticks rebound to different heights.
+The kit stays put while the shoulders give on heavy hits. Quiet cymbals
+carry very little weight in the torso. Your own part responds only to
+confirmed hits. The backing players can prepare for the next note.
+Pause or seek in a replay to examine the same moment again. Calm and
+reduced motion keep the musicians still.
+
 Open **World Tour → Meet the band** and choose a portrait. The arrow keys
 switch musicians. Select **Watch move** to see a close-up or **View pose**
 in Calm or reduced motion. Press **Esc** to return.
@@ -477,6 +506,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:first-show` | Real-time take, replay, personalized gig, MIDI connection across screens and Studio reload on desktop |
 | `npm run test:live-set` | Custom bills, transitions, rallies, scoring, first-riff encore, full concert seeking and replay after reload |
 | `npm run test:career` | Empty save, five venue passes, stage partners, signed cards, encores, backstage taps, platinum and reload on desktop |
+| `npm run test:portable-tour` | Transfer scores, a MIDI highway, a recording and a setlist between desktop profiles. Check cancellation, corruption, quota rollback, retry and merge. |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |

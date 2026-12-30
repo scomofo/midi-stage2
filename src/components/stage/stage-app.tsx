@@ -339,6 +339,8 @@ export function StageApp() {
     setCareerData(data);
   }, []);
   const [careerOpen, setCareerOpen] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+  const [restoreVersion, setRestoreVersion] = useState(0);
   const [duel, setDuel] = useState<Rival>();
   const ticketRef = useRef<Rival | undefined>(undefined);
   const [racePick, setRacePick] = useState<{ key: string; band?: Chase }>();
@@ -1603,7 +1605,7 @@ export function StageApp() {
       if (bag.current) { bag.current.guide = true; bag.current.metronome = true; }
       void startSession(false);
     }
-  }, [initBag, song, practice, difficulty, speed, players, startSession, preferencesHydrated, tempoKey]);
+  }, [initBag, song, practice, difficulty, speed, players, startSession, preferencesHydrated, tempoKey, restoreVersion]);
 
   useLayoutEffect(() => {
     repeatPracticeRef.current = repeatPractice;
@@ -2817,7 +2819,7 @@ export function StageApp() {
               <Disc3 className="size-4 text-accent" aria-hidden="true" /> House Lights
             </Link>
           )}
-          <Button size="sm" variant="ghost" className="hidden sm:inline-flex" aria-label="World Tour Career" onClick={() => { if (bag.current?.status === "starting") resetReady(); else pauseSession(); setCareerOpen(true); }}>
+          <Button size="sm" variant="ghost" className="hidden sm:inline-flex" aria-label="World Tour Career" disabled={!ready} onClick={() => { if (bag.current?.status === "starting") resetReady(); else pauseSession(); setCareerOpen(true); }}>
             <Trophy className="size-3.5 text-accent" />
             <span>World Tour</span>
           </Button>
@@ -3581,7 +3583,7 @@ export function StageApp() {
 
       {careerOpen ? (
         <>
-          <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 z-40 bg-bg/60 backdrop-blur-sm" aria-label="Close World Tour" onClick={() => setCareerOpen(false)} />
+          <button type="button" tabIndex={-1} aria-hidden="true" className="fixed inset-0 z-40 bg-bg/60 backdrop-blur-sm" aria-label="Close World Tour" disabled={transferring} onClick={() => setCareerOpen(false)} />
           <div className="fixed inset-y-0 right-0 z-50 flex w-[min(864px,96vw)] flex-col overflow-hidden bg-bg shadow-[0_0_0_1px_rgba(239,232,220,0.1)]">
             <Suspense fallback={<button type="button" className="p-4" onClick={() => setCareerOpen(false)}>Opening World Tour… Cancel</button>}>
               <CareerPanel
@@ -3594,6 +3596,27 @@ export function StageApp() {
                 }}
                 data={careerData}
                 saveFailed={careerSaveFailed.current}
+                transfer={{
+                  busy: transferring, setBusy: setTransferring, paused: status === "paused" || !!show?.current,
+                  read: () => ({ career: readLatestCareer, edits: visitChartEdits.current, audio: sessionAudioFiles.current,
+                    mixes: songMixesRef.current, film: lastFilm, take: bestTake }),
+                  accept: restored => {
+                    careerSaveFailed.current = false;
+                    careerDataRef.current = restored.career;
+                    setCareerData(restored.career);
+                    savedCharts.current = restored.entries;
+                    publishLibrary(null);
+                    songMixesRef.current = restored.mixes;
+                    setSongMixes(restored.mixes);
+                    setHouseRiff(decodeRiff(restored.riff) ?? HOUSE_RIFF);
+                    filmVersion.current++;
+                    setLastFilm(restored.film);
+                    setFilmWarning("");
+                    setRacePick(undefined);
+                    setDuel(undefined);
+                    setRestoreVersion(v => v + 1);
+                  },
+                }}
                 onRestore={incoming => {
                   const combined = mergeTour(readLatestCareer(), incoming);
                   if (new Blob([exportTour(combined)]).size > MAX_TOUR_BYTES) return false;

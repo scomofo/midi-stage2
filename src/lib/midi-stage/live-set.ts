@@ -97,7 +97,7 @@ export function placeTrack(bill: LiveBill, slot: number, song: LiveTrack): LiveB
   return { ...bill, tracks };
 }
 
-const setlistKey = (venueId: string) => "midi-stage/setlist-v1/" + venueId;
+export const setlistKey = (venueId: string) => "midi-stage/setlist-v1/" + venueId;
 
 // Save the main song IDs and optional race setting. Venue access, unlocks, charts, stage partner
 // and the personalized encore always come from the current career.

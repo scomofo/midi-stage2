@@ -1,0 +1,176 @@
+// All positions use the 768px atlas cell. The shirt stays with the torso,
+// the elbow can give at the sleeve and the stick turns inside the fist.
+export const drumPivots = [
+  { ex: 255, ey: 332, gx: 248, gy: 281 },
+  { ex: 489, ey: 345, gx: 526, gy: 285 },
+] as const;
+
+type Hand = 0 | 1;
+type Arm = { x: number; y: number; bend: number; angle: number; length: number };
+type Hit = { age: number; voice: Voice; power: number; offset: number; force: number };
+type Window = { last?: Hit; next?: Hit };
+
+// Elbow rotation at contact, arm lift, wrist lift and lead time vary
+// with the surface. The cymbals yield under the tip on impact.
+const kit = {
+  hat:   { hand: 0, x: 144, y: 310, bend: -0.14, lift: 0.59, arc: 1.49, lead: 0.225 },
+  floor: { hand: 0, x: 249, y: 440, bend:  2.06, lift: -1.1, arc: 1.08, lead: 0.29 },
+  inside: { hand: 0, x: 408, y: 434, bend: 2.31, lift: -0.98, arc: -0.96, lead: 0.32 },
+  snare: { hand: 1, x: 435, y: 433, bend: -1.91, lift: 0.95, arc: 1.63, lead: 0.25 },
+  tom:   { hand: 1, x: 485, y: 373, bend: -0.42, lift: -0.7, arc: 1.16, lead: 0.26 },
+  ride:  { hand: 1, x: 643, y: 315, bend:  0.39, lift: -0.43, arc: -0.91, lead: 0.32 },
+  crash: { hand: 1, x: 651, y: 315, bend:  0.46, lift: -0.6, arc: -1.3, lead: 0.32 },
+} as const;
+type Voice = keyof typeof kit;
+export const drumLead = kit.crash.lead;
+
+function voiceFor(pitch: number): Voice | undefined {
+  if (pitch === 35 || pitch === 36) return;
+  if (pitch === 42 || pitch === 44 || pitch === 46) return "hat";
+  if (pitch === 41 || pitch === 43) return "floor";
+  if (pitch === 45 || pitch === 47 || pitch === 48 || pitch === 50) return "tom";
+  if (pitch === 51 || pitch === 53 || pitch === 59) return "ride";
+  return pitch < 49 ? "snare" : "crash";
+}
+
+function ease(t: number) {
+  const u = Math.min(1, Math.max(0, t));
+  return u * u * (3 - 2 * u);
+}
+
+function mix(a: Arm, b: Arm, weight: number): Arm {
+  // On a long transfer the tip sweeps toward the audience. Its projected
+  // length shortens as it clears the intervening rack tom.
+  const depth = ease((Math.abs(b.angle - a.angle) - 1.2) / 1.4) * 4 * weight * (1 - weight);
+  return {
+    x: a.x + (b.x - a.x) * weight,
+    y: a.y + (b.y - a.y) * weight,
+    bend: a.bend + (b.bend - a.bend) * weight,
+    angle: a.angle + (b.angle - a.angle) * weight,
+    length: (a.length + (b.length - a.length) * weight) * (1 - 0.31 * depth),
+  };
+}
+
+// Calculate the strike in the leaning player's coordinates, keeping the
+// target on the stationary kit. Angle is measured in the torso frame,
+// independent of the elbow. Stay on one side of the wrap for each hand.
+function strike(hit: Hit, lean: number, chest: number): Arm {
+  const drum = kit[hit.voice];
+  const { ex, ey, gx, gy } = drumPivots[drum.hand];
+  const x = hit.offset * 3 + (hit.voice === "inside" ? 9 : 0);
+  const y = 2 * hit.power + (hit.voice === "inside" ? 6 : 0);
+  const bend = drum.bend + 0.075 * hit.offset;
+  const hat = hit.voice === "hat";
+  const crash = hit.voice === "crash" || hit.voice === "ride";
+  const tx = drum.x - 386 + hit.offset * 3 + (hat ? -3 : crash ? 1 : 0) * hit.force;
+  const ty = drum.y - 411 - chest + (hat || crash ? 8 * hit.force : 0);
+  const dx = 386 + tx * Math.cos(lean) + ty * Math.sin(lean)
+    - ex - x - (gx - ex) * Math.cos(bend) + (gy - ey) * Math.sin(bend);
+  const dy = 411 + ty * Math.cos(lean) - tx * Math.sin(lean)
+    - ey - y - (gx - ex) * Math.sin(bend) - (gy - ey) * Math.cos(bend);
+  const angle = hit.voice === "inside" ? Math.atan2(dy, dx) - Math.PI * 2
+    : drum.hand === 0 ? Math.atan2(-dy, -dx) - Math.PI : Math.atan2(dy, dx);
+  return { x, y, bend, angle, length: Math.hypot(dx, dy) };
+}
+
+function stroke(hit: Hit, lean: number, feature: number, chest: number): Arm {
+  const pose = strike(hit, lean, chest);
+  const { age, power, offset, voice } = hit;
+  const drum = kit[voice];
+  const height = 0.32 + 0.68 * power + 0.12 * feature;
+  const duration = 0.092 + power * 0.042;
+  // The elbow leads on the way up and starts down first. Accelerate the
+  // tip all the way into impact, then let it bounce before lifting the arm.
+  const windup = (time: number) => {
+    // Round the last few pixels of travel so the hit reads even at 30fps.
+    const u = Math.max(0, 1 + age / time);
+    return 1 - u ** 3 * (4 - 3 * u);
+  };
+  const bounce = (time: number) => {
+    const u = age / time;
+    return (u * Math.exp(1 - u)) ** 1.25;
+  };
+  const arm = height * (age < 0 ? windup(duration * 1.31) : 0.66 * bounce(duration * 1.12));
+  const wrist = height * (age < 0 ? windup(duration * 0.85) : 0.73 * bounce(duration * 0.65));
+  pose.bend += drum.lift * arm;
+  pose.angle += drum.arc * wrist;
+  pose.x += (drum.hand ? 4 : -4) * arm;
+  pose.y -= (7 + offset) * arm;
+  return pose;
+}
+
+function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number): Arm {
+  const { last, next } = window;
+  // Hover over the hat and snare between phrases. Short gaps flow from
+  // the previous rebound straight into the next stroke without resetting.
+  const ready: Arm = hand
+    ? { x: 0, y: 0, bend: -1.71, angle: 2.19, length: 107 }
+    : { x: 0, y: 0, bend: 0.24, angle: -3.11, length: 107 };
+  let pose = ready;
+  // During a ride pattern the free hand stays over the snare. Avoid
+  // crossing the entire kit between adjacent cymbal taps.
+  if (ride) {
+    const overRide = hand
+      ? { x: 0, y: 0, bend: 0.12, angle: -0.3, length: 103 }
+      : { x: 3, y: 1, bend: 1.69, angle: -5.86, length: 110 };
+    pose = mix(pose, overRide, ride);
+  }
+  if (last) {
+    const release = 0.24 + last.power * 0.16;
+    pose = mix(stroke(last, lean, feature, chest), pose, ease((last.age - 0.075) / release));
+  }
+  if (next) {
+    const lead = Math.min(kit[next.voice].lead, last ? last.age - next.age : Infinity);
+    const travel = ease((1 + next.age / lead) * 1.43);
+    pose = mix(pose, stroke(next, lean, feature, chest), travel);
+  }
+  if (cross) {
+    // The band book and stage share the same crossed-stick salute.
+    const salute = hand
+      ? { x: 0, y: 0, bend: -1.28, angle: -2.66 + 2 * Math.PI, length: 107 }
+      : { x: 0, y: 0, bend: 1.18, angle: -0.42, length: 107 };
+    // Gather the sticks before the flourish, even mid-ride.
+    pose = mix(mix(pose, ready, ease(cross * 3)), salute, cross);
+  }
+  return pose;
+}
+
+// The renderer can sample any song time directly, including a paused
+// frame or a replay seek. Only the two adjoining strokes per hand matter.
+export class DrumPerformance {
+  private readonly hits: Hit[] = [];
+
+  note(age: number, pitch: number, count: number, force: number, strength: number) {
+    const voice = voiceFor(pitch);
+    if (!voice || age < -drumLead || age > 0.94) return;
+    // Stable variation per note prevents identical velocities from
+    // producing a rigid loop and keeps both views of the stage in sync.
+    const offset = Math.sin(count * 2.38 + pitch * 0.79);
+    const power = Math.min(1, Math.max(0, strength * (0.88 + offset * 0.2)));
+    this.hits.push({ age, voice, power, offset, force });
+  }
+
+  pose(lean: number, feature: number, cross = 0, chest = 0): [Arm, Arm] {
+    const hands: [Window, Window] = [{}, {}];
+    let ride = 0;
+    for (const hit of this.hits) {
+      const { age, voice } = hit;
+      // A ride or crash stacked with a backbeat takes the outside hand.
+      // The free hand can just reach the left rim of the snare.
+      const share = voice === "snare" && this.hits.some(h =>
+        h.age === age && (h.voice === "ride" || h.voice === "crash"));
+      if (voice === "ride" || share) {
+        ride = Math.max(ride, age < 0 ? ease(1 + age / drumLead) : 1 - ease((age - 0.46) / 0.48));
+      }
+      const drum = kit[share ? "inside" : voice];
+      if (age < -drum.lead || age > 0.5) continue;
+      const hand = hands[drum.hand];
+      const side = age < 0 ? "next" : "last";
+      const current = hand[side];
+      if (current && (Math.abs(current.age) < Math.abs(age) ||
+        (current.age === age && current.voice !== "ride" && current.voice !== "hat"))) continue;
+      hand[side] = share ? { ...hit, voice: "inside" } : hit;
+    }
+    return [sample(0, hands[0], lean, feature, cross, ride, chest), sample(1, hands[1], lean, feature, cross, ride, chest)];
+  }
+}

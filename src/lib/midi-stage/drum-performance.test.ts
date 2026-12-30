@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { bandMotion } from "./band-motion.ts";
+import { drumPivots, DrumPerformance } from "./drum-performance.ts";
+import { defaultPlayers } from "./engine.ts";
+import { withPreset } from "./feel.ts";
+
+type Arms = ReturnType<DrumPerformance["pose"]>;
+
+function play(age: number, pitches: number[], strength = 1, lean = 0, count = 1, chest = 0) {
+  const drums = new DrumPerformance();
+  for (const pitch of pitches) drums.note(age, pitch, count, 1, strength);
+  return drums.pose(lean, 0, 0, chest);
+}
+
+// Forward-transform the painted grip and tip into the stationary kit's plane.
+function tip(arms: Arms, hand: 0 | 1, lean = 0, chest = 0) {
+  const { ex, ey, gx, gy } = drumPivots[hand];
+  const { x, y, bend, angle, length } = arms[hand];
+  const gripX = x + ex + (gx - ex) * Math.cos(bend) - (gy - ey) * Math.sin(bend);
+  const gripY = y + ey + (gx - ex) * Math.sin(bend) + (gy - ey) * Math.cos(bend);
+  const dx = gripX + length * Math.cos(angle) - 386;
+  const dy = gripY + length * Math.sin(angle) - 411;
+  return {
+    x: 386 + dx * Math.cos(lean) - dy * Math.sin(lean),
+    y: 411 + chest + dx * Math.sin(lean) + dy * Math.cos(lean),
+  };
+}
+
+describe("Dex's sticks", () => {
+  it("lands each tip on its own surface while the torso moves", () => {
+    for (const [lean, chest] of [[-0.075, 14.52], [-0.075, -5.28], [0, 0], [0.075, -5.28], [0.075, 14.52]]) {
+      for (const [pitches, lx, ly, rx, ry] of [
+        [[36, 42, 38], 141, 318, 435, 433],
+        [[41, 48], 249, 440, 485, 373],
+        [[38, 51], 408, 434, 644, 323],
+        [[49, 38], 408, 434, 652, 323],
+      ] as [number[], number, number, number, number][]) {
+        const arms = play(0, pitches, 1, lean, 1, chest);
+        const left = tip(arms, 0, lean, chest), right = tip(arms, 1, lean, chest);
+        assert.ok(Math.abs(left.x - lx) <= 3 && Math.abs(left.y - ly) < 0.001);
+        assert.ok(Math.abs(right.x - rx) <= 3 && Math.abs(right.y - ry) < 0.001);
+        assert.deepEqual(arms, play(0, [...pitches].reverse(), 1, lean, 1, chest));
+      }
+    }
+  });
+
+  it("accelerates through a stronger preparation and releases the wrist before the elbow", () => {
+    const snare = (age: number, strength = 1) => play(age, [38], strength);
+    const y = (age: number, strength = 1) => tip(snare(age, strength), 1).y;
+    assert.ok(y(-0.1) + 55 < y(-0.1, 0.25));
+    assert.ok(y(-0.04) - y(-0.07) > y(-0.07) - y(-0.1));
+    assert.ok(y(-0.015) > 425 && y(0) > y(-0.015) && y(0) > y(0.015));
+    assert.ok(y(0.08) + 40 < y(0.08, 0.25));
+    const early = snare(0.08)[1], late = snare(0.14)[1];
+    assert.ok(late.angle < early.angle && late.bend > early.bend);
+    assert.deepEqual(snare(0.5), play(0, []));
+  });
+
+  it("keeps a low ready position, ignores the pedal and varies repeated taps deterministically", () => {
+    const ready = play(0, []);
+    assert.deepEqual(play(0, [35, 36]), ready);
+    assert.ok(tip(ready, 0).y > 260 && tip(ready, 1).y > 380);
+    const taps = [1, 2, 3, 4, 5].map(count => {
+      const arms = play(-0.09, [42], 0.8, 0, count);
+      assert.deepEqual(arms, play(-0.09, [42], 0.8, 0, count));
+      assert.deepEqual(arms[1], ready[1]);
+      return tip(arms, 0).y;
+    });
+    assert.ok(Math.max(...taps) - Math.min(...taps) > 18);
+  });
+
+  it("carries a ride pattern between backbeats and keeps a rapid fill continuous", () => {
+    const sample = (time: number) => {
+      const drums = new DrumPerformance();
+      const events = [[0, 38], [0, 51], [0.25, 51], [0.5, 38], [0.5, 51],
+        [0.75, 48], [0.84, 47], [0.94, 41], [1, 49]];
+      events.forEach(([t, pitch], i) => drums.note(time - t, pitch, i, 1, 0.82));
+      return drums.pose(0, 0);
+    };
+    assert.ok(tip(sample(0.25), 0).x > 360);
+    let previous = sample(-0.35);
+    for (let frame = -349; frame < 1550; frame++) {
+      const arms = sample(frame / 1000);
+      for (const hand of [0, 1] as const) {
+        const a = tip(previous, hand), b = tip(arms, hand);
+        assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 10, `hand ${hand} jumped at ${frame} ms`);
+      }
+      previous = arms;
+    }
+  });
+
+  it("prepares only the backing player, freezes a pause and respects quiet modes", () => {
+    const state: Parameters<typeof bandMotion>[0] = {
+      t: 0.84, now: 1, speed: 1, status: "playing", demo: false, reduced: false,
+      players: [], judges: new Map(), flashes: [], feel: withPreset("house"),
+      song: {
+        id: "stage", original: true, name: "", subtitle: "", tag: "", art: "open",
+        duration: 4, beats: [], sections: [], bpm: 120,
+        parts: [{ id: "drums", type: "drums", name: "", channel: 9,
+          notes: [{ time: 1, pitch: 49, duration: 0.1, velocity: 120 }] }],
+      },
+    };
+    const view = (patch: Partial<typeof state>) => bandMotion({ ...state, ...patch }, "drums", 1.68)?.drumPose;
+    const posing = view({});
+    assert.ok(posing);
+    assert.notDeepEqual(posing, play(0, []));
+    const players = defaultPlayers().map(player => ({ ...player, enabled: player.id === "drums" }));
+    assert.deepEqual(view({ players }), play(0, []));
+    const strikes = { drums: { time: 1, pitch: 49, count: 1, lane: 0, grade: "perfect" as const } };
+    assert.deepEqual(view({ players, strikes }), play(0, []));
+    assert.notDeepEqual(view({ players, strikes, t: 1 }), play(0, []));
+    assert.deepEqual(view({ status: "paused", now: 48 }), posing);
+    assert.equal(view({ reduced: true }), undefined);
+    assert.equal(view({ feel: withPreset("calm") }), undefined);
+  });
+});

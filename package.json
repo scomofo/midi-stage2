@@ -21,6 +21,7 @@
     "format": "prettier --write .",
     "test:first-show": "node scripts/first-show-regression.mjs",
     "test:career": "node scripts/career-regression.mjs",
+    "test:portable-tour": "node scripts/portable-tour-regression.mjs",
     "test:calibration": "node scripts/calibration-regression.mjs",
     "test:gamepad": "node scripts/gamepad-regression.mjs",
     "test:drawer-focus": "node scripts/drawer-focus-regression.mjs",

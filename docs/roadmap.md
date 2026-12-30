@@ -17,6 +17,8 @@
 | 11 | Solo phrases, difficulty progression and stage partner assists | Implemented for desktop, physical playtest pending |
 | 12 | Head to Head duels, signature rematches and poster collection | Implemented for desktop, player balance feedback pending |
 | 13 | Your Music, Your Tour. Imported concert setlists, band races and personal bests | Implemented for desktop, player balance feedback pending |
+| 14 | Take Your Tour With You. Offline backups for imported songs and performances | Implemented for desktop, cross-device playtest pending |
+| 14a | Band animation. Independent drum strokes and phrasing for all four players | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -213,3 +215,29 @@ Follow [Your Music, Your Tour](../README.md#your-music-your-tour).
   replay jump between songs. Try the stadium with its reserved encore.
 - Disable a required input or remove a chart. Confirm the venue still
   offers a playable concert and the saved order returns on restoration.
+
+## 14. Take Your Tour With You
+
+Follow [Carry a career between builds](../README.md#carry-a-career-between-builds).
+
+- Save a personalized first riff, a custom concert, two imported songs,
+  one mix with a muted stem and a best with a held note. Make a full backup.
+- In a fresh browser, cancel from the preview and confirm nothing changed.
+  Reopen it, restore, reload and play the original audio and the muted mix.
+- Beat the original score. Change the race choice and restore again.
+  Check the stronger score and local order, then try opting into the
+  incoming order. Check an older career JSON file separately.
+
+## 14a. Watch the drummer
+
+- Compare the same passage of Copper Wire on Expert in the live stage,
+  compact view and replay. Watch where the sticks land, how the hands
+  travel into a fill and how quickly they settle during a rest.
+- Compare a quiet hi-hat pattern to the first crash. Check simultaneous
+  ride and snare hits at normal speed and in slow practice. Check for
+  arm gaps, stray stick tips and identical resets between strokes.
+- Play drums yourself. A missed note should stay silent in the animation.
+  Check the shoulders, key releases, bass stance and guitar weight shifts
+  in a full-band passage. Pause, seek, then repeat with Calm enabled.
+- Ask a drummer whether the kit work feels playable. Ask a first-time
+  player whether any body motion pulls attention off the strike line.

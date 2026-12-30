@@ -7,7 +7,7 @@ import type { Ovation } from "./ovation";
 import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
 import { concertLighting, paintIris } from "./concert-lighting";
 import { bandMark, replayFrame } from "./cinematic-stage";
-import { paintTourBand } from "./tour-band";
+import { paintCompactPlayer, paintTourBand } from "./tour-band";
 import { paintTourCelebration } from "./tour-celebration";
 import { paintTourAudience, paintTourLabel, paintTourRig } from "./tour-show";
 import type { Callout, ChartNote, Flash, Grade, Instrument, Particle, Player, Song } from "./types";
@@ -20,7 +20,7 @@ import { paintSoloBanner, paintSoloRim, soloPlacement, soloPortrait } from "./so
 import { Judge, clamp, lowerBound, keyLabel, KEYS } from "./engine";
 import type { Feel, GoboMotion, GoboPattern, HeadCue } from "./feel";
 import { createClubArt, createNoteArt, createPerformerArt } from "./concert-art";
-import { getPerformerAtlas, PERFORMER_CELLS, type PerformerAtlas } from "./performer-assets";
+import { getPerformerAtlas, type PerformerAtlas } from "./performer-assets";
 import { suggestedStrum } from "./strum-guide";
 import { preceding, concertCue, crowdWave, overdriveCue, performerPose, type ConcertCue, type CrowdReaction, type MusicEnergy } from "./concert-cues";
 import { nextVisibleLaneTimes, rendererBeatStart, rendererNoteWindow } from "./renderer-window";
@@ -1270,7 +1270,7 @@ export class StageRenderer {
       const x = (mark?.center ?? w * f.x) - size / 2;
       ctx.save();
       ctx.globalAlpha = on || film ? 1 : 0.58;
-      if (animated && on) {
+      if (!atlas && animated && on) {
         let strike = 0;
         for (let index = state.flashes.length - 1; index >= 0; index--) {
           const flash = state.flashes[index]!;
@@ -1280,7 +1280,7 @@ export class StageRenderer {
         }
         const pose = performerPose(f.id, beat, strike);
         // The atlas leaves a sixteenth of each cell transparent below the feet.
-        const plantedY = y + size * (atlas ? 15 / 16 : 0.86);
+        const plantedY = y + size * 0.86;
         const plantedX = x + size / 2;
         ctx.translate(plantedX, plantedY);
         ctx.rotate(pose.lean);
@@ -1288,9 +1288,7 @@ export class StageRenderer {
         ctx.translate(-plantedX, -plantedY);
       }
       if (atlas) {
-        const cell = atlas.naturalWidth / 2;
-        const [column, row] = PERFORMER_CELLS[f.id];
-        ctx.drawImage(atlas, column * cell, row * cell, cell, cell, x, y, size, size);
+        paintCompactPlayer(ctx, atlas, state, beat, f.id, x, y, size);
       } else {
         let art = this.performerArt.get(f.id);
         if (!art) {

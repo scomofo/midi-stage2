@@ -1,4 +1,5 @@
 import type { BandMotion } from "./band-motion";
+import { DrumPerformance, drumPivots } from "./drum-performance";
 
 type Context = CanvasRenderingContext2D;
 
@@ -11,7 +12,7 @@ export function makeDrumKit(ctx: Context) {
   const baseCut = new Path2D(hat);
   baseCut.addPath(crash);
   baseCut.addPath(tom);
-  baseCut.rect(226, 296, 40, 25);
+  baseCut.addPath(new Path2D("M226 296H266V336L236 326Z"));
   baseCut.rect(479, 348, 23, 18);
   baseCut.rect(0, 0, 768, 768);
 
@@ -21,6 +22,8 @@ export function makeDrumKit(ctx: Context) {
     new Path2D("M510 245H535L528 260Q522 266 516 258H510Z M527 297L536 295L540 316L531 317Z"),
   ];
   for (const mask of palms) mask.rect(0, 0, 768, 768);
+  const cuffs = new Path2D("M225 297H273V338H225Z M475 298H550V329Q515 367 492 364Q471 359 475 338Z");
+  const fists = new Path2D("M224 250H273V303Q247 314 224 295Z M498 250H556V301Q516 315 498 293Z");
   const fingers = new Path2D("M224 251H274V305L242 296L223 298Z M500 250H552V298L533 295L505 301Z");
   function skin(x: number, y: number, r: number) {
     const tone = ctx.createRadialGradient(x, y, 0, x, y, r);
@@ -32,12 +35,14 @@ export function makeDrumKit(ctx: Context) {
   }
   const joints = [
     {
+      upper: new Path2D("M247 337Q237 313 254 314Q270 314 284 345L269 352Z"),
       palm: new Path2D("M233 287Q232 278 243 265Q249 257 260 263Q269 274 260 300L249 318L238 315Q230 295 233 287Z"),
       shade: skin(251, 283, 35),
       elbow: new Path2D("M240 334C238 314 258 308 269 325Q281 338 284 347Q243 355 240 334Z"),
       shadow: skin(262, 326, 27),
     },
     {
+      upper: new Path2D("M459 341L478 323Q489 319 497 331L501 355Q494 369 480 357Z"),
       palm: new Path2D("M511 282L514 266Q519 251 529 262Q541 266 544 289Q541 307 529 310L518 303Z"),
       shade: skin(524, 284, 27),
       elbow: new Path2D("M466 339Q477 312 495 323Q509 330 506 350Q503 363 490 364Q480 362 466 345Z"),
@@ -46,14 +51,11 @@ export function makeDrumKit(ctx: Context) {
   ];
   const shaft = new Path2D("M-26 0H107");
   const bevel = new Path2D("M-25 -1H106");
-  return { hat, crash, tom, baseCut, palms, fingers, joints, shaft, bevel };
+  return { hat, crash, tom, baseCut, palms, cuffs, fists, fingers, joints, shaft, bevel };
 }
 
 type Kit = ReturnType<typeof makeDrumKit>;
-const pivots = [
-  { ex: 255, ey: 332, gx: 248, gy: 281, rest: -1.24 },
-  { ex: 489, ey: 345, gx: 526, gy: 285, rest: -1.76 },
-];
+const preview = new DrumPerformance();
 
 function pivot(ctx: Context, x: number, y: number, angle: number) {
   ctx.translate(x, y);
@@ -62,60 +64,41 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
 }
 
 function arm(ctx: Context, kit: Kit, texture: CanvasPattern, path: Path2D, hand: number, motion: BandMotion) {
-  const { ex, ey, gx, gy, rest } = pivots[hand];
+  const { ex, ey, gx, gy } = drumPivots[hand];
   const joint = kit.joints[hand];
-  const { lean, ringL, ringR, left, right, snare } = motion;
-  const cross = motion.move?.cross ?? 0;
-  const rebound = (0.22 + 0.11 * motion.feature) * (hand ? -motion.reboundR : motion.reboundL);
-  let bend = hand ? -1.28 * cross : 1.18 * cross;
-  let angle = rest + (hand ? 0.38 : -0.36) * cross + rebound * (1 - cross);
-  let reach = 107;
-
-  // Solve full contact in the rotating wrist's coordinates. Interpolate
-  // from rest on a consistent side of the circle, including on rebound.
-  function strike(amount: number, tx: number, ty: number, elbow: number, outward = false) {
-    const weight = amount * (1 - cross);
-    if (!weight) return;
-    const x = 386 + (tx - 386) * Math.cos(lean) + (ty - 411) * Math.sin(lean) - ex;
-    const y = 411 + (ty - 411) * Math.cos(lean) - (tx - 386) * Math.sin(lean) - ey;
-    const dx = ex + x * Math.cos(elbow) + y * Math.sin(elbow) - gx;
-    const dy = ey + y * Math.cos(elbow) - x * Math.sin(elbow) - gy;
-    const contact = outward ? Math.atan2(dy, dx) : Math.atan2(-dy, -dx) - Math.PI;
-    bend += weight * elbow;
-    angle += weight * (contact - rest - rebound);
-    reach += weight * (Math.hypot(dx, dy) - 107);
-    // The inward strokes travel out towards the audience in mid-arc.
-    if (hand && !outward) reach -= 28 * Math.sin(Math.PI * weight);
-  }
-
-  if (hand === 0) {
-    // Carry the fill across the kit. The free stick sweeps in over the
-    // hat to the low drum while the other can still land on the rack.
-    strike(motion.floorTom, 248, 440, 1.86, true);
-    strike(left * (1 - motion.floorTom), 144 - 3 * ringL, 310 + 8 * ringL, -0.2);
-  } else {
-    // Give a snare strike priority over the tail of an overlapping fill.
-    strike(snare, 435, 433, -1.63);
-    strike(motion.tom * (1 - snare), 485, 373, -0.18);
-    strike(right * (1 - snare) * (1 - motion.tom), 651 + ringR, 315 + 8 * ringR, 0.23, true);
-  }
+  const pose = (motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross))[hand];
 
   ctx.save();
   ctx.fillStyle = joint.shadow;
+  ctx.fill(joint.upper);
+  ctx.translate(pose.x, pose.y);
   ctx.fill(joint.elbow);
-  pivot(ctx, ex, ey, bend);
-  // The stick may expose the heel of the palm between thumb and fingers.
+  pivot(ctx, ex, ey, pose.bend);
+  // Roll the grip independently of the forearm. The wrist overlaps the
+  // cuff so the heel of the hand stays attached at both ends of the arc.
   ctx.fillStyle = joint.shade;
   ctx.fill(joint.palm);
   ctx.save();
+  ctx.clip(kit.cuffs);
+  ctx.clip(kit.palms[hand], "evenodd");
+  ctx.fillStyle = texture;
+  ctx.fill(path);
+  ctx.restore();
+  const flex = 0.39 * Math.sin(pose.angle - pose.bend + (hand ? 1.76 : 1.24));
+  pivot(ctx, gx, gy, flex);
+  ctx.save();
+  ctx.clip(kit.fists);
+  // The stick may expose the heel of the palm between thumb and fingers.
+  ctx.fillStyle = joint.shade;
+  ctx.fill(joint.palm);
   ctx.clip(kit.palms[hand], "evenodd");
   ctx.fillStyle = texture;
   ctx.fill(path);
   ctx.restore();
   ctx.save();
   ctx.translate(gx, gy);
-  ctx.rotate(angle);
-  ctx.scale(reach / 107, 1);
+  ctx.rotate(pose.angle - pose.bend - flex);
+  ctx.scale(pose.length / 107, 1);
   ctx.lineCap = "round";
   ctx.strokeStyle = "#542d12";
   ctx.lineWidth = 10;

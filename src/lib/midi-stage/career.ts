@@ -158,7 +158,7 @@ export type CareerData = {
 };
 
 // Keep the original storage key so upgrades retain song bests and venue access.
-const CAREER_STORAGE_KEY = "midi-stage-career-v1";
+export const CAREER_STORAGE_KEY = "midi-stage-career-v1";
 
 export function newCareer(): CareerData {
   return {

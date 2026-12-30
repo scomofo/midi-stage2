@@ -134,3 +134,29 @@ export async function deleteAudioAsset(id: string): Promise<void> {
     undefined,
   );
 }
+
+// All attachments in one transaction. Never replace an existing recording.
+// The caller holds the library lock until the chart and replay writes settle.
+export async function addBackupAudio(bundles: ReadonlyMap<string, AudioAsset>): Promise<() => Promise<void>> {
+  if (!bundles.size) return async () => {};
+  async function change(undo: boolean) {
+    const database = await openDatabase();
+    if (!database) throw new Error("The browser could not open recording storage.");
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const tx = database.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        tx.oncomplete = () => resolve();
+        tx.onabort = () => reject(new Error("Couldn’t save the recordings. Check free space and try again."));
+        try {
+          for (const [id, bundle] of bundles) {
+            if (undo) store.delete(id);
+            else store.add(bundle, id);
+          }
+        } catch { tx.abort(); }
+      });
+    } finally { database.close(); }
+  }
+  await change(false);
+  return () => change(true);
+}
