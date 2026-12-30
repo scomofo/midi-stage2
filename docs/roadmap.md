@@ -21,6 +21,7 @@
 | 14a | Band animation. Independent drum strokes and phrasing for all four players | Implemented for desktop, musician feedback pending |
 | 15 | Soundcheck. Shoulder movement, facial expression, cues between musicians and selectable cameras | Implemented for desktop, musician feedback pending |
 | 16 | In Concert. Head turns, torso rotation and a look toward the audience | Implemented for desktop, musician feedback pending |
+| 17 | In the Pocket. Individual phrasing, connected drum strokes and hand choice during ride patterns | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -274,3 +275,21 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
 - Earn the four claps in a scored take. Check that the featured player
   looks up on the middle two claps and returns by the fourth. Repeat
   with reduced motion to check that the poses stay still.
+
+## 17. In the Pocket
+
+- Compare with In Concert at `79e45f6`. In Studio, open Copper Wire on
+  Expert, choose Watch the house and select Dex. At 1:10, follow his
+  weight across the toms. Check the crash at 1:11 and the ghost note at
+  1:14.306. The ride hand should stay out over the cymbal while the free
+  hand plays the snare. Watch the sticks settle after the fill at 1:29.
+- Choose Mira for the chord at 1:15.556, then Full band for Jules and Sol
+  at 1:20. Look for a change in their weight as the notes change. Compare
+  a sustained keyboard chord, a double stop and a descending bass line.
+- Repeat with an imported MIDI chart. Check each part on its own and at
+  half speed. Play drums and leave a fill out. Scrub the saved take and
+  check that the missed notes stay silent and the sticks stay clear.
+- Ask a drummer to watch both takes without labels at playing speed.
+  Record any implausible sticking, distracting movement or apparent
+  missed contact, along with the time and camera. Keep those observations
+  separate from the automated contact checks.

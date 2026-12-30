@@ -138,6 +138,31 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   return { ...shoulder, bend: pose.bend + drum.lift * arm, angle: pose.angle + drum.arc * wrist, length: pose.length };
 }
 
+// Use the rebound itself to prepare a second tap on the same surface.
+// A softer second note catches the stick early. An accent lets it float
+// higher, with the fingers turning it down just after the elbow drops.
+function doubleStroke(last: Hit, next: Hit, lean: number, feature: number, chest: number, shift: { x: number; y: number }) {
+  const drum = kit[last.voice];
+  const gap = last.age - next.age;
+  const t = last.age / gap;
+  const from = stroke({ ...last, age: 0 }, lean, feature, chest, shift);
+  const to = stroke({ ...next, age: 0 }, lean, feature, chest, shift);
+  const arm = mix(drum.hand, from, to, ease(t));
+  const space = ease((gap - .065) / .215);
+  const effort = .38 * last.power + .62 * next.power;
+  const accent = next.power - last.power;
+  const arch = 4 * t * (1 - t);
+  const lift = (.235 + .61 * effort + .12 * feature) * (.44 + .56 * space);
+  const wrist = lift * arch ** 1.45 * (1 + (t - .5) * (1.6 * accent + .3));
+  const elbow = effort * (.11 + .38 * space) * arch ** 2 * (1.36 - .72 * t);
+  arm.angle += drum.arc * wrist;
+  arm.bend += drum.lift * elbow;
+  // The snare stick passes through vertical on the way up. Pick the
+  // grip up with it so that the tip clears the skin on a short double.
+  if (last.voice === "snare") arm.bend += .135 * arch;
+  return arm;
+}
+
 function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number, turn?: TorsoTurn): Arm {
   const { last, next } = window;
   const { sx, sy } = drumPivots[hand];
@@ -164,6 +189,12 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
     const lead = Math.min(kit[next.voice].lead, last ? last.age - next.age : Infinity);
     const travel = ease((1 + next.age / lead) * 1.43);
     pose = mix(hand, pose, stroke(next, lean, feature, chest, shift), travel);
+    if (last && last.voice === next.voice) {
+      // Fade in as the next note enters the look-ahead. A longer rest
+      // needs the usual full release and separate windup instead.
+      const link = ease((.46 - (last.age - next.age)) / .16) * ease((next.age + kit[next.voice].lead) / .064);
+      if (link) pose = mix(hand, pose, doubleStroke(last, next, lean, feature, chest, shift), link);
+    }
   }
   if (cross) {
     // The band book and stage share the same crossed-stick salute.
@@ -182,8 +213,23 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   return pose;
 }
 
+function insideSnare(hits: Hit[], age: number) {
+  // A ride or crash paired with a backbeat leaves the inside hand free.
+  // Between ride taps it can catch a ghost note, unless a hat or low
+  // tom needs that hand. Never look ahead to reassign a stroke in flight.
+  let ride = Infinity, other = Infinity;
+  for (const hit of hits) {
+    const elapsed = hit.age - age;
+    if (elapsed < 0 || elapsed > .36) continue;
+    if (elapsed === 0 && kit[hit.voice].hand === 1 && hit.voice !== "snare") return true;
+    if (hit.voice === "ride") ride = Math.min(ride, elapsed);
+    else if (hit.voice !== "snare") other = Math.min(other, elapsed);
+  }
+  return ride < other;
+}
+
 // The renderer can sample any song time directly, including a paused
-// frame or a replay seek. Only the two adjoining strokes per hand matter.
+// frame or a replay seek. Retain the preceding ride for hand selection.
 export class DrumPerformance {
   private readonly hits: Hit[] = [];
 
@@ -202,12 +248,17 @@ export class DrumPerformance {
     let ride = 0;
     for (const hit of this.hits) {
       const { age, voice } = hit;
-      // A ride or crash stacked with a backbeat takes the outside hand.
-      // The free hand can just reach the left rim of the snare.
-      const share = voice === "snare" && this.hits.some(h =>
-        h.age === age && (h.voice === "ride" || h.voice === "crash"));
-      if (voice === "ride" || share) {
-        ride = Math.max(ride, age < 0 ? ease(1 + age / drumLead) : 1 - ease((age - 0.46) / 0.48));
+      const share = voice === "snare" && insideSnare(this.hits, age);
+      if (voice === "ride" || (voice === "crash" && this.hits.some(h => h.age === age && h.voice === "snare"))) {
+        // Once the fill begins, come to rest over the snare without a
+        // detour back out to the previous cymbal between the toms.
+        let held = age < 0 ? ease(1 + age / drumLead) : 1 - ease((age - .46) / .48);
+        for (const h of this.hits) {
+          if (h.age > 0 && h.age < age && (h.voice === "tom" || h.voice === "floor" || h.voice === "hat")) {
+            held = Math.min(held, 1 - ease(h.age / .26));
+          }
+        }
+        ride = Math.max(ride, held);
       }
       const drum = kit[share ? "inside" : voice];
       if (age < -drum.lead || age > 0.5) continue;

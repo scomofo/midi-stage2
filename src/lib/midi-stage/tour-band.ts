@@ -603,7 +603,7 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,
       held: 0, impact: 0, follow: 0, feature: 0, headY: 0, chest: 0, drumPose: undefined,
-      portrait: { time: t, beat, look: turn, audience: 0,
+      portrait: { time: t, beat, look: turn, audience: 0, focus: 0, gaze: 0, exhale: 0,
         expression: move?.light ?? 0, lag: (move?.nod ?? 0) * 2 },
       shift: move?.shift ?? 0, sink: 0,
     };

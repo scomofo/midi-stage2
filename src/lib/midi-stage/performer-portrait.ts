@@ -7,6 +7,9 @@ export type PortraitMotion = {
   look: number;
   expression: number;
   audience?: number;
+  focus?: number;
+  gaze?: number;
+  exhale?: number;
   lag: number;
 };
 
@@ -43,10 +46,11 @@ export function expressionAt(id: Instrument, motion: PortraitMotion) {
   const focus = .64 * glance + .21 * effort + (.5 * (motion.audience ?? 0) + .38 * instrument) * (1 - glance);
   const breath = (beat + offset) % 9;
   const exhale = ease((breath - 6.9) / .43) * ease((8.64 - breath) / .9);
+  const aim = Math.max(-1, Math.min(1, look + (motion.gaze ?? 0)));
   return {
-    open: focus * (1 - closed * (1 - glance)),
-    gaze: .54 + Math.max(-1, Math.min(1, look)) * (look < 0 ? .26 : .16),
-    part: .68 * effort + .28 * exhale,
+    open: Math.min(1, focus + .65 * ease(motion.focus ?? 0)) * (1 - closed * (1 - glance)),
+    gaze: .54 + aim * (aim < 0 ? .26 : .16),
+    part: Math.min(1, .68 * effort + Math.max(.28 * exhale, .76 * (motion.exhale ?? 0))),
     smile: glance * effort,
     trail: Math.max(-1, Math.min(1, lag + .15 * look)),
   };
@@ -193,7 +197,8 @@ export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, textur
   if (turn) {
     ctx.save();
     const turned = orientHead(ctx, id, head, texture, turn);
-    const local = turn < -.5 ? { ...motion, look: -motion.look, lag: -motion.lag } : motion;
+    const local = turn < -.5
+      ? { ...motion, look: -motion.look, gaze: -(motion.gaze ?? 0), lag: -motion.lag } : motion;
     if (turned) {
       const pose = expressionAt(id, local);
       if (pose.open > .06) eyesAt(ctx, turnedEyes(id, turn, faces[id].eyes[0]), pose);

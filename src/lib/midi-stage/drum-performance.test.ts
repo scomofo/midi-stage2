@@ -147,6 +147,60 @@ describe("Dex's sticks", () => {
     assert.ok(range("shoulderY") < 0.5 && range("y") < 2 && range("angle") > 0.3);
   });
 
+  it("links two taps with one rebound and abbreviates the lift for a fast double", () => {
+    const heights = (gap: number) => Array.from({ length: 101 }, (_, i) => {
+      const drums = new DrumPerformance();
+      const t = gap * i / 100;
+      drums.note(t, 38, 1, 1, .92);
+      drums.note(t - gap, 38, 2, 1, .92);
+      return tip(drums.pose(0, 0), 1).y;
+    });
+    const short = heights(.125), long = heights(.25);
+    assert.ok(Math.min(...short) > Math.min(...long) + 30);
+    for (const ys of [short, long]) {
+      const peak = ys.indexOf(Math.min(...ys));
+      assert.ok(peak > 30 && peak < 70);
+      assert.ok(Math.abs(ys[0] - 433) < .001 && Math.abs(ys[100] - 433) < .001);
+      // Allow subpixel compression into the head at impact. Any extra
+      // visible reversal would create a false tap between the hits.
+      let reversal = 0;
+      for (let i = 1; i <= 100; i++) {
+        reversal += Math.max(0, (ys[i] - ys[i - 1]) * (i <= peak ? 1 : -1));
+      }
+      assert.ok(reversal < 1);
+    }
+  });
+
+  it("takes a quiet snare between ride notes with the waiting hand", () => {
+    const gap = 60 / 108 / 4;
+    const at = (t: number, hat = false, future = true) => {
+      const drums = new DrumPerformance();
+      drums.note(t, 51, 1, 1, .45);
+      drums.note(t - gap, 38, 2, 1, .4);
+      if (hat) drums.note(t - gap, 42, 2, 1, .4);
+      if (future) drums.note(t - 2 * gap, 51, 3, 1, .6);
+      return drums.pose(0, 0);
+    };
+    const hit = tip(at(gap), 0);
+    assert.ok(Math.abs(hit.x - 408) <= 3 && Math.abs(hit.y - 434) < .001);
+    assert.deepEqual(tip(at(gap, false, false), 0), hit);
+    assert.ok(Math.abs(tip(at(gap, true), 1).y - 433) < .001);
+    for (let i = 0; i <= 100; i++) {
+      const ride = tip(at(i * 2 * gap / 100), 1);
+      assert.ok(ride.x > 610 && ride.y <= 323.001);
+    }
+  });
+
+  it("settles over the snare after the toms without swinging out to the old ride", () => {
+    for (let ms = 100; ms < 500; ms++) {
+      const drums = new DrumPerformance();
+      drums.note(ms / 1000 + .4, 51, 1, 1, .5);
+      drums.note(ms / 1000 + .14, 48, 2, 1, .65);
+      drums.note(ms / 1000, 47, 3, 1, .7);
+      assert.ok(tip(drums.pose(0, 0), 1).x < 450);
+    }
+  });
+
   it("prepares only the backing player, freezes a pause and respects quiet modes", () => {
     const state: Parameters<typeof bandMotion>[0] = {
       t: 0.84, now: 1, speed: 1, status: "playing", demo: false, reduced: false,

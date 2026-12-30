@@ -4,6 +4,7 @@ import { beatsBetween, tempoAt } from "./tempo-clock.ts";
 import type { Strike } from "./concert-direction";
 import { clamp, lowerBound } from "./engine";
 import { PlayingBody } from "./playing-body";
+import { phraseLead } from "./phrasing";
 import { DrumPerformance, drumLead } from "./drum-performance";
 import { PlayingHand } from "./playing-hand";
 import { exchangeAt } from "./stage-exchange";
@@ -225,6 +226,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
 
   function stroke(time: number, pitch: number, count: number, force: number, chartTime = time, fret?: number, strength = force) {
     const age = (state.t - time) / state.speed;
+    if (live) body.phrase.note(age, pitch, strength, backing);
     drums?.note(age, pitch, count, force, strength);
     if (age < -approach || age > 1) return;
     body.attack(age, pitch, time, strength, backing ? approach : 0);
@@ -334,8 +336,11 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
     if (part) {
       // A bounded look-back catches both hands on a chord and overlapping
       // drum voices without scanning an imported track on every frame.
-      const end = lowerBound(part.notes, state.t + (drums ? drumLead : approach) * state.speed);
-      for (let i = Math.max(0, end - 24); i < end; i++) {
+      const end = lowerBound(part.notes, state.t + (drums ? drumLead : phraseLead) * state.speed);
+      // Reserve the original contact window even on dense MIDI runs.
+      const contactEnd = drums ? end : lowerBound(part.notes, state.t + approach * state.speed);
+      const endOfPhrase = Math.min(end, contactEnd + 12);
+      for (let i = Math.max(0, contactEnd - 24); i < endOfPhrase; i++) {
         const note = part.notes[i];
         const strength = note.velocity / 127;
         stroke(note.time, note.pitch, i + 1, 0.76 + 0.24 * strength, note.time, note.guitarPosition?.fret, strength);
@@ -386,10 +391,14 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const nod = (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
     + (response.nod + pose.nod + (exchange?.nod ?? 0)) * free + (move?.nod ?? 0), -0.41, 0.35);
   // A signature temporarily takes precedence over a charted exchange.
+  const attention = free * (1 - audience) * (1 - Math.abs(exchange?.look ?? 0));
   const portrait = live ? {
     time: beat * 60 / clamp(state.song.bpm, 70, 170), beat,
     look: (exchange?.look ?? 0) * (1 - audience) * free + glance * (move?.light ?? 0),
     audience: audience * free,
+    focus: rhythm.focus * attention,
+    gaze: rhythm.gaze * attention,
+    exhale: rhythm.exhale * attention,
     expression: clamp(((exchange?.expression ?? 0) + .74 * audience) * free + .74 * (move?.light ?? 0) + .42 * feature, 0, 1),
     lag: clamp((rhythm.lag + (exchange?.lag ?? 0) + 1.7 * (pose.nod + response.nod)) * free
       + (move?.nod ?? 0) * 2.4, -1, 1),

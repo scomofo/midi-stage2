@@ -1,4 +1,5 @@
 import { clamp } from "./engine";
+import { Phrasing } from "./phrasing";
 import type { Instrument } from "./types";
 
 // These are places to settle, not beats to mark. Hold one side across a
@@ -60,8 +61,12 @@ export class PlayingBody {
   private right = 0;
 
   private readonly id: Instrument;
+  readonly phrase: Phrasing;
 
-  constructor(id: Instrument) { this.id = id; }
+  constructor(id: Instrument) {
+    this.id = id;
+    this.phrase = new Phrasing(id);
+  }
 
   attack(age: number, pitch: number, time: number, strength: number, lead: number) {
     const id = this.id;
@@ -70,7 +75,11 @@ export class PlayingBody {
     // commitment and lag per onset, never from the render or wall clock.
     const timing = time * 1.73 + pitch * .037;
     const emphasis = .64 + .36 * Math.abs(2 * (timing - Math.floor(timing)) - 1);
-    const force = (.08 + .92 * strength) * (id === "drums" ? drumWeight(pitch) : 1);
+    // Soft snare taps fill the space between ride strokes. Keep them
+    // in the wrist instead of repeating the backbeat with the chest.
+    const snare = id === "drums" && (pitch === 38 || pitch === 40);
+    const force = (.08 + .92 * strength) * (id === "drums" ? drumWeight(pitch) : 1)
+      * (snare ? .26 + .74 * ease((strength - .35) / .36) : 1);
     const amount = force * emphasis;
     const lag = (id === "bass" ? .125 : id === "guitar" ? .085 : .103) + (1 - emphasis) * .11;
     const rise = ease((age + lead) / (lag + lead));
@@ -136,6 +145,19 @@ export class PlayingBody {
     // String players open the picking shoulder as they change stance.
     const twist = (id === "drums" ? .64 : .39) * aim + .19 * torso * (.8 * energy + .45 * sustain)
       + (id === "guitar" ? -.32 : id === "bass" ? .24 : .08) * push;
-    return { lean, nod, headY, chest, shift, sink, accent, lag, twist };
+    const phrase = this.phrase.pose(sustain);
+    // Give the larger gesture room. Keep the slow weight transfer
+    // underneath, but don't double the attack on every subdivision.
+    const absorb = 1 - .45 * Math.min(1, Math.abs(phrase.twist) + phrase.sink / 16);
+    return {
+      lean: lean * absorb + phrase.lean,
+      nod: nod * absorb + phrase.nod,
+      headY: headY + phrase.height,
+      chest: clamp(chest * absorb + phrase.chest, -6, 14),
+      shift: shift * absorb + phrase.shift,
+      sink: Math.min(31, sink * absorb + phrase.sink),
+      accent, lag: lag + phrase.lag, twist: twist * absorb + phrase.twist,
+      focus: phrase.focus, gaze: phrase.gaze, exhale: phrase.exhale,
+    };
   }
 }

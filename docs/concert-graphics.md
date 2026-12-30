@@ -162,6 +162,18 @@ A practice section starts with the same lighting cue as the full song.
   the shoulder, rotating the upper arm and carrying the sleeve with it.
   The elbow position used to paint the arm also sets the start of the
   forearm when solving for stick contact. Each side settles independently.
+  Two quick strokes on one surface share a rebound. The faster the
+  double, the lower the wrist travels. During a ride pattern, the free
+  hand takes a quiet snare unless it is needed for a hat or floor tom.
+- **Phrasing.** Dex carries his weight from the rack toms to the floor
+  tom. Mira looks along the keyboard before a wide chord. Jules rocks
+  back as a double stop rings out. Sol sits into a descending bass line
+  a little later. Simultaneous pitches share one gesture. Nearby accents
+  overlap without adding a second full swing. Backing parts can prepare
+  up to 300 ms ahead for these gestures. The player's gestures use the
+  recorded attacks, so an unplayed note cannot initiate one.
+  Each frame samples the same short history in playback seconds on
+  stage, while paused and after a seek.
 - **Faces and cues.** At section changes and four-bar turns, the band
   checks for an active part and another part about to enter. One player
   glances over before the other answers. The eyes lead, then the head

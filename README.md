@@ -474,9 +474,15 @@ scenery on, the **Band camera** menu replaces Overdrive during autoplay.
 Choose **Full band** to see Dex cue Jules into Double Time at 1:11.
 Watch Jules turn toward Sol at 1:20. Switch to **Dex · Drums** at 1:27
 to catch Dex looking across the kit toward Mira as he plays the next
-entrance. **Highway** brings the note
-lanes back. The camera resets at the start of a new take. Scored play
+entrance. **Highway** brings the note lanes back.
+The camera resets at the start of a new take. Scored play
 always keeps the highway.
+
+For a closer look, stay with Dex from 1:09 to 1:15. Watch him move
+across the toms, lift into the crash and leave one hand out on the
+ride while the other plays the quiet snare at 1:14. Switch to Mira
+for the wide chords, then to Full band. Jules rocks back after playing
+two strings together. Sol bends his knees as the bass line drops.
 
 ## How it works
 
