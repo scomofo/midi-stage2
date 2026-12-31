@@ -358,6 +358,10 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   at the crash, on the next ride tap and on the return to the snare.
   The stick should rebound farther than the hand. Check the other
   hand on the hi-hat for the same motion.
+- Compare the grip against the wrist revision at `f6e68ea`. Watch
+  the crash at 1:11 at normal speed, then slow down the rebound.
+  Check that the thumb stays opposite the curled index, the smaller
+  fingers tuck under the stick and the shaft stays behind the wrist.
 - Select Dex · Full kit. Check that the kick heel leads the pedal and
   returns later. In Satellite Heart on Expert, watch the plates open
   around 0:31. Try an imported drum part with a foot closure (44)

@@ -23,13 +23,13 @@ async function inspectGrips() {
   canvas.width = canvas.height = 144;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const grip = { ...makeDrumGrip(ctx), wood: '#00ff00' };
-  const draw = (a, hand, flip) => {
+  const draw = (a, hand, flip, art = grip) => {
     ctx.resetTransform();
     ctx.clearRect(0, 0, 144, 144);
     ctx.translate(72, 72);
     ctx.scale(2, flip ? -2 : 2);
     ctx.translate(-a.dx, -a.dy);
-    paintDrumGrip(ctx, grip, a, hand);
+    paintDrumGrip(ctx, art, a, hand);
     return ctx.getImageData(0, 0, 144, 144).data;
   };
   for (let i = -25; i <= 100; i++) {
@@ -40,6 +40,24 @@ async function inspectGrips() {
       for (const [x, y] of [[0, 0], [a.wx - a.dx, a.wy - a.dy]]) {
         const k = 4 * (Math.round(72 + 2 * y) * 144 + Math.round(72 + 2 * x));
         if (pixels[k + 1] > pixels[k] || pixels[k + 3] < 250) throw Error(`Exposed shaft or gap, hand ${hand} at ${i * 10} ms`);
+      }
+    }
+  }
+  // The thumb used to fade completely on the outside reach. Measure
+  // its visible nail against the same pose without that highlight.
+  const withoutNail = { ...grip, nail: new Path2D() };
+  for (const pitch of [38, 42, 49, 51]) {
+    const drums = new DrumPerformance();
+    drums.note(0, pitch, 1, 1, 1);
+    for (const time of [-.11, 0, .06]) {
+      for (const [hand, pose] of drums.pose(time, 0).entries()) {
+        const withThumb = draw(pose, hand, false);
+        const plain = draw(pose, hand, false, withoutNail);
+        let visible = 0;
+        for (let k = 1; k < plain.length; k += 4) {
+          if (Math.abs(withThumb[k] - plain[k]) > 10) visible++;
+        }
+        if (visible < 20) throw Error(`Thumb lost on hand ${hand} at ${time}s for pitch ${pitch} (${visible} pixels)`);
       }
     }
   }
