@@ -66,6 +66,23 @@ describe("concert film", () => {
     }
   });
 
+  it("holds the full kit from overhead lift to footboards without moving the spotlight", () => {
+    for (const [w, h] of viewports) {
+      for (const reduced of [false, true]) {
+        const scene = { ...state, reduced, t: 25 };
+        const frame = replayFrame(w, h, { ...scene, bandView: "kit" });
+        const { x, y, width, height, zoom } = frame;
+        const { center, floor, size } = bandMark(width, height, "drums");
+        const top = y + zoom * (floor - size * (720 - 110) / 768);
+        assert.ok(frame.close && top > 0 && y + zoom * floor < h * .95);
+        assert.ok(x + zoom * (center - size * .43) > 0 && x + zoom * (center + size * .43) < w);
+        assert.deepEqual(frame.feature, replayFrame(w, h, scene).feature);
+        assert.deepEqual(replayFrame(w, h, { ...scene, bandView: "kit", tour: false }),
+          replayFrame(w, h, { ...scene, tour: false }));
+      }
+    }
+  });
+
   it("parks for quiet modes, the club, Overdrive and the closing bar", () => {
     const wide = replayFrame(1280, 720, { ...state, t: 0 });
     for (const change of [{ reduced: true }, { feel: withPreset("calm") }, { tour: false },

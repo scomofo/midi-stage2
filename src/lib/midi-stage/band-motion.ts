@@ -6,6 +6,7 @@ import { clamp, lowerBound } from "./engine";
 import { PlayingBody } from "./playing-body";
 import { phraseLead } from "./phrasing";
 import { acknowledge } from "./front-portrait";
+import { DrumFootwork } from "./drum-footwork";
 import { DrumPerformance, drumLead } from "./drum-performance";
 import { KeyboardArticulation } from "./keyboard-articulation";
 import { StringPerformance } from "./string-performance";
@@ -219,6 +220,8 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const hand = (pitch: number) => id === "keys" && pitch > 60 ? handR : handL;
   const prepare = live && (!player || state.demo || !!state.replayApproach);
 
+  const pedals = drums && live ? new DrumFootwork(prepare) : undefined;
+
   function sustain(pitch: number, amount: number, position?: GuitarPosition) {
     held = Math.max(held, amount);
     body.hold(pitch, amount);
@@ -235,13 +238,14 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
     const age = (state.t - time) / state.speed;
     if (live) body.phrase.note(age, pitch, strength, prepare);
     drums?.note(age, pitch, count, force, strength);
+    pedals?.note(age, pitch, strength);
     if (age < -approach || age > 1) return;
     body.attack(age, pitch, time, strength, prepare ? approach : 0);
     if (id !== "drums") {
       const reach = prepare ? ease(1 + age / approach) : live ? ease(age / 0.078) : force;
       hand(pitch).attack(id, pitch, time, reach, ease((age - 0.57) / 0.43), position?.fret);
     } else if (age >= 0 && age < 0.6) {
-      const hat = pitch === 42 || pitch === 44 || pitch === 46;
+      const hat = pitch === 42 || pitch === 46;
       if (hat || (pitch >= 49 && pitch !== 50)) {
         // The right plate keeps tipping after the bead lands. Its pivot
         // is closer to the contact point than the hi-hat's.
@@ -278,7 +282,10 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       const drop = contact * (1 - ease(age / 0.135)) * (live ? 1 : force);
       if (pitch === 35 || pitch === 36) {
         if (age >= 0) kick = Math.max(kick, accent);
-      } else if (pitch === 42 || pitch === 44 || pitch === 46) {
+      } else if (pitch === 44) {
+        // The foot closes the plates without occupying either hand.
+        return;
+      } else if (pitch === 42 || pitch === 46) {
         left = Math.max(left, drop);
         reboundL = Math.max(reboundL, settle);
       } else if (pitch === 41 || pitch === 43) {
@@ -367,6 +374,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   }
 
   const rhythm = body.pose(beat);
+  const footwork = pedals?.pose();
   const move = live && !state.demo && state.signature
     ? signaturePose(id, state.signature, state.t, state.speed, tempoAt(state.song, state.signature.time)) : null;
   const response = live && !state.demo ? ensemble(state, id) : { lean: 0, nod: 0 };
@@ -392,14 +400,16 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   } : accent;
   const pose = live ? downbeat(state, id, cue) : { lean: 0, nod: 0, dip: 0 };
   const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
-  const lean = clamp(rhythm.lean * drive + (response.lean + pose.lean) * free
+  // Transfer the seat through the torso before solving the arms against
+  // the fixed kit. The whole rig stays planted on the riser.
+  const lean = clamp((rhythm.lean + .002 * (footwork?.seatX ?? 0)) * drive + (response.lean + pose.lean) * free
     + (strings ? .096 : .052) * bend, -limit, limit) + (move?.lean ?? 0);
   const dip = (move?.dip ?? 0) + pose.dip * free;
   const shift = clamp(rhythm.shift * drive + (strings ? 19 * bend : 0), -30, 30) + (move?.shift ?? 0);
   const sink = rhythm.sink * drive;
   const thanks = claps ? acknowledge(id, state.t, claps, audience * free) : null;
   const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn) + (thanks?.drop ?? 0), -4, 7);
-  const chest = rhythm.chest * drive;
+  const chest = clamp(rhythm.chest + .65 * (footwork?.seatY ?? 0), -6, 14) * drive;
   // The same dip into a note rotates in the opposite direction when
   // the musician is facing left. Keep roll out of the front view.
   const nod = (thanks?.roll ?? 0) + (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
@@ -419,7 +429,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   } : null;
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
     travelL: handL.travel(), travelR: handR.travel(), drumPose: drums?.pose(lean, feature, move?.cross, chest, twist),
-    portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
+    ...(footwork && { footwork }), portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
     impact, held, follow, feature, move };
 }
 

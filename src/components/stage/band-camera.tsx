@@ -19,6 +19,7 @@ export function BandCamera({ replay, view, crowd, onChange }: {
         <option value="">{replay ? "Director" : "Highway"}</option>
         <option value="band">Full band</option>
         {INSTRUMENTS.map(id => <option key={id} value={id}>{MEMBERS[id].name} · {MEMBERS[id].role}</option>)}
+        <option value="kit">{MEMBERS.drums.name} · Full kit</option>
       </select>
       <ChevronDown size={16} aria-hidden="true" />
     </label>

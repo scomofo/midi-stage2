@@ -204,6 +204,10 @@ try {
   assert.equal(await page.evaluate(() => window.hudProbe.live.t), .1);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1), false);
   if (output) await page.screenshot({ path: `${output}/house-drums.png` });
+  await camera.selectOption('kit');
+  await page.waitForFunction(() => window.hudProbe.live.bandView === 'kit' && !window.hudProbe.lanes);
+  assert.equal(await page.evaluate(() => window.hudProbe.live.t), .1);
+  if (output) await page.screenshot({ path: `${output}/house-kit.png` });
   await camera.selectOption('');
   await page.waitForFunction(() => window.hudProbe.lanes > 0 && !window.hudProbe.live.bandView);
   await camera.evaluate(control => control.blur());

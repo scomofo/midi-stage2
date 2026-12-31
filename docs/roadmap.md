@@ -25,6 +25,7 @@
 | 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
 | 19 | Under the Lights. Venue lighting on faces, hair, clothing and instruments | Implemented for desktop, physical device checks pending |
 | 20 | Hands On. Grip, finger contact and preparation for recorded hits | Implemented for desktop, musician feedback pending |
+| 21 | Grounded. Matched drum grips, pedals, seated balance, stance and a full kit camera | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -344,3 +345,24 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   contact. Repeat at a slower practice speed and in Calm.
 - Ask a drummer to identify the surface and striking hand from the animation
   before showing the chart. Note any early contacts, slips or stiff releases.
+
+## 21. Grounded
+
+- Compare against Hands On at `46bce97`. In Studio select Copper Wire,
+  Expert, Tour scenery and Watch the house. Choose Dex · Drums and
+  watch the left hand on screen right from 1:09 to 1:15. Check the
+  thumb side, the butt disappearing behind the palm, and the paths
+  past the elbow and chin as the hand returns from the ride.
+- Select Dex · Full kit. Check that the kick heel leads the pedal and
+  returns later. In Satellite Heart on Expert, watch the plates open
+  around 0:31. Try an imported drum part with a foot closure (44)
+  during a two-handed fill. Neither stick should leave the fill.
+- Switch between the kit, portrait and audience while paused in a
+  scored replay. Seek across a played and a missed kick. Compare
+  the footwork on repeated visits, keeping the score and time fixed.
+- In Full band, follow Jules and Sol through a change of support.
+  Check the loaded boot for sliding. Mira's feet and the keyboard
+  stand should remain planted as her knees move between registers.
+- Invite a drummer to flag implausible grips and identify the kick
+  and open hat by sight. Record human feedback separately from the
+  automated checks for contact, mirrored hands and camera framing.

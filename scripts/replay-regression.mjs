@@ -14,6 +14,48 @@ if (output) {
   await mkdir(output, { recursive: true });
 }
 
+// Draw through the real browser path. A correctly solved tip can still
+// appear to go through a wrist if the shaft is on the wrong layer.
+async function inspectGrips() {
+  const { makeDrumGrip, paintDrumGrip } = await import('/src/lib/midi-stage/drum-grip.ts');
+  const { DrumPerformance } = await import('/src/lib/midi-stage/drum-performance.ts');
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 144;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const grip = { ...makeDrumGrip(ctx), wood: '#00ff00' };
+  const draw = (a, hand, flip) => {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, 144, 144);
+    ctx.translate(72, 72);
+    ctx.scale(2, flip ? -2 : 2);
+    ctx.translate(-a.dx, -a.dy);
+    paintDrumGrip(ctx, grip, a, hand);
+    return ctx.getImageData(0, 0, 144, 144).data;
+  };
+  for (let i = -25; i <= 100; i++) {
+    const drums = new DrumPerformance();
+    [42, 38, 48, 41, 49, 51].forEach((pitch, j) => drums.note(i / 100 - j * .13, pitch, j, 1, .95));
+    for (const [hand, a] of drums.pose(.04, 1, 0, 4, -.6).entries()) {
+      const pixels = draw(a, hand, false);
+      for (const [x, y] of [[0, 0], [a.wx - a.dx, a.wy - a.dy]]) {
+        const k = 4 * (Math.round(72 + 2 * y) * 144 + Math.round(72 + 2 * x));
+        if (pixels[k + 1] > pixels[k] || pixels[k + 3] < 250) throw Error(`Exposed shaft or gap, hand ${hand} at ${i * 10} ms`);
+      }
+    }
+  }
+  // Give the left and right hands exactly reflected poses. Compare
+  // the ink over the handle, excluding the wood's lighting at the ends.
+  const a = new DrumPerformance().pose(0, 0)[0];
+  const one = draw(a, 0, false);
+  const other = draw({ ...a, dy: -a.dy, wy: -a.wy, angle: -a.angle, palm: -a.palm }, 1, true);
+  let changed = 0;
+  for (let y = 50; y < 94; y++) for (let x = 50; x < 94; x++) {
+    const k = 4 * (y * 144 + x);
+    if (Math.abs(one[k] - other[k]) > 12) changed++;
+  }
+  if (changed > 20) throw Error(`Thumb and finger placement did not mirror across the grips (${changed} pixels)`);
+}
+
 async function observeStudio() {
   const loaded = path => performance.getEntriesByType('resource')
     .find(entry => entry.name.startsWith(location.origin + path))?.name ?? path;
@@ -151,6 +193,7 @@ try {
   };
 
   await load();
+  await page.evaluate(inspectGrips);
   assert.equal(await button('Watch best take').count(), 0);
   const played = await finish(false);
   await results.getByText('Best take saved on this device.', { exact: true }).waitFor();
@@ -191,6 +234,10 @@ try {
   await page.keyboard.press('c');
   assert.equal(await lens.inputValue(), 'drums');
   assert.deepEqual(await pixels(), drums, 'Leaving the pit should return to the selected player');
+  await lens.selectOption('kit');
+  assert.deepEqual(await frame(), parked, 'The full kit lens changed a paused take');
+  assert.notDeepEqual(await pixels(), drums, 'The full kit should reveal the pedals below the drum portrait');
+  if (output) await page.screenshot({ path: join(output, 'replay-kit.png') });
   await lens.selectOption('band');
   assert.notDeepEqual(await pixels(), drums);
   await lens.selectOption('');

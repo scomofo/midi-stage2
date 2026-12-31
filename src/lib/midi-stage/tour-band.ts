@@ -1,3 +1,4 @@
+import { playKnee, playPedals } from "./drum-pedals";
 import { paintLightShaft } from "./light-shaft";
 import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
@@ -8,6 +9,7 @@ import { playerLight, tourTruss, type PlayerLight, type Truss } from "./performa
 import { lacquer, lightPortrait, lightShoulders } from "./performer-light";
 import type { StageQuality } from "./stage-quality";
 import { makeDrumKit, playCymbals, playDrums, playDrumShoulders } from "./drum-kit";
+import { legMarks, standingStance } from "./standing-stance";
 import { makePickingHand, playPickingHand } from "./picking-hand";
 import { makeFretHand, playFretHand } from "./fret-hand";
 import { drawRestingKeys } from "./keyboard-fingers";
@@ -110,7 +112,8 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
     const scale = 1536 / atlas.naturalWidth;
     const transform = new DOMMatrix([scale, 0, 0, scale, -768 * col, -768 * row]);
     texture?.setTransform(transform);
-    const shell = figure.id === "drums" && exposure ? ctx.createPattern(atlas, "no-repeat") : null;
+    // Equipment and shoes keep the original light at floor level.
+    const shell = exposure ? ctx.createPattern(atlas, "no-repeat") : null;
     shell?.setTransform(transform);
     const base = new Path2D(figure.base);
     const torso = new Path2D(figure.torso);
@@ -134,7 +137,7 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
     // shoulder and elbow have different axes and different ranges.
     let sleeve: Path2D | undefined, noSleeve: Path2D | undefined;
     const bridge = fret ? makeBridge(ctx, figure.id === "bass") : undefined;
-    const legs = fret ? makeLegs(figure.id === "bass") : undefined;
+    const legs = figure.id === "drums" ? undefined : makeLegs(figure.id, shell);
     if (figure.id === "guitar") {
       sleeve = new Path2D("M160 194 H239 Q267 212 252 246 L240 306 Q222 331 208 325 H160Z");
       noSleeve = new Path2D(sleeve);
@@ -376,8 +379,18 @@ function riser(ctx: Context, tint: string, level: number) {
   // The bass drum is upstage on a flight case with a recessed strip light.
   ctx.fillStyle = "#131520";
   ctx.fillRect(26, 696, 716, 130);
+  ctx.fillStyle = "#292733";
+  ctx.beginPath();
+  ctx.moveTo(98, 630);
+  ctx.lineTo(670, 630);
+  ctx.lineTo(742, 696);
+  ctx.lineTo(26, 696);
+  ctx.closePath();
+  ctx.fill();
   ctx.fillStyle = "#343240";
   ctx.fillRect(26, 696, 716, 40);
+  pool(ctx, "#05030c", 226, 660, 130, 24, .86);
+  pool(ctx, "#05030c", 566, 656, 124, 25, .9);
   ctx.fillStyle = "#090c16";
   ctx.fillRect(28, 743, 712, 66);
   ctx.fillStyle = "#67606a";
@@ -393,55 +406,86 @@ function riser(ctx: Context, tint: string, level: number) {
 
 type Figure = typeof FIGURES[number];
 
-// Each trouser leg overlaps the next segment at a fold in the cloth.
-// Keep the shoe layer separate so even the deepest crouch stays grounded.
-function makeLegs(bass: boolean) {
-  function leg(hx: number, hy: number, kx: number, ky: number, ax: number, ay: number, thigh: string, shin: string) {
-    return {
-      hx, hy, kx, ky, ax, ay, thigh: new Path2D(thigh), shin: new Path2D(shin),
-      hip: Math.atan2(ky - hy, kx - hx), ankle: Math.atan2(ky - ay, kx - ax),
-      upper: Math.hypot(ky - hy, kx - hx), lower: Math.hypot(ky - ay, kx - ax),
-    };
+// The piano and both rails of its X stand are a single foreground piece.
+// Under the rails the atlas has no fabric, so carry the dark trouser folds
+// through those narrow strips before painting the stand back over them.
+function makeLegs(id: keyof typeof legMarks, shell: CanvasPattern | null) {
+  const keys = id === "keys", bass = id === "bass";
+  const stand = keys ? new Path2D(
+    "M0 0H768V424L426 430L282 438L250 450H0Z"
+    + "M235 433L332 427L338 445L325 453L493 658L467 660L294 446Z"
+    + "M453 416H548V445L498 433L329 651L303 648L472 428Z"
+    + "M0 618H768V768H0Z"
+  ) : undefined;
+  function leg(index: 0 | 1, thigh: string, shin: string, shoe?: string, fold?: string) {
+    const mark = legMarks[id][index];
+    return { mark, thigh: new Path2D(thigh), shin: new Path2D(shin),
+      shoe: shoe && new Path2D(shoe), fold: fold && new Path2D(fold) };
   }
-  const shoes = new Path2D();
-  shoes.rect(0, bass ? 650 : 663, 768, 105);
-  const pair = bass ? [
-    leg(260, 426, 222, 530, 198, 650, "M184 408H312L298 443L272 542Q221 554 167 532Z", "M158 526Q234 501 276 528V658H131Z"),
-    leg(342, 418, 390, 530, 415, 650, "M281 368H453V539Q388 548 343 532L296 444Z", "M332 522Q386 508 450 524L473 658H350Z"),
+  const pair = keys ? [
+    leg(0, "M284 434L356 431L321 520H259Z", "M206 516H330L304 631H185Z", undefined,
+      "M290 439H321L340 473L330 494Z M281 433L334 432L329 452L284 447Z"),
+    leg(1, "M350 429L425 427L446 489L451 511H386Z", "M390 507H489V621H390Z", undefined,
+      "M438 469L453 487L404 551L457 619H441L394 565V524Z"),
+  ] : bass ? [
+    leg(0, "M184 408H312L298 443L272 535H167Z", "M131 531H276V674H232L216 663Q173 642 149 660H131Z",
+      "M165 646L215 649L222 673H246V742H123V663L158 661Z"),
+    leg(1, "M281 368H453V532H343L296 444Z", "M332 528H479V671Q451 655 409 681H332Z",
+      "M398 660L449 657L458 671H513V745H378V682L386 676Z"),
   ] : [
-    leg(293, 431, 259, 528, 220, 663, "M208 406H342L327 438L304 537Q238 551 205 528Z", "M194 518Q250 511 305 522V669H160Z"),
-    leg(365, 418, 417, 528, 442, 663, "M312 365H482V532Q415 547 368 535L326 435Z", "M359 521Q419 508 473 524L507 669H371Z"),
+    leg(0, "M208 406H342L327 438L304 530H205Z", "M160 526H305V679L213 663Q188 657 160 635Z",
+      "M191 646L226 656V665H280V734H142V663L186 659Z"),
+    leg(1, "M312 365H482V524H368L326 435Z", "M359 520H534V641Q456 677 359 670Z",
+      "M421 658L468 653L481 663H540V750H359V671H420Z"),
   ];
-  return { shoes, pair };
+  return { id, pair, stand, shell };
 }
 
-// Foreshorten along the bone only. Preserve the width of the knee where
-// the two segments meet, including in Sol's double dip.
-function pointAtKnee(ctx: Context, x: number, y: number, dx: number, dy: number, rest: number, length: number) {
-  ctx.translate(x, y);
-  ctx.rotate(Math.atan2(dy, dx));
-  ctx.scale(Math.hypot(dx, dy) / length, 1);
-  ctx.rotate(-rest);
-  ctx.translate(-x, -y);
+// The left and right edges of each fold meet on one horizontal line,
+// even when the upper and lower leg project to different lengths.
+function legPanel(ctx: Context, top: number, bottom: number, x: number, y: number, endX: number, endY: number) {
+  const dx = (endX - x) / (bottom - top), dy = (endY - y) / (bottom - top);
+  ctx.transform(1, 0, dx, 1 + dy, x - top * dx, y - top * dy);
 }
 
-function playLegs(ctx: Context, pose: Rig, shift: number, drop: number) {
-  ctx.fillStyle = pose.texture!;
-  for (const a of pose.legs!.pair) {
-    // Project both links onto a shared knee. A little outward travel
-    // during compression gives the crouch depth without scaling the boots.
-    const x = a.kx + shift * 0.58 + Math.sign(a.ax - a.hx) * drop * 0.32;
-    const y = a.ky + drop * 0.5;
+function playLegs(ctx: Context, pose: Rig, motion: BandMotion) {
+  const { id, pair, stand, shell } = pose.legs!;
+  const stance = standingStance(id, motion);
+  ctx.fillStyle = stand && shell ? shell : pose.texture!;
+  for (let i = 0; i < 2; i++) {
+    const { mark, thigh, shin, shoe, fold } = pair[i];
+    const { hipX, hipY, kneeX, kneeY, ankleX, ankleY, angle } = i ? stance.right : stance.left;
+    if (shoe) {
+      ctx.save();
+      pivot(ctx, mark.toe, mark.floor, angle);
+      if (shell) ctx.fillStyle = shell;
+      ctx.fill(shoe);
+      ctx.restore();
+    }
     ctx.save();
-    pointAtKnee(ctx, a.ax, a.ay, x - a.ax, y - a.ay, a.ankle, a.lower);
-    ctx.fill(a.shin);
+    legPanel(ctx, mark.knee, mark.cuff, kneeX, kneeY, ankleX, ankleY);
+    ctx.fill(shin);
+    if (fold) {
+      ctx.clip(shin);
+      ctx.fillStyle = "#251e1b";
+      ctx.fill(fold);
+    }
     ctx.restore();
     ctx.save();
-    ctx.translate(shift, drop);
-    pointAtKnee(ctx, a.hx, a.hy, x - a.hx - shift, y - a.hy - drop, a.hip, a.upper);
+    legPanel(ctx, mark.hip, mark.knee, hipX, hipY, kneeX, kneeY);
     ctx.clip(pose.base);
-    ctx.fill(a.thigh);
+    ctx.fill(thigh);
+    if (fold) {
+      ctx.clip(thigh);
+      ctx.fillStyle = "#251e1b";
+      ctx.fill(fold);
+    }
     ctx.restore();
+  }
+  if (stand) {
+    ctx.clip(pose.base);
+    ctx.clip(pose.body, "evenodd");
+    ctx.clip(stand);
   }
 }
 
@@ -544,25 +588,29 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
   ctx.save();
   if (motion && pose.texture) {
     if (figure.id === "bass") bassCable(ctx, motion);
-    if (pose.legs) ctx.clip(pose.legs.shoes);
+    if (pose.legs) playLegs(ctx, pose, motion);
     else {
+      if (pose.kit && motion.footwork) {
+        playPedals(ctx, pose.kit.pedals, motion.footwork);
+        ctx.clip(pose.kit.pedals.foreground, "evenodd");
+      }
       ctx.clip(pose.base);
       if (pose.kit) ctx.clip(pose.kit.baseCut, "evenodd");
       if (pose.kit) ctx.clip(pose.kit.noSleeves, "evenodd");
       ctx.clip(pose.body, "evenodd");
     }
   }
-  ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
+  if (!motion || !pose.texture || !pose.fret) ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
   if (pose.hands && !(motion && pose.texture)) drawRestingKeys(ctx);
   ctx.restore();
   if (motion && pose.texture) {
     ctx.save();
     const drop = motion.dip + motion.sink;
-    if (pose.legs) {
-      playLegs(ctx, pose, motion.shift, drop);
-      ctx.translate(motion.shift, drop);
+    if (pose.fret) ctx.translate(motion.shift, drop);
+    if (pose.kit) {
+      if (motion.footwork) playKnee(ctx, pose.kit.pedals, pose.texture, motion.footwork);
+      ctx.translate(0, motion.chest);
     }
-    if (pose.kit) ctx.translate(0, motion.chest);
     pivot(ctx, figure.hip[0], figure.hip[1], motion.lean);
     const twist = activeTorso(figure.id, motion.twist);
     const raised = !!motion.move && motion.move.sweep > 0 && motion.move.sweep < 1;

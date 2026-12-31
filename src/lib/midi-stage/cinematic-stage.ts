@@ -16,7 +16,7 @@ export function bandMark(w: number, h: number, id: Instrument) {
   };
 }
 
-export type BandView = "band" | Instrument;
+export type BandView = "band" | "kit" | Instrument;
 
 type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation" | "crowdView" | "bandView">;
 
@@ -39,6 +39,15 @@ export function replayFrame(w: number, h: number, state: Scene) {
   const view = state.tour !== false && state.bandView;
   if (view === "band") {
     return { width: w * 1.44, height: h * 2.13, x: -w * .22, y: 0, zoom: 1, feature: lead, close: false };
+  }
+  if (view === "kit") {
+    // Keep the top of the lift, both boards and the front of the
+    // riser in frame. The usual drums portrait crops below the snare.
+    const { center, floor, size } = bandMark(width, height, "drums");
+    const zoom = Math.min(h * 1.14, w * 1.06) / size;
+    const x = w * .5 - center * zoom;
+    const y = h * .5 - (floor - size * .375) * zoom;
+    return { width, height, x, y, zoom, feature: lead, close: true };
   }
   if (view) {
     const { center, floor, size } = bandMark(width, height, view);

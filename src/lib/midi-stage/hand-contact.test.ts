@@ -33,6 +33,19 @@ describe("the stick fulcrum", () => {
     }
   });
 
+  it("sweeps from snare to crash and back without folding a stick over either forearm", () => {
+    for (let ms = -320; ms <= 1660; ms += 4) {
+      const drums = new DrumPerformance();
+      [42, 38, 48, 41, 49, 51, 38, 51, 48, 42].forEach((pitch, i) =>
+        drums.note(ms / 1000 - i * .14, pitch, i + 1, 1, .88));
+      for (const a of drums.pose(.04, 1, 0, 5, -.35)) {
+        const pointing = Math.cos(a.angle - Math.atan2(a.dy, a.dx));
+        assert.ok(pointing > -.85, `stick folded back at ${ms} ms`);
+        assert.ok(a.length > 18, `bead disappeared inside fist at ${ms} ms`);
+      }
+    }
+  });
+
   it("catches a double earlier and opens the trailing fingers after the wrist", () => {
     const snare = (age: number) => tap(age, 38)[1];
     assert.ok(snare(0).pinch > .8);

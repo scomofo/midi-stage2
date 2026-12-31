@@ -16,10 +16,10 @@ type Window = { last?: Hit; next?: Hit };
 // with the surface. The cymbals yield under the tip on impact.
 const kit = {
   hat:   { hand: 0, x: 144, y: 310, bend: -0.14, lift: 0.59, arc: 1.49, lead: 0.225 },
-  floor: { hand: 0, x: 249, y: 440, bend:  2.06, lift: -1.1, arc: 1.08, lead: 0.29 },
+  floor: { hand: 0, x: 249, y: 440, bend: -1.65, lift: 0.85, arc: 1.08, lead: 0.29 },
   inside: { hand: 0, x: 408, y: 434, bend: 2.31, lift: -0.98, arc: -0.96, lead: 0.32 },
   snare: { hand: 1, x: 435, y: 433, bend: -1.91, lift: 0.95, arc: 1.63, lead: 0.25 },
-  tom:   { hand: 1, x: 485, y: 373, bend: -0.42, lift: -0.7, arc: 1.16, lead: 0.26 },
+  tom:   { hand: 1, x: 485, y: 373, bend: -2.10, lift: 0.26, arc: 1.24, lead: 0.26 },
   ride:  { hand: 1, x: 643, y: 315, bend:  0.39, lift: -0.43, arc: -0.91, lead: 0.32 },
   crash: { hand: 1, x: 651, y: 315, bend:  0.46, lift: -0.6, arc: -1.3, lead: 0.32 },
 } as const;
@@ -33,7 +33,7 @@ const reaches = {
   floor:  { x:  4, y:  3, roll: -0.16, effort: 0.95 },
   inside: { x:  7, y:  3, roll: -0.25, effort: 0.87 },
   snare:  { x: -4, y:  1, roll:  0.09, effort: 0.95 },
-  tom:    { x: -1, y:  0, roll:  0.05, effort: 0.84 },
+  tom:    { x: 11, y:  4, roll: -0.58, effort: 0.84 },
   ride:   { x:  3, y: -1, roll: -0.06, effort: 0.41 },
   crash:  { x:  5, y: -1, roll: -0.11, effort: 1.15 },
 } satisfies Record<Voice, { x: number; y: number; roll: number; effort: number }>;
@@ -50,8 +50,8 @@ function upperArm(hand: Hand, shoulderX: number, shoulderY: number, roll: number
 }
 
 function voiceFor(pitch: number): Voice | undefined {
-  if (pitch === 35 || pitch === 36) return;
-  if (pitch === 42 || pitch === 44 || pitch === 46) return "hat";
+  if (pitch === 35 || pitch === 36 || pitch === 44) return;
+  if (pitch === 42 || pitch === 46) return "hat";
   if (pitch === 41 || pitch === 43) return "floor";
   if (pitch === 45 || pitch === 47 || pitch === 48 || pitch === 50) return "tom";
   if (pitch === 51 || pitch === 53 || pitch === 59) return "ride";
@@ -75,7 +75,7 @@ function mix(hand: Hand, a: Arm, b: Arm, weight: number): Arm {
       a.roll + (b.roll - a.roll) * weight),
     bend: a.bend + (b.bend - a.bend) * weight,
     angle: a.angle + (b.angle - a.angle) * weight,
-    length: (a.length + (b.length - a.length) * weight) * (1 - 0.31 * depth),
+    length: (a.length + (b.length - a.length) * weight) * (1 - (hand ? .71 : .49) * depth),
   };
 }
 
@@ -95,8 +95,12 @@ function strike(hit: Hit, lean: number, chest: number, contact: ReturnType<typeo
     - ex - x - (gx - ex) * Math.cos(bend) + (gy - ey) * Math.sin(bend);
   const dy = 411 + ty * Math.cos(lean) - tx * Math.sin(lean)
     - ey - y - (gx - ex) * Math.sin(bend) - (gy - ey) * Math.cos(bend);
-  const angle = hit.voice === "inside" ? Math.atan2(dy, dx) - Math.PI * 2
-    : drum.hand === 0 ? Math.atan2(-dy, -dx) - Math.PI : Math.atan2(dy, dx);
+  // Carry the bead up and over on a transfer. Both hands must stay
+  // on the same angular branch from the snare out to their own cymbal,
+  // otherwise the shaft takes a shortcut back across the elbow.
+  const angle = hit.voice === "inside" ? Math.atan2(dy, dx)
+    : drum.hand === 0 ? Math.atan2(-dy, -dx) - Math.PI
+    : crash ? Math.atan2(dy, dx) + 2 * Math.PI : Math.atan2(dy, dx);
   return { bend, angle, length: Math.hypot(dx, dy) };
 }
 
@@ -180,8 +184,8 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   // crossing the entire kit between adjacent cymbal taps.
   if (ride) {
     const overRide = hand
-      ? { ...upperArm(hand, 3, -1, -0.06), bend: 0.12, angle: -0.3, length: 103 }
-      : { ...upperArm(hand, 6, 2, -0.18), bend: 1.69, angle: -5.86, length: 110 };
+      ? { ...upperArm(hand, 3, -1, -0.06), bend: 0.12, angle: 2 * Math.PI - 0.3, length: 103 }
+      : { ...upperArm(hand, 6, 2, -0.18), bend: 1.69, angle: 0.423, length: 110 };
     pose = mix(hand, pose, overRide, ride);
   }
   if (last) {
@@ -244,6 +248,17 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
   const palm = line + flex;
   const dx = (gx - ex) * Math.cos(arm.bend) - (gy - ey) * Math.sin(arm.bend);
   const dy = (gy - ey) * Math.cos(arm.bend) + (gx - ex) * Math.sin(arm.bend);
+  // When the returning stick points towards the camera, project its
+  // length into the foreground before it passes the cheek. Ease in
+  // along the closest point of the shaft, away from contact with the kit.
+  const hx = ex + arm.x + dx - 410, hy = ey + arm.y + dy - 221;
+  const vx = Math.cos(arm.angle), vy = Math.sin(arm.angle);
+  const u = Math.max(0, Math.min(arm.length, -hx * vx - hy * vy));
+  const clearance = Math.hypot(hx + u * vx, hy + u * vy);
+  const reach = Math.max(25, Math.hypot(hx, hy) - 58);
+  if (clearance < 84 && reach < arm.length) {
+    arm.length -= (arm.length - reach) * ease((84 - clearance) / 34);
+  }
   const wx = dx - 19 * Math.cos(palm), wy = dy - 19 * Math.sin(palm);
   return { ...arm, pinch, spring, trail, palm, dx, dy, wx, wy };
 }

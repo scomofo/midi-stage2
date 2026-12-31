@@ -1,3 +1,4 @@
+import { makePedals, lowerHat } from "./drum-pedals";
 import { makeDrumGrip, paintDrumGrip } from "./drum-grip";
 import { brass, tomRim } from "./performer-light";
 import type { PlayerLight } from "./performance-light";
@@ -53,7 +54,7 @@ export function makeDrumKit(ctx: Context, shell?: CanvasPattern | null) {
   // removes the original bicep between the left cuff and the cymbal.
   const noSleeves = new Path2D("M224 242H319L306 282L305 340L292 362H224Z M441 242H515V367L447 357L448 285Z");
   noSleeves.rect(0, 0, 768, 768);
-  return { hat, crash, tom, hoop, shell, baseCut, noSleeves, joints, grip: makeDrumGrip(ctx) };
+  return { hat, crash, tom, hoop, shell, baseCut, noSleeves, joints, grip: makeDrumGrip(ctx), pedals: makePedals(ctx) };
 }
 
 type Kit = ReturnType<typeof makeDrumKit>;
@@ -128,7 +129,13 @@ export function playCymbals(ctx: Context, kit: Kit, texture: CanvasPattern, moti
   if (light) tomRim(ctx, light);
   ctx.fillStyle = texture;
   ctx.save();
-  pivot(ctx, 207, 338, -.11 * motion.ringL);
+  const opening = motion.footwork?.hat ?? 0;
+  const recoil = -.11 * motion.ringL;
+  // The two plates rock together when clamped. Opening the hat frees
+  // the struck plate to move independently of the lower one.
+  pivot(ctx, 207, 338, recoil * (1 - opening));
+  lowerHat(ctx, kit.pedals, opening);
+  pivot(ctx, 207, 338, recoil * opening);
   ctx.fill(kit.hat);
   if (light) brass(ctx, light, motion.ringL, false);
   ctx.restore();

@@ -188,8 +188,20 @@ A practice section starts with the same lighting cue as the full song.
   The thumb and index finger hold the pivot while the back fingers open
   in sequence. A short double closes them early. The wrist bends behind
   that pivot so a different grip never moves the stick tip off its target.
-  The forearm and palm share one outline. The cymbal continues tipping
-  for a moment after contact.
+  Draw both ends of the stick behind the hand and wrist. Mirror the
+  fingers around the shaft, with the thumb on the inside of each grip.
+  On the return from a cymbal, the bead sweeps up and out toward the
+  audience to stay clear of the elbow and face.
+- **Drum pedals.** The heel and toe share a hinged board. The ankle
+  leads the kick, the beater returns before the heel settles and the
+  trouser cuff follows the boot. The beater itself is behind the drum
+  head. An open hat (46) releases the plates. A closed strike (42)
+  uses a hand and a pedal closure (44) leaves both hands free. A tight
+  pair of plates rocks together. The full kit camera includes the pedal
+  mounts and uses the same timing and lights as the portrait.
+- **Balance.** A tom run carries Dex across the seat. Jules and Sol
+  bend the supporting knee and lift the opposite heel around the toe.
+  Mira shifts behind a fixed piano, with both boots on the floor.
 - **Keys and strings.** Each of Mira's fingertips has a separate target.
   The key stays under the finger as her wrist rolls. Distant octaves fold
   into two five-finger spans. Jules uses the authored string and fret when

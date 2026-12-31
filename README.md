@@ -490,6 +490,14 @@ holds one key while her wrist rolls to another. Jules picks across the
 strings and Sol alternates two fingers. The stage simplifies fingering.
 Use the highway for the notes to play.
 
+Choose **Dex · Full kit** in **Band camera** to see both pedals in
+autoplay or a saved performance. In **Copper Wire** on Expert, watch
+his left hand (screen right) reach for the crash near 1:11. The heel
+on that side lifts before the boot presses the kick pedal. On the
+other side, the hi-hat opens as the foot lifts. Switch to **Dex · Drums**
+to see how his fingers close over the wood on the return to the snare.
+**Full band** shows Jules and Sol shifting from one boot to the other.
+
 To see a musician respond to the audience, play a scored part with
 Tour scenery on. Land four consecutive, well-timed attacks to earn
 the crowd's claps. After the take, choose **Watch performance** and
