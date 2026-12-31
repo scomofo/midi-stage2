@@ -1,3 +1,5 @@
+import { keyLight } from "./performer-light";
+import type { PlayerLight } from "./performance-light";
 import type { BandMotion } from "./band-motion";
 import { jointOffset, type TorsoTurn } from "./torso-turn";
 
@@ -97,7 +99,7 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.restore();
 }
 
-export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPattern, motion: BandMotion, turn?: TorsoTurn) {
+export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPattern, motion: BandMotion, turn?: TorsoTurn, light?: PlayerLight) {
   const { travelL, travelR, left, right, lean, move, feature } = motion;
   ctx.save();
   ctx.fillStyle = texture;
@@ -153,6 +155,7 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.fill(hands.keybed);
   ctx.restore();
 
+  if (light) keyLight(ctx, light, motion);
   reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR, turn);
   reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL, turn);
   ctx.restore();

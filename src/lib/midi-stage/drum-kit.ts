@@ -1,3 +1,5 @@
+import { brass, tomRim } from "./performer-light";
+import type { PlayerLight } from "./performance-light";
 import type { BandMotion } from "./band-motion";
 import { DrumPerformance, drumPivots } from "./drum-performance";
 import { jointOffset, type TorsoTurn } from "./torso-turn";
@@ -6,10 +8,13 @@ type Context = CanvasRenderingContext2D;
 
 // Cut each plate free of its stand. The rack tom overlaps the moving
 // elbow, so paint its top rim on the fixed layer along with the brass.
-export function makeDrumKit(ctx: Context) {
+export function makeDrumKit(ctx: Context, shell?: CanvasPattern | null) {
   const hat = new Path2D("M113 304H226L236 327Q277 342 295 359L304 366V385H210L200 365L190 357H113Z");
   const crash = new Path2D("M531 331L597 309V280H621V307H700V349H626L610 343L592 348H531Z");
   const tom = new Path2D("M442 382Q485 361 533 367V392H442Z");
+  // When the lit shoulder lifts, expose the complete rolled hoop.
+  // The original fixed shell artwork continues beneath the elbow cut.
+  const hoop = new Path2D("M437 398Q445 382 481 375L497 370Q532 361 569 372V406H448V418H437Z");
   const baseCut = new Path2D(hat);
   baseCut.addPath(crash);
   baseCut.addPath(tom);
@@ -65,7 +70,7 @@ export function makeDrumKit(ctx: Context) {
   noSleeves.rect(0, 0, 768, 768);
   const shaft = new Path2D("M-26 0H107");
   const bevel = new Path2D("M-25 -1H106");
-  return { hat, crash, tom, baseCut, noSleeves, cuffs, fingers, joints, shaft, bevel };
+  return { hat, crash, tom, hoop, shell, baseCut, noSleeves, cuffs, fingers, joints, shaft, bevel };
 }
 
 type Kit = ReturnType<typeof makeDrumKit>;
@@ -163,7 +168,7 @@ export function playDrums(ctx: Context, kit: Kit, texture: CanvasPattern, arms: 
   arm(ctx, kit, texture, arms[1], 1, poses[1]);
 }
 
-export function playCymbals(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion) {
+export function playCymbals(ctx: Context, kit: Kit, texture: CanvasPattern, motion: BandMotion, light?: PlayerLight) {
   ctx.save();
   // The felt underneath the plate stays seated on the fixed stand.
   ctx.fillStyle = "#532e0e";
@@ -171,13 +176,17 @@ export function playCymbals(ctx: Context, kit: Kit, texture: CanvasPattern, moti
   ctx.arc(198, 364, 8, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillRect(600, 339, 21, 10);
+  ctx.fillStyle = light && kit.shell ? kit.shell : texture;
+  ctx.fill(light ? kit.hoop : kit.tom);
+  if (light) tomRim(ctx, light);
   ctx.fillStyle = texture;
-  ctx.fill(kit.tom);
   ctx.save();
   pivot(ctx, 207, 338, -0.13 * motion.ringL);
   ctx.fill(kit.hat);
+  if (light) brass(ctx, light, motion.ringL, false);
   ctx.restore();
   pivot(ctx, 611, 332, 0.19 * motion.ringR);
   ctx.fill(kit.crash);
+  if (light) brass(ctx, light, motion.ringR, true);
   ctx.restore();
 }

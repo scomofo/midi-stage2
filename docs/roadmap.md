@@ -23,6 +23,7 @@
 | 16 | In Concert. Head turns, torso rotation and a look toward the audience | Implemented for desktop, musician feedback pending |
 | 17 | In the Pocket. Individual phrasing, connected drum strokes and hand choice during ride patterns | Implemented for desktop, musician feedback pending |
 | 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
+| 19 | Under the Lights. Venue lighting on faces, hair, clothing and instruments | Implemented for desktop, physical device checks pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -308,3 +309,20 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
 - Repeat with reduced motion, then block the front sheet and reload.
   The still poses and original projection should each remain usable.
   Ask a viewer to identify the same musician from the front and side.
+
+## 19. Under the Lights
+
+- Compare with Close Up at `c48bd3c`. Choose Full graphics, Tour scenery
+  and **Watch the house** on Copper Wire, Expert. In **Band camera**,
+  watch Dex around 1:11. Follow the highlight as the right cymbal tips.
+  Check his curls as he looks over at Jules.
+- Repeat the same passage in two venues. In Neon Circuit Club, the pink
+  and blue lamps should stay on their own sides when a player turns.
+  Look for warm light along the inside shoulders at Sunburst Amphitheater.
+  On the large video walls, the featured player should match the stage.
+- Pause, rewind and return to the same strike. Try Park and Chase, turn
+  Lights down to zero, then check Calm and reduced motion. The note lanes
+  and targets should stay in place throughout.
+- On a physical laptop, compare the frame timing of a four-player passage
+  and a close replay with Full, Auto and Performance. Record the display
+  resolution and controller alongside any visible stutter or missed note.

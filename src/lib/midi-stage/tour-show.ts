@@ -1,6 +1,6 @@
 import { paintLightShaft } from "./light-shaft";
 import { VENUES } from "./career";
-import { beatsBetween } from "./tempo-clock.ts";
+import { tourTruss } from "./performance-light";
 import type { ConcertCue, OverdriveCue } from "./concert-cues";
 import { paintConcertWing, studioLighting, type Lighting } from "./concert-lighting";
 import type { DrawState } from "./renderer";
@@ -70,13 +70,10 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
   if (!lights) return;
   const still = state.reduced || state.feel.preset === "calm";
   const parked = still || heads === "park" || state.t < 0;
-  const beat = parked ? 0 : cue.beatPosition;
   const wing = lighting ?? studioLighting(id, cue, lights, !!boost, parked);
   const lead = !still && state.t < 0;
-  // Pull the white wash down when the venue's own fixtures take the lead.
-  const power = lights * (lighting ? 0.16 + lighting.iris * (0.1 + cue.lift * 0.13 + cue.pulse * 0.08)
-    : lead ? 0.16 : 0.35 + cue.pulse * 0.2 + cue.lift * 0.31 + cue.level * 0.14);
-  const ending = parked ? 0 : Math.min(1, Math.max(0, 1 - beatsBetween(state.song, state.t, state.song.duration) / 2));
+  const truss = tourTruss(state, cue, lighting);
+  const { power, lamps } = truss;
   ctx.save();
   ctx.scale(w / 1440, h / 790);
   ctx.translate(0, -110);
@@ -87,27 +84,9 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
     const warm = side ? "#be99ff" : "#ffc064";
     if (!still && !lead) paintConcertWing(ctx, wing, side, tint);
     for (let n = 0; n < 5; n++) {
-      const x = 133 + n * 121;
-      const phase = n * 0.87 + beat * Math.PI / 8;
-      const swing = parked ? 0
-        : heads === "cross" ? (720 - x) * (1 + Math.cos(phase))
-        : heads === "circle" ? Math.sin(phase) * 183
-        : heads === "chase" ? Math.sin(phase * 2) * 158
-        : Math.cos(phase) * 95 + cue.lift * (203 - n * 83);
-      const aim = (x + swing) * (1 - ending) + (500 + n * 41) * ending;
-      // Leave space for the garage pendants and the sunset. Larger venues
-      // bring in more pairs with a gentle four-bar crossfade between banks.
-      const y = n % 2 ? 142 : 136;
-      const active = id === "world-arena" ? n !== 2 : id === "amphitheater" ? n < 2
-        : id === "garage" ? n === 0 || n === 3 : n % 2 === 0;
-      const color = id === "garage" ? (n === 0 ? "#ffb051" : "#91efdc")
-        : id === "music-hall" ? (n === 2 ? tint : "#ffce79")
-        : n === 2 || n === 1 ? ivory : tint;
-      const bank = 0.78 + 0.22 * Math.cos(phase + side * Math.PI);
-      const amount = active ? power * bank * (id === "garage" ? 0.61 : 1) : 0;
+      const { x, y, aim, amount, width, color } = lamps[side * 5 + n];
       fixture(ctx, x, y, aim, color, amount);
-      if (!active) continue;
-      const width = (n % 2 ? 63 : 106) * (0.72 + cue.lift * 0.52);
+      if (!amount) continue;
       ctx.globalAlpha = amount;
       paintLightShaft(ctx, x, y, aim, 425, width, color);
       glow(ctx, aim, 414, width * 1.5, 21, color, 0.45);
@@ -173,6 +152,7 @@ export function paintTourRig(ctx: Context, w: number, h: number, state: DrawStat
     }
   }
   ctx.restore();
+  return truss;
 }
 
 export function paintTourLabel(ctx: Context, w: number, h: number, state: DrawState) {

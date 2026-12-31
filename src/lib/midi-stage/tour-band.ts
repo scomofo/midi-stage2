@@ -2,7 +2,11 @@ import { paintLightShaft } from "./light-shaft";
 import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
 import { bandMark } from "./cinematic-stage";
-import { preceding } from "./concert-cues";
+import { concertCue, preceding } from "./concert-cues";
+import { concertLighting } from "./concert-lighting";
+import { playerLight, tourTruss, type PlayerLight, type Truss } from "./performance-light";
+import { lacquer, lightPortrait, lightShoulders } from "./performer-light";
+import type { StageQuality } from "./stage-quality";
 import { makeDrumKit, playCymbals, playDrums, playDrumShoulders } from "./drum-kit";
 import { makeFretHand, playFretHand } from "./fret-hand";
 import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
@@ -102,7 +106,10 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
     const texture = ctx.createPattern(exposure ?? atlas, "no-repeat");
     const [col, row] = PERFORMER_CELLS[figure.id];
     const scale = 1536 / atlas.naturalWidth;
-    texture?.setTransform(new DOMMatrix([scale, 0, 0, scale, -768 * col, -768 * row]));
+    const transform = new DOMMatrix([scale, 0, 0, scale, -768 * col, -768 * row]);
+    texture?.setTransform(transform);
+    const shell = figure.id === "drums" && exposure ? ctx.createPattern(atlas, "no-repeat") : null;
+    shell?.setTransform(transform);
     const base = new Path2D(figure.base);
     const torso = new Path2D(figure.torso);
     const head = new Path2D(figure.head);
@@ -111,7 +118,7 @@ function makeRig(ctx: Context, atlas: HTMLImageElement, exposure?: HTMLCanvasEle
     // Retain a few pixels of collar beneath the rotating head.
     body.addPath(new Path2D(figure.hairline));
     const hands = figure.id === "keys" ? makeKeyboardHands() : undefined;
-    const kit = figure.id === "drums" ? makeDrumKit(ctx) : undefined;
+    const kit = figure.id === "drums" ? makeDrumKit(ctx, shell) : undefined;
     const fret = figure.id === "guitar" || figure.id === "bass" ? makeFretHand(figure.id) : undefined;
     if (fret) body.addPath(fret.cut);
     const arms = hands?.cuts ?? figure.arms.map((d) => new Path2D(d));
@@ -279,20 +286,21 @@ function playBridge(ctx: Context, rig: Rig, bass: boolean) {
   ctx.restore();
 }
 
-function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?: TorsoTurn) {
+function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?: TorsoTurn, light?: PlayerLight) {
   const { follow, swing, feature, move } = motion;
   switch (id) {
     case "drums":
       playDrums(ctx, rig.kit!, rig.texture!, rig.arms, motion);
       break;
     case "keys":
-      playKeyboardHands(ctx, rig.hands!, rig.texture!, motion, turn);
+      playKeyboardHands(ctx, rig.hands!, rig.texture!, motion, turn, light);
       break;
     case "guitar":
     case "bass": {
       const bass = id === "bass";
       playFretHand(ctx, rig.fret!, rig.texture!, motion.travelL, Math.max(motion.impact, motion.held));
       playBridge(ctx, rig, bass);
+      if (light) lacquer(ctx, light, motion, bass);
       if (bass) wrist(ctx, rig, 0, 192, 326, (0.235 + feature * 0.06) * swing - 0.04 * follow);
       else if (move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
         const angle = move.sweep * Math.PI * 2;
@@ -539,7 +547,8 @@ function paintTurn(ctx: Context, pose: Rig, turn: TorsoTurn, raised: boolean) {
   }
 }
 
-function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: Rig, motion: BandMotion | null) {
+function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: Rig, motion: BandMotion | null,
+  light?: PlayerLight) {
   const cell = atlas.naturalWidth / 2;
   const [col, row] = PERFORMER_CELLS[figure.id];
   ctx.save();
@@ -569,6 +578,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     if (twist) paintTurn(ctx, pose, twist, raised);
     else paintShirt(ctx, pose, raised);
     if (pose.kit) playDrumShoulders(ctx, pose.kit, pose.texture, motion, twist);
+    if (light) lightShoulders(ctx, figure.neck[0], figure.neck[1], motion.twist, light);
     ctx.save();
     if (twist) {
       const neck = jointOffset(twist, figure.neck[0], figure.neck[1]);
@@ -576,11 +586,12 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     }
     ctx.translate(0, motion.headY);
     pivot(ctx, figure.neck[0], figure.neck[1], motion.nod);
-    paintPortrait(ctx, figure.id, pose.head, pose.texture, motion.portrait, motion.turn);
+    paintPortrait(ctx, figure.id, pose.head, pose.texture, motion.portrait, motion.turn, light);
+    if (light) lightPortrait(ctx, figure.id, motion, light);
     ctx.restore();
-    play(ctx, pose, figure.id, motion, twist);
+    play(ctx, pose, figure.id, motion, twist, light);
     ctx.restore();
-    if (pose.kit) playCymbals(ctx, pose.kit, pose.texture, motion);
+    if (pose.kit) playCymbals(ctx, pose.kit, pose.texture, motion, light);
   }
 }
 
@@ -639,7 +650,7 @@ export function paintCompactPlayer(ctx: Context, atlas: HTMLImageElement, state:
 // Render the same joints again at portrait scale so the picture never trails
 // a strike. Reusing the atlas avoids a readback from the main stage canvas.
 function liveWall(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: Rig, motion: BandMotion,
-  tint: string, w: number, h: number, lights: number) {
+  tint: string, w: number, h: number, lights: number, light?: PlayerLight) {
   const brightness = motion.feature * Math.min(1, lights * 1.6);
   if (brightness < 0.015 || w < 960 || h < 410) return;
   const left = figure.lamp < 720;
@@ -671,7 +682,7 @@ function liveWall(ctx: Context, atlas: HTMLImageElement, figure: Figure, pose: R
   ctx.translate(width / 2, height / 2);
   ctx.scale(width / crop, width / crop);
   ctx.translate(-figure.neck[0], figure.id === "drums" ? -298 : -258);
-  drawMusician(ctx, atlas, figure, pose, motion);
+  drawMusician(ctx, atlas, figure, pose, motion, light);
   ctx.restore();
   ctx.globalAlpha = 0.12 * brightness;
   ctx.fillStyle = tint;
@@ -701,6 +712,8 @@ export function paintTourBand(
   atlas: HTMLImageElement,
   videoWall = true,
   exposure?: HTMLCanvasElement,
+  room?: Truss,
+  quality: StageQuality = "full",
 ) {
   const react = !state.reduced && state.feel.preset !== "calm" && state.t >= 0;
   const moving = react && (state.status === "playing" || state.status === "paused");
@@ -709,6 +722,13 @@ export function paintTourBand(
   // The top 6% includes the count-in lamps. The highways begin at 34.5%.
   // Uniformly scale each cell inside that space and keep each foot planted.
   const { lights } = state.feel;
+  const lit = moving && lights > 0 && state.tour !== false && quality !== "performance";
+  // The band can also be rendered on its own, without the back wall.
+  let truss = lit ? room : undefined;
+  if (lit && !truss) {
+    const cue = concertCue(state.song, state.t, false, state.music);
+    truss = tourTruss(state, cue, concertLighting(state, cue));
+  }
   const focus = tourBandFocus(state.song, state.t, !lights || !moving);
   const solo = focus === "keys" || focus === "guitar";
   const feature = moving ? state.feature?.amount ?? 0 : 0;
@@ -759,8 +779,19 @@ export function paintTourBand(
       const lamp = w * [375, 617, 823, 1065][i] / 1440;
       spotlight(ctx, lamp, h * 0.033, center, floor, size * 0.44, "#ffcf83", ovation);
     }
+    // Sample the lamp field in poster space, before a lens, crop or
+    // wall magnification is applied. Leaning carries the face across it.
+    let light: PlayerLight | undefined;
+    if (truss && motion) {
+      const reach = (figure.hip[1] - figure.neck[1]) * Math.sin(motion.lean);
+      const dx = figure.neck[0] - 384 + motion.shift + reach;
+      const dy = figure.neck[1] - 35 + motion.headY + (drums ? motion.chest : motion.dip + motion.sink);
+      const row = (v: number) => (floor - (720 - v) * size / 768) * 790 / h + 110;
+      light = playerLight(truss, (center + dx * size / 768) * 1440 / w, row(dy), row(drums ? 338 : 375),
+        wash, special, ovation);
+    }
     if (videoWall && motion?.feature && (state.activeVenue?.id === "world-arena" || state.activeVenue?.id === "amphitheater")) {
-      liveWall(ctx, atlas, figure, pose, motion, tint, w, h, lights);
+      liveWall(ctx, atlas, figure, pose, motion, tint, w, h, lights, light);
     }
     ctx.save();
     ctx.translate(center - size / 2, floor - (size * 15) / 16);
@@ -774,7 +805,7 @@ export function paintTourBand(
       pool(ctx, "#030413", lx, ly, 127, 23, 1);
       pool(ctx, "#030413", rx, ry, 147, 21, 1);
     }
-    drawMusician(ctx, atlas, figure, pose, motion);
+    drawMusician(ctx, atlas, figure, pose, motion, light);
     if (drums) drumLogo(ctx, motion?.kick ?? 0, tint, lights);
     if (solo && !lead) pool(ctx, "#060b1d", 384, 378, 510, 543, 0.54 * lights * (1 - Math.max(featured, Math.min(1, ovation))));
     if (special || chorus) {

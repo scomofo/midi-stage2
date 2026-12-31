@@ -86,6 +86,26 @@ on a copy of the band artwork. The Lights slider dims the beams, edge colour
 and reflections. Calm and reduced motion keep the room still. Switching off
 Concert camera parks all three layers while the band keeps playing.
 
+### Under the Lights
+
+The stage and replay share ten truss positions. Each beam has an origin,
+a target on the floor and a width. The band samples these beams at the
+height of each musician’s face and instrument before the camera moves.
+The same lighting reaches the video wall. Park fixes the aim. The controls
+for intensity, applause and solos still affect brightness.
+
+For each view of a head, the renderer uses the outline and brightness of
+the illustration to make two small masks. It reuses them while the lamps
+move. Light catches the exposed edges and raised curls. The two colours
+stay on their own sides of the stage when the musician turns around.
+The shoulders follow the torso. The cymbals reflect the light as they
+tip, the finish on the guitar and bass catches it as the player leans,
+and Mira’s hands cast shadows on the keyboard.
+
+Full and Balanced draw these effects. Performance keeps the cached edge
+lighting and skips the extra reflections. Calm and reduced motion retain
+their still poses. The highway and hit testing are independent of this pass.
+
 During a phrase the guitar and bass players shift their weight through the
 hips and knees with both feet planted. Watch the fretting hand move up the
 neck in a close-up. The keyboard player releases each wrist separately and

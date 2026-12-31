@@ -1,5 +1,6 @@
 import { createTourArt } from "./tour-art";
 import { createApron, createFootprints, paintApron, projectPlane } from "./stage-depth";
+import type { Truss } from "./performance-light";
 import { VenueRim } from "./venue-rim";
 import { PlayRate, StageBudget, stageSize, type StageQuality } from "./stage-quality";
 import type { Signature } from "./band-cues";
@@ -453,9 +454,9 @@ export class StageRenderer {
       ctx.scale(frame.width / w, frame.height / h);
       projectPlane(ctx, w, h, frame.zoom, pivot, "wall", Math.max(0, -frame.y / (frame.height * frame.zoom)));
     } else ctx.translate((frame.width - w) / 2, 0);
-    const lighting = this.paintRoom(state, this.scenery(state), quiet, tour, frame);
+    const { lighting, truss } = this.paintRoom(state, this.scenery(state), quiet, tour, frame);
     ctx.restore();
-    this.paintBand(state, frame);
+    this.paintBand(state, frame, truss);
     if (this.apron && !frame.close) paintApron(ctx, this.apron, frame.width, frame.height, frame.zoom, pivot);
     ctx.restore();
     paintIris(ctx, w, frame.height, lighting);
@@ -500,9 +501,9 @@ export class StageRenderer {
     }
     ctx.save();
     projectPlane(ctx, w, h, zoom, pivot, "wall");
-    const lighting = this.paintRoom(state, backdrop, quiet, tour);
+    const { lighting, truss } = this.paintRoom(state, backdrop, quiet, tour);
     ctx.restore();
-    this.paintBand(state);
+    this.paintBand(state, undefined, truss);
     if (this.apron) paintApron(ctx, this.apron, w, h, zoom, pivot);
     ctx.restore();
     paintIris(ctx, w, h, lighting);
@@ -517,12 +518,13 @@ export class StageRenderer {
     const boost = state.overdriveActive && state.feel.lights > 0
       ? overdriveCue(beat, state.overdriveMeter ?? 100, quiet, state.feel.lights) : null;
     const lighting = concertLighting(state, this.cue);
+    let truss: Truss | undefined;
     if (tour) {
       ctx.drawImage(backdrop, 0, 0, w, h);
       const dim = 0.35 * (1 - state.feel.lights) + (lighting ? 0.12 : state.t < 0 && !quiet ? 0.4 : 0);
       ctx.fillStyle = hexA("#060b17", dim);
       ctx.fillRect(0, 0, w, h);
-      paintTourRig(ctx, w, h, state, this.cue, boost, lighting);
+      truss = paintTourRig(ctx, w, h, state, this.cue, boost, lighting);
       if (!quiet) paintTourCelebration(ctx, w, h, state, this.cue.sectionProgress);
     } else {
       this.paintHouse(state, !film);
@@ -539,7 +541,7 @@ export class StageRenderer {
       ctx.restore();
     }
     if (!tour) paintBackline(ctx, w, h, state);
-    return lighting;
+    return { lighting, truss };
   }
 
   private paintHouse(state: DrawState, showPlaque: boolean) {
@@ -1245,7 +1247,7 @@ export class StageRenderer {
     }
   }
 
-  private paintBand(state: DrawState, film?: ReturnType<typeof replayFrame>) {
+  private paintBand(state: DrawState, film?: ReturnType<typeof replayFrame>, truss?: Truss) {
     const { ctx, w, h } = this;
     const beat = state.song.beats.length ? this.cue.beatPosition : state.t * state.song.bpm / 60;
     const atlas = this.bandAtlas.image;
@@ -1264,7 +1266,7 @@ export class StageRenderer {
       }
       const exposure = lit && !state.reduced && state.feel.preset !== "calm"
         ? this.rim.texture(atlas, venue, state.feel.lights) : undefined;
-      paintTourBand(ctx, width, height, state, beat, atlas, !film, exposure);
+      paintTourBand(ctx, width, height, state, beat, atlas, !film, exposure, truss, this.stageQuality);
       return;
     }
     const animated = (state.status === "playing" || (film && state.status === "paused"))

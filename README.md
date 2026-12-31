@@ -490,6 +490,12 @@ the crowd's claps. After the take, choose **Watch performance** and
 select your musician. During the middle two claps they look up,
 acknowledge the crowd and turn back to their instrument.
 
+To compare the lighting, choose **Full** graphics and watch Dex at 1:11
+in two unlocked venues. The light travels along the cymbal as it rocks.
+Switch to Jules to see it cross the guitar as he leans. **The room → Lights**
+dims the reflections. **Performance** keeps the venue colour along the
+edges of the band and skips the moving highlights.
+
 ## How it works
 
 - Pick a song from the setlist and a lineup of 1–4 players on drums, keys,

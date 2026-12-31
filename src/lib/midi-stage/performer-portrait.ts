@@ -1,5 +1,6 @@
 import type { Instrument } from "./types";
-import { orientHead, turnedEyes } from "./head-turn";
+import type { PlayerLight } from "./performance-light";
+import { lightProfile, orientHead, turnedEyes } from "./head-turn";
 import { frontViews } from "./performer-assets";
 import { eyeDrop, frontWeight, paintResponse, type acknowledge } from "./front-portrait";
 
@@ -194,12 +195,12 @@ function makeHair(id: Instrument) {
 
 const hair = new WeakMap<Path2D, ReturnType<typeof makeHair>>();
 
-export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, texture: CanvasPattern, motion: PortraitMotion | null, turn = 0) {
+export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, texture: CanvasPattern, motion: PortraitMotion | null, turn = 0, light?: PlayerLight) {
   ctx.fillStyle = texture;
   if (!motion) return ctx.fill(head);
   if (turn) {
     ctx.save();
-    const turned = orientHead(ctx, id, head, texture, turn);
+    const turned = orientHead(ctx, id, head, texture, turn, light);
     const local = turn < -.5
       ? { ...motion, look: -motion.look, gaze: -(motion.gaze ?? 0), lag: -motion.lag } : motion;
     if (turned) {
@@ -211,9 +212,15 @@ export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, textur
         ctx.globalAlpha *= 1 - front;
       }
       if (pose.open > .06) eyesAt(ctx, turnedEyes(id, turn, faces[id].eyes[0]), pose);
-    } else paintFace(ctx, id, head, local);
+    } else {
+      paintFace(ctx, id, head, local);
+      if (light) lightProfile(ctx, id, head, texture, light, turn < -.5);
+    }
     ctx.restore();
-  } else paintFace(ctx, id, head, motion);
+  } else {
+    paintFace(ctx, id, head, motion);
+    if (light) lightProfile(ctx, id, head, texture, light, false);
+  }
 }
 
 function paintFace(ctx: Context, id: Instrument, head: Path2D, motion: PortraitMotion) {

@@ -25,7 +25,7 @@ function expose(atlas: HTMLImageElement, venue: string, lights: number) {
     const tint = colors[side];
     // Downsample the broad fill masks to soften the transition into skin
     // and fabric. Reserve native resolution for the narrow edge highlight.
-    for (const [radius, opacity, divisor] of [[14, 0.084, 8], [6, 0.18, 4], [2, 0.34, 1]]) {
+    for (const [radius, opacity, divisor] of [[21, 0.17, 8], [9, 0.26, 4], [3, 0.43, 1]]) {
       const span = Math.ceil(size / divisor);
       const offset = radius * span / 1536;
       edge.globalCompositeOperation = "source-over";

@@ -1,3 +1,5 @@
+import { portraitLight, profileLight } from "./portrait-light";
+import type { PlayerLight } from "./performance-light";
 import type { Instrument } from "./types";
 import { frontViews } from "./performer-assets";
 import { eyeDrop, faceSize, frontPixels, projectSection } from "./front-portrait";
@@ -198,7 +200,7 @@ function project(id: Instrument, model: Head, rig: Rig, index: number, mirror: b
 
 /** Position a turned head about the neck, including reflected local
  * coordinates for the live eyes, mouth and individual hair locks. */
-export function orientHead(ctx: CanvasRenderingContext2D, id: Instrument, cut: Path2D, texture: CanvasPattern, turn: number) {
+export function orientHead(ctx: CanvasRenderingContext2D, id: Instrument, cut: Path2D, texture: CanvasPattern, turn: number, light?: PlayerLight) {
   const model = heads[id];
   const { facing, roll, x, y } = headOrientation(id, turn);
   const index = Math.round(Math.min(1, Math.abs(1 + 2 * turn)) * steps);
@@ -211,10 +213,17 @@ export function orientHead(ctx: CanvasRenderingContext2D, id: Instrument, cut: P
     const pose = rig && project(id, model, rig, index, facing < 0);
     if (pose) {
       ctx.drawImage(pose, -radius, -radius);
+      if (light) portraitLight(ctx, id, pose, light, facing < 0);
       return true;
     }
   }
   ctx.rotate(-model.roll);
   ctx.translate(-model.x, -model.y);
   return false;
+}
+
+export function lightProfile(ctx: CanvasRenderingContext2D, id: Instrument, cut: Path2D,
+  texture: CanvasPattern, light: PlayerLight, mirror: boolean) {
+  const { x, y } = heads[id];
+  profileLight(ctx, id, cut, texture, x, y, light, mirror);
 }
