@@ -413,3 +413,18 @@ elbow bends and starts to open before the stick finishes rising.
 - Check the same movements from Dex · Full kit. The contact and joint
   tests catch a backward shaft or a rigid elbow. Keep the visual review
   open until a player has judged how the strokes feel in motion.
+
+## 24. Dex’s first motion capture pass
+
+Two [captured movements](drum-motion.md) drive the left-hand crash and the
+return between ride and hi-hat taps. The game keeps the kit positions and
+the timing of the player’s own chart. Credits are in Dex’s band profile.
+
+- Compare Copper Wire on Expert against `3f4daff` from 1:09 to 1:13. Watch
+  the elbow lead, the hand turn and the bead rebound at full speed. Use
+  slow motion to check the grip after the first viewing.
+- Check the close pass by Dex’s chin during the outro at 1:45.5 and softer
+  cymbal pairs about a third of a second apart. Keep the player review open.
+- Next, capture the snare and tom transitions. For keys and guitar, first
+  identify the key or string contacts that must stay fixed when a musician
+  shifts position. Review each player separately before changing the ensemble.

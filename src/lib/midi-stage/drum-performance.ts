@@ -1,3 +1,4 @@
+import { crashMotion, tapMotion } from "./drum-capture";
 import { activeTorso, jointOffset, type TorsoTurn } from "./torso-turn";
 
 // Shoulder and elbow landmarks in the 768px atlas cell. The same
@@ -63,23 +64,24 @@ function ease(t: number) {
   return u * u * (3 - 2 * u);
 }
 
-function mix(hand: Hand, a: Arm, b: Arm, weight: number): Arm {
-  if (weight === 0) return a;
-  if (weight === 1) return b;
+function mix(hand: Hand, a: Arm, b: Arm, weight: number, arm = weight, stick = weight): Arm {
+  if (weight === 0 && arm === 0 && stick === 0) return a;
+  if (weight === 1 && arm === 1 && stick === 1) return b;
   // The arm and stick shorten in projection on a long sweep toward the
   // audience. Tuck the elbow in before opening onto the new target.
-  const depth = ease((Math.abs(b.angle - a.angle) - 1.2) / 1.4) * 4 * weight * (1 - weight);
-  const lead = .06 * (a.bend - b.bend) * depth * (2 * weight - 1);
+  const sweep = ease((Math.abs(b.angle - a.angle) - 1.2) / 1.4) * 4;
+  const depth = (u: number) => sweep * u * (1 - u);
+  const lead = .06 * (a.bend - b.bend) * depth(weight) * (2 * weight - 1);
   return {
     // Keep the elbow on the shoulder arc between targets.
     ...upperArm(hand,
       a.shoulderX + (b.shoulderX - a.shoulderX) * weight,
       a.shoulderY + (b.shoulderY - a.shoulderY) * weight,
       a.roll + (b.roll - a.roll) * weight + lead),
-    bend: a.bend + (b.bend - a.bend) * weight,
-    span: (a.span + (b.span - a.span) * weight) * (1 - .18 * depth),
-    angle: a.angle + (b.angle - a.angle) * weight,
-    length: (a.length + (b.length - a.length) * weight) * (1 - .34 * depth),
+    bend: a.bend + (b.bend - a.bend) * arm,
+    span: (a.span + (b.span - a.span) * arm) * (1 - .18 * depth(arm)),
+    angle: a.angle + (b.angle - a.angle) * stick,
+    length: (a.length + (b.length - a.length) * stick) * (1 - .34 * depth(stick)),
   };
 }
 
@@ -116,6 +118,33 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   const height = 0.26 + 0.74 * power + 0.12 * feature;
   const weight = reach.effort * power ** 2 * (1 + 0.18 * feature);
   const duration = 0.092 + power * 0.042;
+  const sx = reach.x + offset * power * 1.6;
+  const sy = reach.y + weight * 2;
+  const roll = reach.roll + 0.032 * offset * power;
+  const contact = upperArm(drum.hand, sx + shift.x, sy + shift.y, roll);
+  const pose = strike(hit, lean, chest, contact);
+  if (voice === "crash") {
+    // Anchor the captured left arm at contact. Project flexion onto
+    // the painted shoulder arc and let the forearm lead the hand.
+    const motion = crashMotion(age);
+    const lift = motion.lift * power;
+    const prep = ease(-age / .16);
+    const after = Math.max(0, age);
+    const settle = after / .072 * Math.exp(1 - after / .072);
+    const shoulder = upperArm(drum.hand,
+      sx - weight * (6 * prep + settle),
+      sy - weight * (9 * prep - 6 * settle),
+      roll - weight * (.65 * motion.lift - .55 * motion.fold));
+    const bend = pose.bend - lift;
+    // The capture ends at the fingers. The free end pivots around
+    // the grip, then springs off the cymbal as the hand carries on.
+    const bounce = after * after / ((after + .024) * .067);
+    const recoil = bounce * Math.exp(1 - bounce);
+    const before = Math.max(0, -age);
+    const swing = 1 - Math.max(0, 1 - before * before / ((before + .011) * duration)) ** 2;
+    const angle = pose.angle - height * (motion.pitch + .98 * swing + .43 * recoil);
+    return { ...shoulder, span: pose.span, bend, angle, length: pose.length };
+  }
   // The elbow leads on the way up and starts down first. Accelerate the
   // tip all the way into impact, then let it bounce before lifting the arm.
   const windup = (time: number) => {
@@ -125,7 +154,7 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   };
   // Let the cymbal yield under the bead for the first few milliseconds.
   // Otherwise an impact between frames can appear to miss the plate.
-  const give = voice === "crash" || voice === "ride" || voice === "hat";
+  const give = voice === "ride" || voice === "hat";
   const bounce = (time: number) => {
     const u = age * (give ? ease(age / .04) : 1) / time;
     return (u * Math.exp(1 - u)) ** 1.25;
@@ -135,17 +164,12 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   const lift = weight * (age < 0 ? windup(duration * 1.7) : -0.54 * bounce(0.066));
   const open = weight * (age < 0 ? windup(duration * 1.36) : 0.38 * bounce(0.175));
   const carry = weight * (age < 0 ? 0 : bounce(0.114));
-  const sx = reach.x + offset * power * 1.6;
-  const sy = reach.y + weight * 2;
-  const roll = reach.roll + 0.032 * offset * power;
-  const contact = upperArm(drum.hand, sx + shift.x, sy + shift.y, roll);
   const shoulder = upperArm(drum.hand,
     sx + side * (3 * lift - 4 * carry),
     sy - 10 * lift,
     roll - side * (0.27 * open - 0.045 * carry));
   const arm = (0.1 + 0.9 * power) * (age < 0 ? windup(duration * 1.31) : 0.66 * bounce(duration * 1.12));
   const wrist = height * (age < 0 ? windup(duration * 0.85) : 0.73 * bounce(duration * 0.65));
-  const pose = strike(hit, lean, chest, contact);
   return { ...shoulder, span: pose.span, bend: pose.bend + drum.lift * arm, angle: pose.angle + drum.arc * wrist, length: pose.length };
 }
 
@@ -164,8 +188,17 @@ function doubleStroke(last: Hit, next: Hit, lean: number, feature: number, chest
   const accent = next.power - last.power;
   const arch = 4 * t * (1 - t);
   const lift = (.235 + .61 * effort + .12 * feature) * (.44 + .56 * space);
-  const wrist = lift * arch ** 1.45 * (1 + (t - .5) * (1.6 * accent + .3));
-  const elbow = effort * (.11 + .38 * space) * arch ** 2 * (1.36 - .72 * t);
+  // Mirror the measured return for the hi-hat. Blend with the short
+  // stroke on fast repeats to keep the tip clear at both contacts.
+  const captured = last.voice === "ride" || last.voice === "hat";
+  const taps = captured ? tapMotion(t) : undefined;
+  const arc = arch ** 1.45;
+  // The hat has a shorter look-ahead. Keep its outgoing bounce until
+  // the next tap is in range, or the tip can dip and rise a second time.
+  const blend = last.voice === "hat" ? ease((t - .35) / .29) : 1;
+  const turn = taps ? arc + (taps.pitch - arc) * (.4 + .48 * space) * blend : arc;
+  const wrist = lift * turn * (1 + (t - .5) * (1.6 * accent + .3));
+  const elbow = effort * (.11 + .38 * space) * (taps ? taps.lift : arch ** 2 * (1.36 - .72 * t));
   arm.angle += drum.arc * wrist;
   arm.bend += drum.lift * elbow;
   // Pick the grip up with the bead to clear the skin on a short double.
@@ -173,7 +206,7 @@ function doubleStroke(last: Hit, next: Hit, lean: number, feature: number, chest
   // Fold the elbow as the hand rebounds, then lead the next downstroke.
   // A cymbal reach draws back toward the ribs. On the inside drums the
   // upper arm floats out instead. Quiet taps stay mostly in the hand.
-  const fold = effort ** 2 * (.065 + .112 * space) * arch ** 2 * (1.72 - 1.44 * t);
+  const fold = effort ** 2 * (.065 + .112 * space) * (taps ? taps.fold * (1.7 - 1.4 * t) : arch ** 2 * (1.72 - 1.44 * t));
   const roll = arm.roll - Math.sign(drum.lift) * fold;
   return { ...arm, ...upperArm(drum.hand, arm.shoulderX, arm.shoulderY, roll) };
 }
@@ -202,8 +235,14 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   }
   if (next) {
     const lead = Math.min(kit[next.voice].lead, last ? last.age - next.age : Infinity);
-    const travel = ease((1 + next.age / lead) * 1.43);
-    pose = mix(hand, pose, stroke(next, lean, feature, chest, shift), travel);
+    const t = 1 + next.age / lead;
+    const target = stroke(next, lean, feature, chest, shift);
+    // A crash unfolds along the arm. The elbow finishes travelling
+    // before the grip, then the bead comes through last. Keep the
+    // sequence stable when the previous hit leaves the replay window.
+    pose = next.voice === "crash"
+      ? mix(hand, pose, target, ease(t * 1.63), ease(t * 1.36), ease(t * 1.30))
+      : mix(hand, pose, target, ease(t * 1.43));
     if (last && last.voice === next.voice) {
       // Fade in as the next note enters the look-ahead. A longer rest
       // needs the usual full release and separate windup instead.
@@ -264,8 +303,11 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
   const u = Math.max(0, Math.min(arm.length, -hx * vx - hy * vy));
   const clearance = Math.hypot(hx + u * vx, hy + u * vy);
   const reach = Math.max(28, Math.hypot(hx, hy) - 58);
-  if (clearance < 84 && reach < arm.length) {
-    arm.length -= (arm.length - reach) * ease((84 - clearance) / 34);
+  // A longer outward reach needs room to unfold from the foreshortened
+  // position. Ramp the clearance zone in with the same look-ahead.
+  const margin = next?.voice === "crash" ? 84 + 46 * ease(1 + next.age / kit.crash.lead) : 84;
+  if (clearance < margin && reach < arm.length) {
+    arm.length -= (arm.length - reach) * ease((margin - clearance) / (margin - 50));
   }
   const wx = dx - 19 * Math.cos(palm), wy = dy - 19 * Math.sin(palm);
   // Use the outward reach to turn the knuckles away from camera.

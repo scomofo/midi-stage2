@@ -133,6 +133,17 @@ body:has(.band-room[open]) { overflow: hidden; }
 .band-room .band-pair:hover { background: var(--color-fg); }
 .band-room .band-pair[aria-pressed="true"] { background: transparent; color: var(--member); border: 1px solid var(--member); }
 .band-room .band-pair[aria-pressed="true"]:hover { background: var(--color-elevated); }
+.band-motion-credits {
+  margin-top: 12px;
+  font: 400 var(--text-meta)/1.5 var(--font-sans);
+  color: color-mix(in srgb, var(--ink) 76%, var(--paper));
+}
+.band-motion-credits summary { width: fit-content; cursor: pointer; font-weight: 600; }
+.band-motion-credits p { margin-top: 4px; text-wrap: pretty; }
+.band-motion-credits a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.band-motion-credits summary:hover { color: var(--ink); }
+.band-motion-credits a:hover { text-decoration-thickness: 2px; }
+.band-motion-credits :is(summary, a):focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: no-preference) {
   .band-room :is(nav button, .band-tracks button, .band-photo button, .band-claim) {
     transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out;

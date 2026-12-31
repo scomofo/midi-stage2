@@ -119,6 +119,47 @@ describe("Dex's sticks", () => {
     assert.deepEqual(play(-0.13, [38])[0], play(0, [])[0]);
   });
 
+  it("leads a crash with the elbow and follows through after the bead leaves the plate", () => {
+    for (const count of [1, 2, 3]) {
+      const at = (ms: number) => {
+        const arms = play(ms / 1000, [49], 1, 0, count);
+        const a = arms[1];
+        return { elbow: a.y, grip: a.y + a.dy, bead: tip(arms, 1).y };
+      };
+      const prep = Array.from({ length: 51 }, (_, i) => at(-210 + i * 4));
+      const highest = (key: keyof typeof prep[number]) => {
+        const ys = prep.map(point => point[key]);
+        return ys.indexOf(Math.min(...ys));
+      };
+      assert.ok(highest("elbow") < highest("grip"));
+      assert.ok(highest("grip") + 4 < highest("bead"));
+      const hit = at(0), follow = at(25);
+      assert.ok(follow.bead < hit.bead - 10);
+      assert.ok(follow.elbow > hit.elbow && follow.grip > hit.grip);
+      assert.ok(at(100).grip < hit.grip);
+      assert.deepEqual(at(0), hit);
+    }
+  });
+
+  it("carries the hat and ride through the look-ahead without a second tap", () => {
+    const gap = 60 / 108 / 2;
+    for (const [pitch, hand] of [[42, 0], [51, 1]] as const) {
+      const heights = Array.from({ length: 101 }, (_, i) => {
+        const drums = new DrumPerformance();
+        const t = gap * i / 100;
+        drums.note(t, pitch, 1, 1, 1);
+        drums.note(t - gap, pitch, 2, 1, 1);
+        return tip(drums.pose(0, 0), hand).y;
+      });
+      const top = heights.indexOf(Math.min(...heights));
+      assert.ok(top > 55 && top < 80);
+      for (let i = 1; i < heights.length; i++) {
+        const travel = (heights[i] - heights[i - 1]) * (i <= top ? -1 : 1);
+        assert.ok(travel >= -.05, `extra dip on ${pitch} at ${i}%`);
+      }
+    }
+  });
+
   it("keeps the sleeves attached through a crash and a two-handed fill", () => {
     const events = [[0, 49], [0.28, 48], [0.39, 41], [0.52, 38], [0.52, 51]];
     for (let frame = -30; frame < 150; frame++) {

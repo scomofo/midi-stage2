@@ -121,6 +121,17 @@ function Profile({ id, band, songs, calm, tour, saveFailed, onPartner, career, o
           <span>{record?.signature ? "Poster earned · Play again" : record ? "Signature unlocked" : "Head to Head"}</span>
           <strong>{record ? RIVALS[id].name : "Challenge " + member.name}</strong><ArrowRight size={16} />
         </button>}
+        {id === "drums" && (
+          <details className="band-motion-credits">
+            <summary>Motion credits</summary>
+            <p>
+              Dex’s arm motion was extracted and retimed from{" "}
+              <a href="https://mmip.cs.ucy.ac.cy/" target="_blank" rel="noopener noreferrer">MMIP (Multi-Modal Instrument Performances)</a>{" "}
+              by the University of Cyprus and CYENS – Centre of Excellence. The adapted motion is licensed under{" "}
+              <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a>.
+            </p>
+          </details>
+        )}
       </article>
     </div>
     <footer>
