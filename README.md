@@ -554,6 +554,7 @@ npm run dev   # serves the app on http://0.0.0.0:8082
 | `npm run test:portable-tour` | Transfer scores, a MIDI highway, a recording and a setlist between desktop profiles. Check cancellation, corruption, quota rollback, retry and merge. |
 | `npm run test:session` | Playwright session regression — needs Chromium and `npm run dev` running |
 | `npm run test:practice` | Section boundaries, repeated takes, count-ins and imported audio seeking |
+| `npm run test:practice-loop` | Custom endpoints, imported tempo changes, scoring isolation and continuing after reload |
 | `npm run test:targeted-practice` | Results recommendations, passage selection and preserved practice setup |
 | `npm run test:setup` | Soundcheck, MIDI routing and saved-setup browser regression |
 | `npm run test:gamepad` | Standard gamepad, input timing, contrast, scored holds and reconnection |
@@ -617,6 +618,17 @@ Results can also suggest a passage with a high share of missed notes or broken
 holds. **Practice this passage** opens it with your current setup. Section
 practice repeats a passage with a fresh count-in and keeps practice scores
 separate from full-song personal bests.
+
+For a shorter phrase, open **Custom loop** beside **Explore song** in Studio.
+Drag A to the first beat and B to where the next phrase begins. The bars
+show note density for your lineup. Drag the shaded range to move both
+markers or use the arrows beside each time to move one beat. The two
+arrows at the right shift by a whole loop. Times follow the original
+song, including changes in tempo.
+
+Choose **Use loop**, then **Start set**. Turn off **Repeat section** to
+finish after this take. Studio bookmarks your loop when a scored rehearsal
+starts. Choose **Full song** to leave practice.
 
 In section practice, **Build up tempo** is an optional goal from 50%–125% in
 five-point steps. Two consecutive strong scored takes raise the tempo; difficult

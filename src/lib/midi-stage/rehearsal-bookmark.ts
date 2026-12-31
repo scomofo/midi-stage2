@@ -1,5 +1,6 @@
 import { isGuitarOnlySong } from "./lineup";
 import { practiceSections, type PracticeSection } from "./practice";
+import { practiceLoopForId } from "./practice-loop";
 import { INSTRUMENTS, type Difficulty, type Instrument, type Song } from "./types";
 import { isPracticeSpeed } from "./practice-tempo";
 
@@ -120,7 +121,8 @@ export function resolveRehearsalBookmark(
   if (isGuitarOnlySong(song) && (valid.setup.enabledPlayers.length !== 1 || valid.setup.enabledPlayers[0] !== "guitar")) return null;
   if (!song.original && valid.setup.enabledPlayers.some((instrument) =>
     !song.parts.some((part) => part.type === instrument && part.notes.length > 0))) return null;
-  const section = practiceSections(song).find((candidate) =>
-    candidate.id === valid.section.id && candidate.start === valid.section.start && candidate.end === valid.section.end);
-  return section ? { bookmark: valid, song, section } : null;
+  const section = practiceLoopForId(song, valid.section.id)
+    ?? practiceSections(song).find(candidate => candidate.id === valid.section.id);
+  if (!section || section.start !== valid.section.start || section.end !== valid.section.end) return null;
+  return { bookmark: valid, song, section };
 }

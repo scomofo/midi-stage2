@@ -115,6 +115,7 @@ import type { ReplayProps } from "./concert-replay";
 import { StageRenderer, spawnHitJuice } from "@/lib/midi-stage/renderer";
 import { nextStrum, suggestedStrum, type StrumDirection } from "@/lib/midi-stage/strum-guide";
 import { summarizeTiming } from "@/lib/midi-stage/timing-summary";
+import { practiceLoopForId } from "@/lib/midi-stage/practice-loop";
 import { practiceSections, practiceSong, type PracticeSection } from "@/lib/midi-stage/practice";
 import { recommendPractice } from "@/lib/midi-stage/practice-recommendation";
 import type {
@@ -301,7 +302,7 @@ export function StageApp() {
   const finderTriggerRef = useRef<HTMLButtonElement>(null);
   const practiceRef = useRef<HTMLDivElement>(null);
   const [finderOpen, setFinderOpen] = useState(false);
-  const [songMapOpen, setSongMapOpen] = useState(false);
+  const [practicePanel, setPracticePanel] = useState<"loop" | "map" | null>(null);
   const bag = useRef<Bag | null>(null);
   const [ready, setReady] = useState(false);
   const [songId, setSongId] = useState("open-stage");
@@ -479,9 +480,11 @@ export function StageApp() {
     else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom + 4;
   }, [song.id]);
   const passages = useMemo(() => practiceSections(song), [song]);
-  const practice = !liveTrack && practiceSelection?.songId === song.id
-    ? passages.find((section) => section.id === practiceSelection.sectionId) ?? null
-    : null;
+  const practice = useMemo(() => {
+    if (liveTrack || practiceSelection?.songId !== song.id) return null;
+    return passages.find((section) => section.id === practiceSelection.sectionId)
+      ?? practiceLoopForId(song, practiceSelection.sectionId);
+  }, [liveTrack, practiceSelection, passages, song]);
   const stageSong = useMemo(() => practice ? practiceSong(song, practice) : song, [song, practice]);
   const ticket = duel && !practice && !show && rivalOpen(careerData, duel) &&
     rivalSetup(duel, song, careerData.selectedVenueId, difficulty, speed, players) ? duel : undefined;
@@ -1214,9 +1217,10 @@ export function StageApp() {
       setSoundcheckOpen(false);
       setMenu(false);
       if (!repeating) {
+        setPracticePanel(panel => panel === "loop" ? null : panel);
         if (b.song.guitarMode && b.players.filter((player) => player.enabled).every((player) => player.id === "guitar")) {
           setFocusStage(true);
-          setSongMapOpen(false);
+          setPracticePanel(null);
           focusTransport(true);
         } else {
           canvasRef.current?.focus({ preventScroll: true });
@@ -2339,11 +2343,11 @@ export function StageApp() {
     });
   }
 
-  function openSongMap() {
-    setSongMapOpen(true);
+  function openPracticePanel(panel: "map" | "loop") {
+    setPracticePanel(panel);
     requestAnimationFrame(() => {
       practiceRef.current?.querySelector(".practice-controls")?.scrollIntoView({ block: "start", behavior: "auto" });
-      practiceRef.current?.querySelector<HTMLButtonElement>(".song-map button:not(:disabled)")?.focus({ preventScroll: true });
+      practiceRef.current?.querySelector<HTMLElement>(panel === "map" ? ".song-map button:not(:disabled)" : ".loop-marker input")?.focus({ preventScroll: true });
     });
   }
 
@@ -2360,7 +2364,7 @@ export function StageApp() {
     setMetronome(bookmark.setup.metronome);
     setRepeatPractice(bookmark.setup.repeat);
     setPracticeSelection({ songId: restoredSong.id, sectionId: section.id });
-    setSongMapOpen(false);
+    setPracticePanel(null);
     setSoundcheckOpen(false);
     setMenu(false);
     setToast(`${section.name} is ready to rehearse. Start when you’re ready.`);
@@ -2443,7 +2447,7 @@ export function StageApp() {
     setPlayers((current) => lineupForSong(next, solo
       ? current.map(player => ({ ...player, enabled: player.id === solo })) : current));
     setSongId(next.id);
-    setSongMapOpen(false);
+    setPracticePanel(null);
     setMenu(false);
     closeSongLibrary();
   }
@@ -2721,19 +2725,20 @@ export function StageApp() {
     ...(savedRehearsal ? [{ id: "continue-rehearsal", group: "Stage" as const, icon: "passage" as const, label: "Continue last rehearsal", detail: `${savedRehearsal.song.name} · ${savedRehearsal.section.name} · ${rehearsalSetupLabel}`, keywords: ["saved", "continue", "practice", "bookmark", "return"], disabled: !ready || busy, onSelect: continueRehearsal }] : []),
     { id: "play-focus", group: "Stage", icon: "play", label: status === "paused" ? "Resume in focus" : "Play in focus", detail: status === "paused" ? "Keep your place and score; bring the highway forward" : practice ? `${practice.name} · count-in and a fresh take` : "Bring the highway forward and start this set", keywords: ["start", "play", "resume", "focus", "rehearse"], disabled: !ready || busy, onSelect: () => {
       setFocusStage(true);
-      setSongMapOpen(false);
+      setPracticePanel(null);
       if (results) resetReady();
       void startSession(false);
       focusTransport(true);
     } },
-    { id: "explore", group: "Stage", icon: "passage", label: "Explore this song", detail: `${passages.length} passages · choose exactly what to rehearse`, keywords: ["map", "section", "practice"], onSelect: openSongMap },
-    { id: "beginner", group: "Stage", icon: "play", label: "Try beginner rehearsal", detail: "Solo keys · Chill · 75% tempo · guide and click", keywords: ["learn", "easy", "first"], disabled: !ready, onSelect: () => { quickStart(); setFocusStage(true); setSongMapOpen(false); focusTransport(true); } },
+    { id: "explore", group: "Stage", icon: "passage", label: "Explore this song", detail: `${passages.length} passages · choose exactly what to rehearse`, keywords: ["map", "section", "practice"], onSelect: () => openPracticePanel("map") },
+    { id: "custom-loop", group: "Stage", icon: "passage", label: "Custom loop", detail: "Mark a start and end beat to repeat", keywords: ["practice", "a-b", "repeat", "range"], onSelect: () => openPracticePanel("loop") },
+    { id: "beginner", group: "Stage", icon: "play", label: "Try beginner rehearsal", detail: "Solo keys · Chill · 75% tempo · guide and click", keywords: ["learn", "easy", "first"], disabled: !ready, onSelect: () => { quickStart(); setFocusStage(true); setPracticePanel(null); focusTransport(true); } },
     { id: "soundcheck", group: "Controls", icon: "sound", label: "Check my sound and input", detail: "Audition keys and review MIDI routing", keywords: ["soundcheck", "audio", "midi", "keyboard", "gamepad", "controller", "calibrate", "timing"], onSelect: () => { setSoundcheckOpen(true); focusSoundcheck(); } },
     { id: "room", group: "Controls", icon: "room", label: "Shape the room", detail: "Lights, crowd and effects", keywords: ["feel", "lights", "vfx", "calm", "high contrast", "accessibility"], onSelect: () => { setFeelTap(true); setFeelOpen(true); } },
     { id: "import", group: "Controls", icon: "import", label: "Bring your own song", detail: "Import audio, MIDI, guitar tablature or a Stage chart", keywords: ["import", "library", "upload", "tablature", "musicxml"], onSelect: openSongLibrary },
     { id: "reset", group: "Controls", icon: "reset", label: "Reset this set", detail: "Return to ready with a fresh score", keywords: ["restart", "clear"], onSelect: () => { resetReady(); focusTransport(); } },
     ...songs.map((entry): StageFinderItem => ({ id: `song:${entry.id}`, group: "Songs", icon: "song", label: entry.name, detail: `${entry.id === song.id ? "Current song · " : ""}${Math.round(entry.bpm)} BPM · ${formatTime(entry.duration)}`, keywords: [entry.arrangementDescription ?? ""], onSelect: () => { selectSong(entry); focusTransport(); } })),
-    ...passages.map((section): StageFinderItem => ({ id: `passage:${section.id}`, group: "Passages", icon: "passage", label: section.name, detail: `${song.name} · ${formatTime(section.start)}–${formatTime(section.end)}`, keywords: ["practice", "section", song.name], onSelect: () => { resetReady(); setPracticeSelection({ songId: song.id, sectionId: section.id }); setSongMapOpen(true); focusTransport(); } })),
+    ...passages.map((section): StageFinderItem => ({ id: `passage:${section.id}`, group: "Passages", icon: "passage", label: section.name, detail: `${song.name} · ${formatTime(section.start)}–${formatTime(section.end)}`, keywords: ["practice", "section", song.name], onSelect: () => { resetReady(); setPracticeSelection({ songId: song.id, sectionId: section.id }); setPracticePanel("map"); focusTransport(); } })),
   ] : [];
   const rhythm = song.matching === "rhythm";
   const spaceToHit = rhythm && enabled.length === 1;
@@ -3003,6 +3008,7 @@ export function StageApp() {
           {!liveTrack && savedRehearsal && ready && status === "ready" && !results && !practice ? (
             <RehearsalBookmarkCard
               songName={savedRehearsal.song.name}
+              sectionId={savedRehearsal.section.id}
               sectionName={savedRehearsal.section.name}
               start={savedRehearsal.section.start}
               end={savedRehearsal.section.end}
@@ -3100,20 +3106,30 @@ export function StageApp() {
             <div ref={practiceRef} className="stage-practice-region">
               <PracticeControls
                 sections={passages}
-                duration={song.duration}
-                mapOpen={songMapOpen}
-                onMapOpenChange={setSongMapOpen}
-                selectedId={practice?.id ?? ""}
+                song={song}
+                players={players}
+                selected={practice}
+                panel={practicePanel}
+                onPanelChange={setPracticePanel}
+                onUseLoop={(section) => {
+                  resetReady();
+                  repeatPracticeRef.current = true;
+                  setRepeatPractice(true);
+                  setPracticeSelection({ songId: song.id, sectionId: section.id });
+                  setPracticePanel(null);
+                  focusTransport();
+                }}
                 loop={repeatPractice}
                 pass={practicePass}
                 lastTake={lastPracticeTake}
                 busy={status === "starting" || readingImport || savingImport}
                 onSelect={(sectionId) => {
                   resetReady();
+                  if (practicePanel === "loop") setPracticePanel(null);
                   setPracticeSelection(sectionId ? { songId: song.id, sectionId } : null);
                 }}
                 onLoopChange={value => { repeatPracticeRef.current = value; if (!value) pendingTempoRestart.current = null; setRepeatPractice(value); }}
-                onExit={() => { resetReady(); setPracticeSelection(null); }}
+                onExit={() => { resetReady(); if (practicePanel === "loop") setPracticePanel(null); setPracticeSelection(null); }}
               />
               {practice && tempoKey ? <PracticeTempo key={tempoKey} plan={tempoPlans[tempoKey] ?? null} speed={speed}
                 active={activeTempoKey === tempoKey} busy={status === "playing" || status === "starting" || !ready}

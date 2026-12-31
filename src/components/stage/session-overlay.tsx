@@ -7,6 +7,7 @@ import type { Difficulty, Instrument, Song } from "@/lib/midi-stage/types";
 import { TIMING_CENTER_MS, type TimingSummary } from "@/lib/midi-stage/timing-summary";
 import type { PracticeRecommendation } from "@/lib/midi-stage/practice-recommendation";
 import { ENCORES, FINALE_ID, VENUES, getTourProgress, type CareerData, type TourResult } from "@/lib/midi-stage/career";
+import { practiceRange } from "./practice-time";
 import { practiceSections } from "@/lib/midi-stage/practice";
 import { formatTime, noteName } from "@/lib/midi-stage/engine";
 import { LIVE_ID } from "@/lib/midi-stage/house-encore";
@@ -27,7 +28,7 @@ import { BackstageArt } from "./backstage-art";
 import { BandReply } from "./band-portraits";
 import type { TourSet } from "@/lib/midi-stage/tour-route";
 
-export type PracticeContext = { name: string; start: number; end: number; pass: number };
+export type PracticeContext = { id?: string; name: string; start: number; end: number; pass: number };
 
 export type SessionResults = {
   chase?: ChaseResult;
@@ -357,7 +358,7 @@ function practiceTip(results: SessionResults, rhythm: boolean, guitarMode: boole
 function PracticeSummary({ practice }: { practice: PracticeContext }) {
   return (
     <p className="session-practice-context">
-      {practice.name} · {formatTime(practice.start)}–{formatTime(practice.end)} · Take {practice.pass}
+      {practice.name} · {practiceRange(practice)} · Take {practice.pass}
     </p>
   );
 }
@@ -579,12 +580,12 @@ export function SessionOverlay({
             {sections.length > 1 ? (
               <div className="session-ticket-ribbon" aria-hidden="true">
                 {sections.map((section) => (
-                  <i key={section.id} data-marked={section.start === passage?.start} style={{ flexGrow: section.end - section.start }} />
+                  <i key={section.id} data-marked={passage && section.end > passage.start && section.start < passage.end} style={{ flexGrow: section.end - section.start }} />
                 ))}
               </div>
             ) : null}
             {isResults && passage ? <span className="session-ticket-passage">
-              {results.practice ? "Practice" : "Try again"} · {passage.name} · {formatTime(passage.start)}–{formatTime(passage.end)}
+              {results.practice ? "Practice" : "Try again"} · {passage.name} · {practiceRange(passage)}
             </span> : null}
           </div>
           {isResults ? (

@@ -31,6 +31,7 @@
     "test:replay": "node scripts/replay-regression.mjs",
     "test:session": "node scripts/session-regression.mjs",
     "test:practice": "node scripts/practice-regression.mjs",
+    "test:practice-loop": "node scripts/practice-loop-regression.mjs",
     "test:targeted-practice": "node scripts/targeted-practice-regression.mjs",
     "test:navigation": "node scripts/navigation-regression.mjs",
     "test:guitar": "node scripts/guitar-strum-regression.mjs",

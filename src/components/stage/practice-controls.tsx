@@ -1,17 +1,22 @@
 import { useId, useRef } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Map, Repeat2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Map, Repeat2, Scissors } from "lucide-react";
 import { SongMap } from "@/components/stage/song-map";
 import { Button } from "@/components/ui/button";
 import { formatTime } from "@/lib/midi-stage/engine";
 import type { PracticeSection } from "@/lib/midi-stage/practice";
+import type { Player, Song } from "@/lib/midi-stage/types";
+import { PracticeLoopEditor } from "./practice-loop-editor";
+import { formatLoopTime } from "./practice-time";
 import "./practice-controls.css";
 
 export type PracticeControlsProps = {
   sections: PracticeSection[];
-  selectedId: string;
-  duration: number;
-  mapOpen: boolean;
-  onMapOpenChange: (open: boolean) => void;
+  selected: PracticeSection | null;
+  song: Song;
+  players: Player[];
+  panel: "loop" | "map" | null;
+  onPanelChange: (panel: "loop" | "map" | null) => void;
+  onUseLoop: (section: PracticeSection) => void;
   loop: boolean;
   pass: number;
   lastTake: { accuracy: number; score: number } | null;
@@ -23,10 +28,12 @@ export type PracticeControlsProps = {
 
 export function PracticeControls({
   sections,
-  selectedId,
-  duration,
-  mapOpen,
-  onMapOpenChange,
+  selected,
+  song,
+  players,
+  panel,
+  onPanelChange,
+  onUseLoop,
   loop,
   pass,
   lastTake,
@@ -37,8 +44,13 @@ export function PracticeControls({
 }: PracticeControlsProps) {
   const id = useId();
   const selectRef = useRef<HTMLSelectElement>(null);
+  const loopTrigger = useRef<HTMLButtonElement>(null);
+  const mapOpen = panel === "map";
+  const selectedId = selected?.id ?? "";
   const selectedIndex = sections.findIndex((section) => section.id === selectedId);
-  const selected = sections[selectedIndex];
+  const custom = selected && selectedIndex === -1;
+  const position = custom ? "Custom range" : `Section ${selectedIndex + 1} of ${sections.length}`;
+  const time = custom ? formatLoopTime : formatTime;
   const previous = selected ? sections[selectedIndex - 1] : undefined;
   const next = selected ? sections[selectedIndex + 1] : undefined;
 
@@ -58,10 +70,10 @@ export function PracticeControls({
             <label htmlFor={`${id}-section`}>
               <Repeat2 size={14} aria-hidden="true" /> Practice section
             </label>
-            {selected ? <span className="practice-position" id={`${id}-position`}>Section {selectedIndex + 1} of {sections.length}</span> : null}
+            {selected ? <span className="practice-position" id={`${id}-position`}>{position}</span> : null}
           </div>
           <div className="practice-section-picker">
-            {selected ? (
+            {selected && !custom ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -82,16 +94,17 @@ export function PracticeControls({
               onChange={(event) => onSelect(event.target.value)}
               disabled={busy || sections.length === 0}
               aria-describedby={`${id}-help${selected ? ` ${id}-position` : ""}`}
-              title={selected ? `${selected.name} · ${formatTime(selected.start)}–${formatTime(selected.end)}` : undefined}
+              title={selected ? `${selected.name} · ${time(selected.start)}–${time(selected.end)}` : undefined}
             >
               <option value="">Full song</option>
+              {custom && <option value={selected.id}>{selected.name} · {time(selected.start)}–{time(selected.end)}</option>}
               {sections.map((section) => (
                 <option value={section.id} key={section.id}>
                   {section.name} · {formatTime(section.start)}–{formatTime(section.end)}
                 </option>
               ))}
             </select>
-            {selected ? (
+            {selected && !custom ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -107,8 +120,13 @@ export function PracticeControls({
             ) : null}
           </div>
         </div>
-        <Button type="button" variant="ghost" className="practice-explore" aria-expanded={mapOpen} aria-controls={`${id}-map`} onClick={() => onMapOpenChange(!mapOpen)} disabled={!sections.length}>
+        <Button type="button" variant="ghost" className="practice-explore" aria-expanded={mapOpen} aria-controls={`${id}-map`} onClick={() => onPanelChange(mapOpen ? null : "map")} disabled={!sections.length}>
           <Map size={16} aria-hidden="true" /> Explore song <ChevronDown size={14} className={mapOpen ? "is-open" : ""} aria-hidden="true" />
+        </Button>
+        <Button type="button" ref={loopTrigger} variant="ghost" className="practice-explore"
+          aria-expanded={panel === "loop"} aria-controls={`${id}-loop`} disabled={busy || !sections.length}
+          onClick={() => onPanelChange(panel === "loop" ? null : "loop")}>
+          <Scissors size={16} aria-hidden /> Custom loop
         </Button>
         {selected ? (
           <>
@@ -121,7 +139,7 @@ export function PracticeControls({
               />
               Repeat section
             </label>
-            {!mapOpen ? <Button
+            {!mapOpen || custom ? <Button
               type="button"
               variant="ghost"
               className="practice-exit"
@@ -132,7 +150,15 @@ export function PracticeControls({
           </>
         ) : null}
       </div>
-      {mapOpen ? <div id={`${id}-map`}><SongMap sections={sections} selectedId={selectedId} duration={duration} busy={busy} onSelect={onSelect} onExit={onExit} /></div> : null}
+      {mapOpen ? <div id={`${id}-map`}><SongMap sections={sections} selectedId={selectedId} duration={song.duration} busy={busy} onSelect={onSelect} onExit={onExit} /></div> : null}
+      {panel === "loop" && (
+        <PracticeLoopEditor key={song.id + ":" + selectedId} id={`${id}-loop`}
+          song={song} players={players} selected={selected} busy={busy} onApply={onUseLoop}
+          onCancel={() => {
+            onPanelChange(null);
+            loopTrigger.current?.focus({ preventScroll: true });
+          }} />
+      )}
       <p className="practice-help" id={`${id}-help`}>
         {selected
           ? "Each take starts with a count-in and a fresh score. Turn off Repeat section to finish the current take. Practice scores aren’t saved."
@@ -150,7 +176,7 @@ export function PracticeControls({
               </span>
             ) : null}
             <span className="sr-only">
-              Section {selectedIndex + 1} of {sections.length}: {selected.name}, {formatTime(selected.start)} to {formatTime(selected.end)}.
+              {position} · {selected.name}, {time(selected.start)} to {time(selected.end)}.
             </span>
           </>
         ) : null}

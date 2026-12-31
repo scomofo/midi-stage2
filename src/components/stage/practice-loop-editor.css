@@ -1,0 +1,106 @@
+.loop-editor {
+  container-type: inline-size;
+  margin: 14px 0 4px;
+  padding: 16px;
+  border-block: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-fg);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.loop-heading, .loop-axis, .loop-endpoints, .loop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.loop-heading h3 {
+  font: 600 1.25rem/1.2 var(--font-display);
+}
+.loop-heading > span { color: var(--color-accent); }
+.loop-heading > .loop-empty { color: var(--color-tungsten); }
+.loop-hint, .loop-actions > span {
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+.loop-hint { margin: 5px 0 0; }
+.loop-track {
+  position: relative;
+  margin: 32px 12px 0;
+  height: 58px;
+  background: var(--color-bg);
+  border-block: 1px solid var(--color-border);
+  touch-action: pan-y;
+  cursor: ew-resize;
+  user-select: none;
+}
+.loop-track svg, .loop-fill { position: absolute; inset: 0; pointer-events: none; }
+.loop-track svg {
+  width: 100%;
+  height: 100%;
+  stroke: var(--color-border-strong);
+  stroke-width: 2.5;
+}
+.loop-track .loop-active { stroke: var(--color-accent); }
+.loop-fill { cursor: grab; pointer-events: auto; background: color-mix(in oklab, var(--color-accent) 13%, transparent); }
+.loop-marker {
+  position: absolute;
+  inset-block: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-tungsten);
+}
+.loop-marker input {
+  position: absolute;
+  inset: 0;
+  width: 2px;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+}
+.loop-marker span {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  width: 22px;
+  background: var(--color-tungsten);
+  color: var(--color-bg);
+  text-align: center;
+  font: 700 0.75rem/22px var(--font-mono);
+  border-radius: 4px 4px 0 4px;
+}
+.loop-marker:last-child span { left: 0; border-radius: 4px 4px 4px 0; }
+.loop-marker input:focus-visible + span, .loop-endpoints button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.loop-axis { margin: 5px 11px 12px; color: var(--color-muted); font: 0.6875rem var(--font-mono); }
+.loop-point, .loop-shift {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg);
+}
+.loop-point { flex: 1 1 10rem; justify-content: space-between; }
+.loop-point span { font: 600 0.8125rem var(--font-mono); }
+.loop-point b { margin-right: 8px; color: var(--color-tungsten); }
+.loop-endpoints button {
+  display: grid;
+  width: 36px;
+  min-height: 36px;
+  place-items: center;
+  background: var(--color-elevated);
+}
+.loop-endpoints button:focus-visible { outline-offset: -2px; }
+.loop-endpoints button:disabled { color: var(--color-subtle); cursor: default; }
+.loop-endpoints button:hover:enabled { color: var(--color-accent); cursor: pointer; }
+.loop-shift button + button { border-left: 1px solid var(--color-border); }
+.loop-actions { margin-top: 14px; justify-content: flex-end; }
+.loop-actions > span { margin-right: auto; }
+@container (max-width: 445px) {
+  .loop-point { flex-basis: 100%; }
+  .loop-actions > span { width: 100%; }
+}

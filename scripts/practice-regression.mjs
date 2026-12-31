@@ -558,3 +558,6 @@ try {
 } finally {
   await browser.close();
 }
+
+// Keep the same URL and screenshot options when running the full practice journey.
+await import('./practice-loop-regression.mjs');

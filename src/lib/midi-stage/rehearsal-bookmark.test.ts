@@ -10,6 +10,8 @@ import {
   type RehearsalBookmark,
 } from "./rehearsal-bookmark.ts";
 import { practiceSections } from "./practice.ts";
+import { makePracticeLoop, practiceLoopGrid } from "./practice-loop.ts";
+import { prepareChartImport, songFromSavedChart } from "./song-library.ts";
 import type { Song } from "./types.ts";
 
 function bookmark(): RehearsalBookmark {
@@ -147,6 +149,33 @@ describe("rehearsal bookmark storage", () => {
 });
 
 describe("rehearsal bookmark resolution", () => {
+  it("restores a custom loop across reload but rejects changed bounds, variations or corrected imports", () => {
+    function imported(pitch: number) {
+      const chart = {
+        schema: "midi-stage-chart", version: 1, id: "same-source", title: "My song", bpm: 117, duration: 10,
+        parts: ["drums", "keys", "guitar", "bass"].map(type => ({
+          type, notes: type === "keys" ? [{ time: 1, pitch, velocity: 80, duration: .2 }] : [],
+        })),
+      };
+      return songFromSavedChart(prepareChartImport(JSON.stringify(chart), "source.json").entry);
+    }
+    const current = imported(60);
+    const loop = makePracticeLoop(practiceLoopGrid(current), 1, 6)!;
+    const saved = bookmark();
+    saved.setup.enabledPlayers = ["keys"];
+    saved.songId = current.id;
+    saved.section = { id: loop.id, start: loop.start, end: loop.end };
+    let record = "";
+    assert.ok(saveRehearsalBookmark(saved, { setItem: (_, value) => { record = value; } }));
+    const stored = loadRehearsalBookmark({ getItem: () => record })!;
+    assert.deepEqual(resolveRehearsalBookmark(stored, [imported(60)])?.section, loop);
+    assert.equal(resolveRehearsalBookmark(stored, [imported(61)]), null);
+    assert.equal(resolveRehearsalBookmark(stored, [{ ...current, variation: "new" }]), null);
+    assert.equal(resolveRehearsalBookmark(stored, [{ ...current, beats: [] }]), null);
+    stored.section.start += .000001;
+    assert.equal(resolveRehearsalBookmark(stored, [current]), null);
+  });
+
   it("resolves the exact song and passage, using its current name and an independent setup", () => {
     const value = bookmark();
     const current = song();

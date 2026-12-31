@@ -1,11 +1,12 @@
 import { useId } from "react";
 import { ArrowRight, History, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatTime } from "@/lib/midi-stage/engine";
+import { practiceRange } from "./practice-time";
 import "./rehearsal-bookmark-card.css";
 
 export type RehearsalBookmarkCardProps = {
   songName: string;
+  sectionId: string;
   sectionName: string;
   start: number;
   end: number;
@@ -18,6 +19,7 @@ export type RehearsalBookmarkCardProps = {
 
 export function RehearsalBookmarkCard({
   songName,
+  sectionId,
   sectionName,
   start,
   end,
@@ -41,7 +43,7 @@ export function RehearsalBookmarkCard({
           <span className="rehearsal-bookmark-section">{sectionName}</span>
         </h2>
         <p className="rehearsal-bookmark-context">
-          <span className="rehearsal-bookmark-range">{formatTime(start)}–{formatTime(end)}</span>{" "}
+          <span className="rehearsal-bookmark-range">{practiceRange({ id: sectionId, start, end })}</span>{" "}
           <span>{setupLabel}</span>
         </p>
       </div>

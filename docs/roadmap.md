@@ -25,7 +25,8 @@
 | 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
 | 19 | Under the Lights. Venue lighting on faces, hair, clothing and instruments | Implemented for desktop, physical device checks pending |
 | 20 | Hands On. Grip, finger contact and preparation for recorded hits | Implemented for desktop, musician feedback pending |
-| 21 | Grounded. Matched drum grips, pedals, seated balance, stance and a full kit camera | Implemented for desktop, musician feedback pending |
+| 21 | Grounded. Matched drum grips, pedals, seated balance, stance and a full kit camera | Stick orientation and elbow motion remain open |
+| 22 | Custom A–B loops for the Studio setlist and imported songs | Implemented for desktop, player feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -375,3 +376,30 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
 - Invite a drummer to flag implausible grips and identify the kick
   and open hat by sight. Record human feedback separately from the
   automated checks for contact, mirrored hands and camera framing.
+
+### Next time we review Dex
+
+The player still sees an upside-down stick and elbows that look locked.
+Keep the grip revision at `7ad94a7` as a comparison. Start with the whole
+arm in the full kit view. Follow the bead and butt through the thumb and
+index at pickup, contact and rebound. Check whether the upper arm leads
+the reach and whether the elbow bends and recovers between drums. Compare
+both arms at normal speed before changing individual fingers again.
+
+## 22. Custom practice loops
+
+- In Studio, try **Custom loop** on a familiar song. Set A and B around
+  a difficult phrase, including one across a section boundary. Check that
+  the bar heights follow the selected instruments and an empty range
+  cannot start. Drag the shaded area and check the same number of beats
+  moves with it.
+- Import a MIDI song with a tempo change. Pick a beat before the change
+  and one after. Check the count-in, tempo and last hold. A note exactly
+  on B belongs to the next loop. Check the backing track on a recording
+  with a lead-in.
+- Check keyboard arrows, a single beat, Cancel, the two range arrows
+  and the last beat of the song. Start a take, then turn off Repeat
+  section. Check that personal bests and tour scores stay unchanged.
+- Reload Studio and continue the rehearsal. Check the same range and
+  lineup return before pressing Start. Compare with a different range
+  on the same song to check that tempo goals stay separate.
