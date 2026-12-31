@@ -1,3 +1,5 @@
+import { sampleMotion as sample } from "./motion-curve";
+
 // Adapted from MMIP, University of Cyprus and CYENS – Centre of Excellence.
 // https://mmip.cs.ucy.ac.cy/ · CC BY-NC-SA 4.0 · https://creativecommons.org/licenses/by-nc-sa/4.0/
 // Drums_20-22-43__2024-09-03.fbx, left arm at 60 Hz, sampled every two frames.
@@ -34,21 +36,70 @@ const taps = [
   [0, 0, 0],
 ] as const;
 
-type Clip = readonly (readonly [number, number, number])[];
+// The final three columns track the middle, ring and little fingers'
+// opening angles at the middle knuckles, also relative to contact.
+const backbeat = [
+  [19.1, 39.0, 64.0, 0, -5.9, -14.0],
+  [17.2, 33.0, 71.1, 0.4, -1.1, -2.2],
+  [12.9, 22.9, 67.6, 1.8, 2.1, 0.9],
+  [3.9, 8.2, 48.9, 0.2, -1.0, 1.4],
+  [-0.7, 0.4, 9.8, -3.3, 3.8, 2.4],
+  [0, 0, 0, 0, 0, 0],
+  [2.4, 4.6, 23.0, -4.3, -11.6, -16.1],
+  [5.3, 9.4, 26.1, -4.0, -11.3, -19.0],
+  [10.0, 18.1, 39.0, -1.0, -8.5, -17.0],
+  [16.6, 30.0, 46.9, -2.2, -8.3, -16.6],
+  [20.5, 43.3, 53.1, -2.2, -6.8, -14.7],
+] as const;
 
-// Shape-preserving cubic interpolation. A turning point has zero slope,
-// so a sampled low point cannot become a second hit between frames.
-function sample(clip: Clip, frame: number, axis: 0 | 1 | 2) {
-  const end = clip.length - 1;
-  if (frame <= 0) return clip[0][axis];
-  if (frame >= end) return clip[end][axis];
-  const i = Math.floor(frame), t = frame - i;
-  const a = clip[i][axis], b = clip[i + 1][axis];
-  const slope = (l: number, r: number) => l * r > 0 ? 2 * l * r / (l + r) : 0;
-  const from = i ? slope(a - clip[i - 1][axis], b - a) : 0;
-  const to = i + 1 < end ? slope(b - a, clip[i + 2][axis] - b) : 0;
-  return a + (b - a) * t * t * (3 - 2 * t) + t * (1 - t) * ((1 - t) * from - t * to);
-}
+const reach = [
+  [21.0, 31.5, 37.2, 2.4, 4.0, 0.5],
+  [24.2, 30.9, 42.8, 4.3, 6.8, 2.1],
+  [22.3, 25.0, 48.6, 2.0, 4.4, 0],
+  [13.5, 14.8, 43.9, -2.9, 0.2, -1.7],
+  [3.2, 5.4, 24.3, -6.1, -7.0, -9.6],
+  [0, 0, 0, 0, 0, 0],
+  [7.1, 5.9, 6.1, -2.7, -5.8, -4.5],
+  [14.4, 13.3, 18.5, -4.4, -8.0, -8.0],
+  [20.6, 19.1, 33.5, -0.6, -3.2, -0.3],
+  [23.4, 21.2, 40.5, -0.1, -0.1, 4.2],
+  [21.4, 19.6, 42.1, -0.2, -0.3, 3.6],
+] as const;
+
+const ghost = [
+  [-0.3, -0.1, 40.2, 0.3, -0.5, 6.1],
+  [-1.4, -0.3, 23.5, -2.9, -3.6, -0.9],
+  [0, 0, 0, 0, 0, 0],
+  [2.7, 2.2, 14.0, -2.3, -5.1, -8.8],
+  [2.1, 1.0, 31.4, -1.0, -4.3, -7.8],
+  [0, -0.5, 44.1, 0.8, -1.3, 5.5],
+] as const;
+
+const doubleBackbeat = [
+  [0, 0, 0],
+  [2.9, 4.8, 22.2],
+  [6.3, 9.7, 24.4],
+  [11.4, 18.6, 36.4],
+  [18.5, 30.7, 43.4],
+  [23.0, 44.2, 48.7],
+  [20.6, 47.4, 51.6],
+  [18.1, 42.6, 55.4],
+  [15.6, 32.8, 61.0],
+  [10.1, 18.6, 54.2],
+  [0.1, 3.8, 30.5],
+  [0, 0, 0],
+] as const;
+
+const doubleReach = [
+  [0, 0, 0],
+  [5.9, 4.6, 5.2],
+  [11.9, 10.7, 16.7],
+  [16.9, 15.1, 30.9],
+  [18.5, 15.8, 36.9],
+  [15.2, 12.9, 37.6],
+  [7.1, 6.2, 24.1],
+  [0, 0, 0],
+] as const;
 
 const radians = Math.PI / 180;
 
@@ -62,12 +113,40 @@ export function crashMotion(age: number) {
   };
 }
 
-export function tapMotion(t: number) {
-  // Scale the complete recovery to the gap between chart events.
-  const frame = t * (taps.length - 1);
+export function tapMotion(t: number, surface: "cymbal" | "snare" | "tom") {
+  // Normalize by each recovery's measured peaks. The time between
+  // contacts follows the chart, retaining the offset between peaks.
+  const clip = surface === "tom" ? doubleReach : surface === "snare" ? doubleBackbeat : taps;
+  const frame = t * (clip.length - 1);
+  const heights = surface === "tom" ? [18.5, 15.8, 37.6] : surface === "snare" ? [23, 47.4, 61] : [18.1, 18.3, 53.9];
   return {
-    fold: sample(taps, frame, 0) / 18.1,
-    lift: sample(taps, frame, 1) / 18.3,
-    pitch: sample(taps, frame, 2) / 53.9,
+    fold: sample(clip, frame, 0) / heights[0],
+    lift: sample(clip, frame, 1) / heights[1],
+    pitch: sample(clip, frame, 2) / heights[2],
+  };
+}
+
+// A central stroke (1484), a farther reach (2582) and a short wrist
+// tap (4619). Crossfade by velocity to keep a quiet tap in the hand.
+function strokeAxis(age: number, power: number, tom: boolean, axis: number, peak = 1, softPeak = peak) {
+  const weight = Math.min(1, Math.max(0, (power - .24) / .52));
+  const light = sample(ghost, 2 + age * 30, axis) / softPeak;
+  const strong = sample(tom ? reach : backbeat, 5 + age * 30, axis) / peak;
+  return light + (strong - light) * weight;
+}
+
+export function skinMotion(age: number, power: number, tom: boolean) {
+  return {
+    fold: strokeAxis(age, power, tom, 0, tom ? 24.2 : 20.5, 20.5),
+    lift: strokeAxis(age, power, tom, 1, tom ? 31.5 : 43.3, 43.3),
+    pitch: strokeAxis(age, power, tom, 2, tom ? 48.6 : 71.1, 44.1),
+  };
+}
+
+export function fingerMotion(age: number, power: number, tom: boolean) {
+  return {
+    middle: strokeAxis(age, power, tom, 3),
+    ring: strokeAxis(age, power, tom, 4),
+    little: strokeAxis(age, power, tom, 5),
   };
 }

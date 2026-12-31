@@ -71,7 +71,7 @@ export function incident(truss: Truss, x: number, y: number) {
 // Warm front fill keeps eyes legible. Coloured edge light is strongest
 // on the shoulder facing each wing. The sun is behind the inner shoulders.
 export function playerLight(truss: Truss, x: number, headY: number, instrumentY: number,
-  wash: number, special: number, ovation: number) {
+  wash: number, special: number, ovation: number, keyLight = 0) {
   const { id, colors, iris, boost, lights } = truss;
   const strength = lights * (.32 + .68 * iris) * (boost ? .77 : 1);
   const head = incident(truss, x, headY);
@@ -92,7 +92,8 @@ export function playerLight(truss: Truss, x: number, headY: number, instrumentY:
     glint: clamp(.58 * base + .76 * (hands.left + hands.right) + .35 * hot),
     direction: Math.tanh((hands.right - hands.left) * 1.4 + hands.moment * 5 - key * .57),
     shade: clamp(strength * (.18 + (1 - clamp(wash)) * .14) - .1 * hot),
-    warmth: sunset || id === "music-hall" ? "#ffde93" : "#fff1ca",
+    warmth: keyLight ? "#ffca83" : sunset || id === "music-hall" ? "#ffde93" : "#fff1ca",
+    tungsten: keyLight * strength,
   };
 }
 

@@ -1,4 +1,4 @@
-"""Print the two tables in drum-capture.ts from the local MMIP FBX. See docs/drum-motion.md."""
+"""Print the motion tables in drum-capture.ts from the local MMIP FBX. See docs/drum-motion.md."""
 from hashlib import sha256
 from math import atan2, degrees, hypot
 from pathlib import Path
@@ -22,7 +22,7 @@ def elevation(vector):
     return degrees(atan2(vector.z, hypot(vector.x, vector.y)))
 
 
-def angles(frame):
+def angles(frame, fingers):
     scene.frame_set(frame)
 
     def joint(name):
@@ -31,11 +31,20 @@ def angles(frame):
     shoulder, elbow, wrist = joint("Arm"), joint("ForeArm"), joint("Hand")
     grip = (joint("Finger2Medial") + joint("Finger1Distal")) * 0.5
     forearm = wrist - elbow
-    return (degrees((shoulder - elbow).angle(forearm)), elevation(forearm), elevation(grip - wrist))
+    pose = (degrees((shoulder - elbow).angle(forearm)), elevation(forearm), elevation(grip - wrist))
+    if not fingers:
+        return pose
+
+    def opening(number):
+        finger = "Finger" + str(number)
+        hinge = joint(finger + "Medial")
+        return degrees((joint(finger + "Proximal") - hinge).angle(joint(finger + "Distal") - hinge))
+
+    return (*pose, opening(3), opening(4), opening(5))
 
 
-def table(name, start, end, contact=None):
-    samples = [angles(f) for f in range(start, end + 1, 2)]
+def table(name, start, end, contact=None, fingers=False):
+    samples = [angles(f, fingers) for f in range(start, end + 1, 2)]
     print(f"const {name} = [")
     for i, row in enumerate(samples):
         # Anchor the accent at the low point. Remove endpoint drift between two taps.
@@ -46,9 +55,15 @@ def table(name, start, end, contact=None):
         fold = reference[0] - row[0]
         lift = row[1] - reference[1]
         pitch = row[2] - reference[2]
-        print("  [" + ", ".join(str(round(x, 1) or 0) for x in (fold, lift, pitch)) + "],")
+        opening = [a - b for a, b in zip(row[3:], reference[3:])]
+        print("  [" + ", ".join(str(round(x, 1) or 0) for x in (fold, lift, pitch, *opening)) + "],")
     print("] as const;")
 
 
 table("accent", 3578, 3604, 8)
 table("taps", 4101, 4121)
+table("backbeat", 1474, 1494, 5, fingers=True)
+table("reach", 2572, 2592, 5, fingers=True)
+table("ghost", 4615, 4625, 2, fingers=True)
+table("doubleBackbeat", 1484, 1506)
+table("doubleReach", 2582, 2596)

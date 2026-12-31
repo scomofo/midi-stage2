@@ -191,12 +191,12 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
     ctx.globalAlpha *= weight * (2 - weight);
     ctx.scale(.76 + .24 * weight, face * (.72 + .28 * weight));
     for (let i = 2; i >= 0; i--) {
-      const drag = i === 0 ? a.spring : i === 1 ? (a.spring + a.trail) * .5 : a.trail;
-      const loose = (1 + i) * (.15 * (1 - a.pinch) + .58 * drag);
+      const drag = i === 0 ? a.spring : i === 1 ? a.ring : a.trail;
+      const loose = (1 + i) * (.15 * (1 - a.pinch) + .98 * drag);
       ctx.save();
-      ctx.translate(4.2 - 2.44 * i - .78 * i * i + .39 * loose, 1.25 + i * 4.6 + .28 * loose);
+      ctx.translate(4.2 - 2.44 * i - .78 * i * i + .39 * loose, 1.25 + i * 4.6 + .45 * loose);
       ctx.scale(1.03 - .085 * i, .99 - .08 * i);
-      ctx.rotate(-.02 + .11 * i + .05 * loose);
+      ctx.rotate(-.02 + .11 * i + .085 * loose);
       ctx.fillStyle = g.curled;
       ctx.fill(g.curl);
       ctx.stroke(g.curlEdge);

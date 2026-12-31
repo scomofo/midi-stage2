@@ -1267,7 +1267,7 @@ export class StageRenderer {
       }
       const exposure = lit && !state.reduced && state.feel.preset !== "calm"
         ? this.rim.texture(atlas, venue, state.feel.lights) : undefined;
-      paintTourBand(ctx, width, height, state, beat, atlas, !film, exposure, truss, this.stageQuality);
+      paintTourBand(ctx, width, height, state, beat, atlas, !film, exposure, truss, this.stageQuality, film?.coverage);
       return;
     }
     const animated = (state.status === "playing" || (film && state.status === "paused"))

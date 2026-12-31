@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { StringPerformance } from "./string-performance.ts";
-import { guitarReach } from "./picking-hand.ts";
+import { bassReach, guitarReach } from "./picking-hand.ts";
 
 function rotate(x: number, y: number, a: number) {
   return [x * Math.cos(a) - y * Math.sin(a), y * Math.cos(a) + x * Math.sin(a)];
@@ -53,6 +53,64 @@ describe("string contact", () => {
     const rest = new StringPerformance("bass");
     rest.note(.25, 45, 1, 1);
     assert.deepEqual(rest, new StringPerformance("bass"));
+  });
+
+  it("separates a compact pick from a forearm-led chord while preserving contact", () => {
+    function hand(age: number, chord: boolean) {
+      const hands = new StringPerformance("guitar");
+      hands.note(age, 44, 1, 1, 4, 6, "down");
+      if (chord) hands.note(age, 50, 2, 1, 5, 5, "down");
+      return hands;
+    }
+    const early = hand(.045, true), late = hand(.063, true);
+    assert.ok(early.arm > early.sweep && early.arm > 1.8 * hand(.045, false).arm);
+    assert.ok(late.arm < early.arm && late.sweep > early.sweep);
+    assert.equal(hand(0, true).arm, 0);
+    assert.equal(hand(0, false).arm, 0);
+    assert.ok(hand(-.06, true).arm < 0);
+    assert.deepEqual(hand(.045, true), early);
+  });
+
+  it("keeps close alternations on the current course until the pick crosses it", () => {
+    for (const gap of [.055, .085, .105]) {
+      const hands = new StringPerformance("guitar");
+      hands.note(0, 64, 1, 1, 0, 1, "up");
+      hands.note(-gap, 40, 2, 1, 0, 6, "down");
+      hands.note(-gap, 45, 3, 1, 0, 5, "down");
+      assert.equal(hands.sweep, 0);
+      assert.equal(hands.arm, 0);
+      assert.equal(hands.pickOffset, .5);
+    }
+  });
+
+  it("keeps alternating bass fingertips on all four strings through the previous release", () => {
+    for (const x of [-2, 8]) {
+      for (const string of [1, 2, 3, 4]) {
+        const hands = new StringPerformance("bass");
+        const count = x === 8 ? 3 : 2;
+        hands.note(.046, 40, count - 1, 1, 1, 1);
+        hands.note(0, 31, count, 1, 3, string);
+        const wrist = -.17 * hands.sweep, arm = .092 * hands.arm;
+        assert.ok(arm > 0 && wrist < 0);
+        const y = bassReach(x, hands.reach[x === 8 ? 0 : 1], arm, wrist);
+        const [ex, ey] = rotate(192 - 230, 326 - 370, .38);
+        const [px, py] = rotate(x + 8, y + 36, wrist);
+        const [dx, dy] = rotate(px - 8 - ex, py - 36 - ey, arm);
+        const line = 11 + 8 * (4 - string) - (38 + ex + dx) / 110;
+        assert.ok(Math.abs(ey + dy - line) < .001);
+      }
+    }
+  });
+
+  it("lets fretting fingers lift at different rates while keeping held notes down", () => {
+    const hands = new StringPerformance("guitar");
+    hands.note(.14, 45, 1, 1, 1, 5);
+    hands.note(.14, 50, 2, 1, 3, 4);
+    assert.ok(Math.abs(hands.pressure[1] - hands.pressure[3]) > .1);
+    assert.ok(hands.roll > 0 && hands.roll < 1);
+    hands.hold(45, 1, 1, 5);
+    assert.equal(hands.pressure[3], 1);
+    assert.ok(hands.pressure[1] < 1);
   });
 
   it("passes continuously from a fast downstroke into the next upstroke", () => {

@@ -13,7 +13,8 @@ const hands = [
 ];
 const slope = .049;
 
-export function keyboardFinger(low: boolean, index: number, pressure: number, dx: number, dy: number, roll: number) {
+export function keyboardFinger(low: boolean, index: number, pressure: number, dx: number, dy: number, roll: number,
+  neighbour = 0) {
   const hand = hands[low ? 0 : 1];
   const [wx, wy] = hand.wrist, [x, y] = hand.roots[index];
   const keyX = hand.keys[index], keyY = 384.1 - (keyX - 346) * slope;
@@ -23,10 +24,14 @@ export function keyboardFinger(low: boolean, index: number, pressure: number, dx
   const u = keyX - wx, v = keyY - hand.lift[index] - wy;
   // When the wrist rolls on an adjacent note, a sustained pad stays
   // motionless. A free finger follows the hand with a soft curl.
-  const curl = Math.max(-4, Math.min(4, .49 * dx - (index - 2) * 1.5));
+  const thumb = index === (low ? 4 : 0);
+  // The thumb opens sideways. Neighbouring fingers curl clear of a
+  // sounding key, but a finger carrying a held voice stays planted.
+  const clear = (thumb ? .9 : 2.35) * neighbour;
+  const curl = Math.max(-4, Math.min(4, .49 * dx - (index - 2) * (thumb ? .4 : 1.5)));
   const tipX = keyX + (1 - pressure) * (curl + (c - 1) * u - s * v);
-  const tipY = keyY + (1 - pressure) * (dy + s * u + (c - 1) * v - hand.lift[index]);
-  return { keyX, keyY, rootX, rootY, tipX, tipY, width: hand.widths[index] };
+  const tipY = keyY + (1 - pressure) * (dy + s * u + (c - 1) * v - hand.lift[index] - clear);
+  return { keyX, keyY, rootX, rootY, tipX, tipY, thumb, width: hand.widths[index] };
 }
 
 // Replace the two missing spans of the painted keyboard with one continuous
@@ -124,7 +129,7 @@ function skin(ctx: Context) {
 function finger(ctx: Context, pose: ReturnType<typeof keyboardFinger>, press: number, light?: PlayerLight) {
   const { rootX, rootY, tipX, tipY, width } = pose;
   const x = tipX - rootX, y = tipY - rootY, length = Math.hypot(x, y);
-  const arc = 3 - .9 * press + .23 * x;
+  const arc = pose.thumb ? 2.4 - .7 * press + .13 * x : 3 - .9 * press + .23 * x;
   ctx.save();
   ctx.translate(rootX, rootY);
   ctx.rotate(Math.atan2(-x, y));
@@ -133,8 +138,9 @@ function finger(ctx: Context, pose: ReturnType<typeof keyboardFinger>, press: nu
   // tangent to the key as the finger straightens under load.
   ctx.beginPath();
   ctx.moveTo(-4.15, .35);
-  ctx.bezierCurveTo(arc * .68 - 4, length * .3, arc - 3.9, length * .44, -2.45, length - 2.4);
-  ctx.bezierCurveTo(-2.8, length + .1, 2.2, length + .9, 2.55, length - 1.75);
+  const pad = pose.thumb ? 3 : 2.5;
+  ctx.bezierCurveTo(arc * .68 - 4, length * .3, arc - 3.9, length * .44, -pad, length - 2.4);
+  ctx.bezierCurveTo(-pad, length + .1, pad - .3, length + .9, pad, length - 1.75);
   ctx.bezierCurveTo(arc + 3, length * .54, arc + 4.5, length * .38, 4.05, -.6);
   ctx.strokeStyle = "#4f1d1166";
   ctx.lineWidth = .56;
@@ -177,7 +183,8 @@ export function playFingers(ctx: Context, low: boolean, pressure: readonly numbe
   dx: number, dy: number, roll: number, light?: PlayerLight) {
   for (let i = 4; i >= 0; --i) {
     const press = pressure?.[i] ?? 0;
-    const pose = keyboardFinger(low, i, press, dx, dy, roll);
+    const neighbour = Math.max(pressure?.[i - 1] ?? 0, pressure?.[i + 1] ?? 0);
+    const pose = keyboardFinger(low, i, press, dx, dy, roll, neighbour);
     if (press > .875) {
       const depth = (press - .875) * 8;
       ctx.save();

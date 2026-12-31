@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { makeCopperWire } from "./band-songs.ts";
+import { activeTorso, jointOffset } from "./torso-turn.ts";
 import { bandMotion } from "./band-motion.ts";
 import { drumPivots, DrumPerformance } from "./drum-performance.ts";
 import { defaultPlayers } from "./engine.ts";
@@ -117,6 +119,47 @@ describe("Dex's sticks", () => {
     assert.ok(Math.abs(soft.y - arm(0, 0.2).y) < 2);
     assert.ok(Math.abs(soft.angle - arm(0, 0.2).angle) > 0.6);
     assert.deepEqual(play(-0.13, [38])[0], play(0, [])[0]);
+  });
+
+  it("keeps the grip travelling while the snare rebounds and curls each trailing finger separately", () => {
+    const at = (ms: number, power = 1) => play(ms / 1000, [38], power);
+    const hand = (pose: Arms) => pose[1].y + pose[1].dy;
+    assert.ok(hand(at(25)) > hand(at(0)));
+    assert.ok(tip(at(25), 1).y < tip(at(0), 1).y - 15);
+    assert.ok(Math.abs(hand(at(-100, .2)) - hand(at(0, .2))) < 7);
+    const a = at(55)[1];
+    assert.ok(Math.abs(a.ring - (a.spring + a.trail) / 2) > .025);
+    assert.deepEqual(at(55), at(55));
+  });
+
+  it("projects the bead above the floor tom through vertical on accents and taps", () => {
+    for (const lean of [-.075, 0, .075]) for (const strength of [.2, 1]) {
+      for (let ms = -95; ms <= 140; ms += 5) {
+        const arms = play(ms / 1000, [41], strength, lean, 1, 6, .7);
+        const y = tip(arms, 0, lean, 6).y;
+        assert.ok(ms ? y < 440 : Math.abs(y - 440) < 1e-8, `floor at ${ms} ms`);
+        assert.ok(arms[0].length > 24);
+      }
+    }
+  });
+
+  it("keeps the stick clear of Dex’s moving jaw during the Copper Wire outro", () => {
+    const song = makeCopperWire("expert");
+    for (let ms = 105440; ms <= 105600; ms += 4) {
+      const t = ms / 1000;
+      const pose = bandMotion({
+        t, now: t, speed: 1, status: "playing", demo: true, reduced: false,
+        players: [], judges: new Map(), flashes: [], feel: withPreset("arena"), song,
+      }, "drums", t * song.bpm / 60)!;
+      const a = pose.drumPose![1];
+      const turn = activeTorso("drums", pose.twist);
+      const neck = turn ? jointOffset(turn, 385, 254) : { x: 0, y: 0 };
+      const x = drumPivots[1].ex + a.x + a.dx - 385 - neck.x - 35 * Math.cos(pose.nod) + 18 * Math.sin(pose.nod);
+      const y = drumPivots[1].ey + a.y + a.dy - 254 - neck.y - pose.headY - 35 * Math.sin(pose.nod) - 18 * Math.cos(pose.nod);
+      const dx = Math.cos(a.angle), dy = Math.sin(a.angle);
+      const nearest = Math.max(0, Math.min(a.length, -x * dx - y * dy));
+      assert.ok(Math.hypot(x + nearest * dx, y + nearest * dy) > 16, `chin at ${ms} ms`);
+    }
   });
 
   it("leads a crash with the elbow and follows through after the bead leaves the plate", () => {

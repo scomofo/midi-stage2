@@ -199,6 +199,9 @@ try {
   });
   assert.equal(await boost.count(), 0, 'the camera replaces boost in autoplay');
   assert.equal(await solo.count(), 0);
+  await camera.selectOption('director');
+  await page.waitForFunction(() => window.hudProbe.live.bandView === 'director' && !window.hudProbe.lanes);
+  assert.equal(await page.evaluate(() => window.hudProbe.live.t), .1);
   await camera.selectOption('drums');
   await page.waitForFunction(() => window.hudProbe.live.bandView === 'drums' && !window.hudProbe.lanes);
   assert.equal(await page.evaluate(() => window.hudProbe.live.t), .1);

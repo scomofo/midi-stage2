@@ -11,7 +11,7 @@ import { DrumPerformance, drumLead } from "./drum-performance";
 import { KeyboardArticulation } from "./keyboard-articulation";
 import { StringPerformance } from "./string-performance";
 import { PlayingHand } from "./playing-hand";
-import { exchangeAt } from "./stage-exchange";
+import { exchangeAt, recognition } from "./stage-exchange";
 import type { DrawState } from "./renderer";
 import { suggestedStrum } from "./strum-guide";
 import type { GuitarPosition, Instrument, Note } from "./types";
@@ -380,7 +380,11 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const response = live && !state.demo ? ensemble(state, id) : { lean: 0, nod: 0 };
   const free = 1 - (move?.light ?? 0);
   const drive = live ? (1 + feature * 0.32) * free : 0;
-  const exchange = live ? exchangeAt(state.song, state.t, state.speed, id) : undefined;
+  const cuePartner = live ? exchangeAt(state.song, state.t, state.speed, id) : undefined;
+  // Keep the pair together through a charted cue. A recovery outside
+  // that window is driven by a successful judgment, never a forecast.
+  const exchange = cuePartner ?? (live && !state.demo && state.recovery && !state.ovation
+    ? recognition(state.song, state.t, state.speed, id, state.recovery) : undefined);
   const bend = (exchange?.bend ?? 0) * free;
   const partner = state.signature?.id === id ? state.signature.partner : state.signature?.id;
   const glance = partner ? Math.sign(stageOrder[partner] - stageOrder[id]) : 0;
@@ -402,11 +406,17 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
   // Transfer the seat through the torso before solving the arms against
   // the fixed kit. The whole rig stays planted on the riser.
-  const lean = clamp((rhythm.lean + .002 * (footwork?.seatX ?? 0)) * drive + (response.lean + pose.lean) * free
+  const wrists = keys?.wrists;
+  const travelL = handL.travel(), travelR = handR.travel();
+  // Tip toward the lower shoulder. At the outer keys the torso already
+  // follows the register, so leave most of the recovery in the wrist.
+  const pianoTilt = wrists ? .0026 * (wrists.left.shoulder * (1 + .8 * Math.min(0, travelL))
+    - wrists.right.shoulder * (1 - .8 * Math.max(0, travelR))) : 0;
+  const lean = clamp((rhythm.lean + .002 * (footwork?.seatX ?? 0) + pianoTilt) * drive + (response.lean + pose.lean) * free
     + (strings ? .096 : .052) * bend, -limit, limit) + (move?.lean ?? 0);
   const dip = (move?.dip ?? 0) + pose.dip * free;
   const shift = clamp(rhythm.shift * drive + (strings ? 19 * bend : 0), -30, 30) + (move?.shift ?? 0);
-  const sink = rhythm.sink * drive;
+  const sink = rhythm.sink * drive + (strings ? (exchange?.sink ?? 0) * free : 0);
   const thanks = claps ? acknowledge(id, state.t, claps, audience * free) : null;
   const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn) + (thanks?.drop ?? 0), -4, 7);
   const chest = clamp(rhythm.chest + .65 * (footwork?.seatY ?? 0), -6, 14) * drive;
@@ -428,8 +438,8 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       + (move?.nod ?? 0) * 2.4, -1, 1),
   } : null;
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
-    travelL: handL.travel(), travelR: handR.travel(), drumPose: drums?.pose(lean, feature, move?.cross, chest, twist),
-    ...(footwork && { footwork }), portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
+    travelL, travelR, drumPose: drums?.pose(lean, feature, move?.cross, chest, twist, nod, headY),
+    ...(footwork && { footwork }), ...(wrists && { wrists }), portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
     impact, held, follow, feature, move };
 }
 

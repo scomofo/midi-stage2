@@ -37,7 +37,20 @@ function paint(ctx: Context, shape: Path2D, hand: PickingHand) {
   ctx.restore();
 }
 
-function pluck(ctx: Context, hand: PickingHand, motion: BandMotion) {
+// Intersect a fingertip’s extension with the moving string line in the
+// hand frame. The bridge has a one-unit drop over 110 units of width.
+// Counter-rotate the contact line around the elbow and then the bracelet.
+const bassElbowX = -38 * Math.cos(angle) - 44 * Math.sin(angle);
+const bassElbowY = 38 * Math.sin(angle) - 44 * Math.cos(angle);
+const bassSlope = Math.atan(1 / 110);
+export function bassReach(x: number, course: number, rotation: number, wrist: number) {
+  const a = rotation + bassSlope;
+  const height = (11 + course * 24 - (38 + bassElbowX) / 110 - bassElbowY) * Math.cos(bassSlope);
+  const pivot = (-8 - bassElbowX) * Math.sin(a) + (-36 - bassElbowY) * Math.cos(a);
+  return (height - pivot - (x + 8) * Math.sin(a + wrist)) / Math.cos(a + wrist) - 36;
+}
+
+function pluck(ctx: Context, hand: PickingHand, motion: BandMotion, rotation: number, wrist: number) {
   const fingers = motion.strings;
   for (let i = 0; i < 2; i++) {
     const x = i ? -2 : 8;
@@ -46,7 +59,9 @@ function pluck(ctx: Context, hand: PickingHand, motion: BandMotion) {
     const pull = fingers?.curl[i] ?? 0;
     // Extend from the knuckle. The working finger rolls into the palm
     // after plucking, while the other stays free for the next attack.
-    const length = rest + 8 + (11 - rest) * contact + 24 * (fingers?.reach[i] ?? 0) - 11 * pull;
+    const target = bassReach(x, 0, rotation, wrist);
+    const span = 24 * Math.cos(bassSlope) / Math.cos(rotation + wrist + bassSlope);
+    const length = rest + 8 + (target - rest) * contact + span * (fingers?.reach[i] ?? 0) - 11 * pull;
     ctx.save();
     ctx.translate(x, -8);
     ctx.rotate((i ? .084 : -.08) * (1 - contact) + pull * .11);
@@ -99,8 +114,9 @@ export function playPickingHand(ctx: Context, hand: PickingHand, texture: Canvas
   const { bass, x, y } = hand;
   const swing = motion.strings?.sweep ?? motion.swing;
   const reach = bass ? undefined : guitarReach(motion.strings?.pickOffset ?? 0);
-  const wrist = reach ? .19 * swing + reach.wrist : -.12 * motion.follow;
-  const rotation = windmill + (reach ? (.255 + motion.feature * .072) * swing + reach.arm : .085 * motion.follow);
+  const travel = motion.strings?.arm ?? motion.swing;
+  const wrist = reach ? .19 * swing + reach.wrist : -.17 * swing;
+  const rotation = windmill + (reach ? (.255 + motion.feature * .072) * travel + reach.arm : .092 * travel);
   const ex = bass ? 192 : 218, ey = bass ? 326 : 314;
   ctx.save();
   ctx.translate(ex, ey);
@@ -127,7 +143,7 @@ export function playPickingHand(ctx: Context, hand: PickingHand, texture: Canvas
   paint(ctx, hand.palm, hand);
   ctx.restore();
   paint(ctx, hand.palm, hand);
-  if (bass) pluck(ctx, hand, motion);
+  if (bass) pluck(ctx, hand, motion, rotation, wrist);
   else pick(ctx, hand, swing);
   ctx.restore();
 }

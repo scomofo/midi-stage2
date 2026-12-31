@@ -1,6 +1,6 @@
 # Dex’s captured strokes
 
-The game uses two short left-arm movements from the
+The game uses seven short left-arm movements from the
 [Multi-Modal Instrument Performances database (MMIP)](https://mmip.cs.ucy.ac.cy/)
 of the University of Cyprus and CYENS – Centre of Excellence. We extracted
 joint angles, mirrored the return for the hi-hat, scaled the range and
@@ -27,7 +27,7 @@ blender --factory-startup --disable-autoexec -b -t 3 --python-exit-code 1 \
   -P scripts/extract-drum-motion.py -- /path/to/Drums_20-22-43__2024-09-03.fbx
 ```
 
-The output contains both TypeScript tables. It can be compared directly
+The output contains seven TypeScript tables. It can be compared directly
 with the checked-in values. Blender and the FBX are only needed to regenerate
 the tables. The game loads no capture files, cameras, recorded audio or
 MIDI from MMIP.
@@ -36,6 +36,11 @@ MIDI from MMIP.
 | --- | --- | --- |
 | 3578–3604 | Outward reach with a low point at 3594 | Left-hand crash on screen right |
 | 4101–4121 | Recovery between low points | Repeated ride taps and mirrored hi-hat taps |
+| 1474–1494 | Centre stroke at 1484 | Snare backbeat and finger opening |
+| 2572–2592 | Longer reach at 2582 | Tom stroke and finger opening |
+| 4615–4625 | Quiet tap at 4619 | Soft strokes and smaller releases |
+| 1484–1506 | Return between central strikes | Snare doubles |
+| 2582–2596 | Return after reaching out | Tom doubles |
 
 The frames are zero-based with no FBX offset. Frame 0 is a calibration pose.
 We picked movements by watching joint trajectories. The surface assignments
@@ -44,9 +49,9 @@ and contact times are animation choices. MMIP does not directly track the sticks
 Each row samples every second frame. Elbow flexion is the change in the
 angle between the shoulder and wrist rays from the elbow. The other
 channels measure elevation from elbow to wrist and from wrist to the
-midpoint of the thumb and index finger joints. The accent subtracts the
-pose at frame 3594. The return subtracts a linear baseline between the
-two endpoints so each strike can reach its own target.
+midpoint of the thumb and index finger joints. Single strokes subtract the contact pose.
+The snare, tom and ghost curves also measure three finger joints. Returns
+subtract a linear baseline so each strike can reach its own target.
 
 ## Playback and review
 
@@ -54,8 +59,11 @@ The game samples the curves from chart time. The elbow, grip and bead
 travel toward the crash at different rates. The wrist carries through
 contact while the shaft pivots around the grip. The existing target
 calculation compensates for chest motion and torso rotation. Doubles
-stretch to fit the space between taps. Isolated snare and tom hits still
-use the original procedural strokes. Live input has no invented lead-in.
+stretch to fit the space between taps. Snare and tom strokes blend toward
+the softer tap at low velocities. The solver accounts for the moving chin
+and the floor tom when setting the projected stick length. Live input
+has no invented lead-in. See the [band motion notes](band-motion.md) and
+[director’s notes](concert-direction.md) for the complete sequence.
 
 Compare Copper Wire on Expert with `3f4daff` in Watch the house, first
 with Dex · Drums and then Dex · Full kit. Start at 1:09 and watch the

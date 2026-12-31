@@ -126,7 +126,8 @@ export function playFretHand(ctx: Context, hand: FretHand, texture: CanvasPatter
   ctx.lineWidth = bass ? .86 : .53;
   ctx.stroke(hand.wire);
   ctx.restore();
-  const roll = strings ? .08 - .12 * Math.max(...strings.pressure) + .195 * Math.max(...strings.depth) : .08;
+  const roll = strings ? .08 - .12 * Math.max(...strings.pressure)
+    + .195 * Math.max(...strings.depth) - .11 * strings.roll : .08;
   ctx.translate(-11, 25);
   ctx.rotate(roll);
   ctx.translate(11, -25);

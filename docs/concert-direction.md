@@ -1,0 +1,53 @@
+# Directing MIDI Stage
+
+**Standing direction for future shows, venue art, animation and replay edits.** Established with phases 25–29. Keep the musical intent when changing the numbers below.
+
+Watch a passage once at full speed. Can you tell who started the exchange, who answered and where the next beat landed? If the answer is hard to see, first try holding the frame longer.
+
+## Two reference films
+
+**The Last Waltz** informs how we get close. Let a face, the working hand and enough of the instrument share the picture. Use warm light on the player and a cooler edge against the room. Stay through the pickup, contact and release. When a look crosses the frame, make room for the person on the other end. [Reference notes from TCM](https://www.tcm.com/articles/12731/the-last-waltz)
+
+**Stop Making Sense** informs when we step back. Establish the stage geography. Use a steady, full-body composition long enough to see two players find the same pulse at slightly different times. Let one change of posture or one pool of light carry the moment. Keep the background quiet behind a hand or a silhouette. [David Byrne and Jonathan Demme in TIME](https://time.com/2980989/stop-making-sense-anniversary-david-byrne-jonathan-demme/)
+
+These are visual references. Keep our own performers, blocking, lighting cues and sets. For each new venue, compare an ensemble frame and a close exchange with both references. Record the musical reason for any departure in this file.
+
+## The edit
+
+| Situation | Decision | What the audience should see |
+| --- | --- | --- |
+| Opening, chorus or ending | Give the group the stage. Keep Mira, Dex, Jules and Sol in that screen order. | The distance between the players, the riser, the floor and the audience. |
+| A player carries a phrase | Cut to a portrait and ease closer once. Carry the camera position through a continuing solo. | A face and enough technique to identify the source of the sound. |
+| Neighbours trade a cue | Frame both before the glance and hold through the answer. Keep the camera still while the key light moves. | The outgoing gesture, eye contact, the incoming attack and the player settling back. |
+| The cue crosses another player | Stay wide. | The audience can follow the line of sight across the room. |
+| A phrase is too short or has no clear lead | Stay with the group. | A readable shot even on a short import. |
+| A player recovers after a miss | Let a nearby active musician look up first. Allow the player to answer after finishing the note. | A small acknowledgment. Give a scheduled exchange priority and leave the score and camera alone. |
+
+**Lighting.** Keep hands legible against the instrument. At a handoff, pass a warm key across faces and shoulders and keep a little light on the outgoing player. Hold the room steady enough to see the reaction. Check dark clothing and cymbal edges at lower light levels. Avoid a flash or a cut on every hit.
+
+**Performance.** Let the eyes lead, then turn the head and shoulders. Release the head before the shoulders. Give the players different timing. Dex can check the reply with his eyes. Jules settles into the groove just ahead of Sol. Keep the weight shift small enough that their hands stay on the strings.
+
+## Review the cut
+
+Open Studio, select **Copper Wire** on **Expert**, then choose **Watch the house → Focus stage → Band camera → Director**. Use House or Arena with Tour scenery and Concert camera on. The garage is sufficient. The short silent preview uses Metropolis Music Hall. Its excerpts are rearranged for review.
+
+| Preview elapsed | Song position at 1× | Look for |
+| --- | --- | --- |
+| 0.00 s | 0:00.15 | Read all four silhouettes before the push toward Sol. |
+| 4.20 s | 0:56.40 | Mira’s wrists lift separately. Fingers remain on the depressed keys. |
+| 6.40 s | 0:30.65 | Dex reaches from the elbow. Check the distance between his jaw and the long end of the stick. |
+| 8.40 s | 1:09.32 | Hold Dex and Jules together. Dex’s left is screen right by the crash. The hit comes at 1:11.11 in the song and roughly 10.2 seconds into the preview. |
+| 12.30 s | 1:13.22 | The portrait belongs to Jules after the answer. Both hands and the guitar neck remain readable. |
+| 14.40 s | 1:18.21 | Keep Jules and Sol in frame across 1:20. Watch for staggered weight shifts and a change in light. |
+
+Run these checks again with the individual cameras, including **Dex · Full kit**. Switch back to Director and scrub a saved take across the same cue. Check a real missed note followed by a hit in a scored performance. Autoplay cannot demonstrate player recovery. Check the end of **Open Stage** and the bass passage around 0:40 in **Voltage Run**.
+
+## Current timing and controls
+
+- Build the edit from chart position and the tempo map. Work in groups of at least 16 beats when space allows, using the number of beats in the section’s first four playback seconds as a lower bound. Merge a short remainder into the preceding phrase. Honour section boundaries.
+- Reserve the first 2.1 seconds and final four chart beats for the ensemble. Chorus, full band, bring it together, outro and finale labels keep the group in view. Prefer a named lead with an active part. Otherwise rotate among playing parts.
+- A portrait needs a phrase of at least four playback seconds and at least 1.8 seconds left after reservations. If the same lead continues without a handoff, share the midpoint of the push across the cut.
+- A two-shot needs a cue within 35 ms of a boundary, a lead and at least 6.5 playback seconds on each side, and room for the reply before the final wide. Hold from 1.8 seconds before the boundary until 2.1 seconds after. Transfer light from 0.44 seconds before the cue to 0.74 seconds after. Keep the weaker key at 32% of the handoff strength.
+- Keep scored play on the highway. Watch the house starts there too. Replay defaults to Director. Preserve manual cameras and the crowd view. Calm, reduced motion, disabled concert camera, disabled tour scenery, overdrive and the ovation take precedence over automatic cuts.
+
+For shot timing see [stage-direction.ts](../src/lib/midi-stage/stage-direction.ts). For framing see [cinematic-stage.ts](../src/lib/midi-stage/cinematic-stage.ts). For reactions see [stage-exchange.ts](../src/lib/midi-stage/stage-exchange.ts). [Motion sources and reuse](band-motion.md) covers the noncommercial motion license and the limits of the captures.

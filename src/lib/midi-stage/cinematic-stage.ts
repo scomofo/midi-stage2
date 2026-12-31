@@ -1,3 +1,4 @@
+import { coverageAt, type Coverage } from "./stage-direction";
 import { concertShot } from "./concert-direction";
 import type { DrawState } from "./renderer";
 import type { Instrument } from "./types";
@@ -16,7 +17,7 @@ export function bandMark(w: number, h: number, id: Instrument) {
   };
 }
 
-export type BandView = "band" | "kit" | Instrument;
+export type BandView = "director" | "band" | "kit" | Instrument;
 
 type Scene = Pick<DrawState, "tour" | "song" | "t" | "speed" | "reduced" | "feel" | "overdriveActive" | "ovation" | "crowdView" | "bandView">;
 
@@ -49,7 +50,7 @@ export function replayFrame(w: number, h: number, state: Scene) {
     const y = h * .5 - (floor - size * .375) * zoom;
     return { width, height, x, y, zoom, feature: lead, close: true };
   }
-  if (view) {
+  if (view && view !== "director") {
     const { center, floor, size } = bandMark(width, height, view);
     const zoom = Math.min(h * 1.69, w * (view === "drums" ? 1.07 : 1.28)) / size;
     const offset = view === "bass" ? .065 : view === "guitar" ? .038 : 0;
@@ -57,20 +58,29 @@ export function replayFrame(w: number, h: number, state: Scene) {
     const y = h * .135 - (floor - size * hairline[view]) * zoom;
     return { width, height, x, y, zoom, feature: lead, close: true };
   }
-  if (lead && lead.amount >= 0.62) {
-    const { center, floor, size } = bandMark(width, height, lead.id);
-    const drift = Math.sin(0.43 * state.t / state.speed);
-    const zoom = 3.2 + 0.09 * drift;
-    const x = w * (0.5 + 0.025 * drift) - center * zoom;
-    const y = h * 0.12 - (floor - size * hairline[lead.id]) * zoom;
-    return { width, height, x, y, zoom, feature: lead, close: true };
+  const coverage: Coverage | undefined = shot && state.t > 0
+    ? coverageAt(state.song, state.t, state.speed) : undefined;
+  if (coverage?.kind === "duet") {
+    const a = bandMark(width, height, coverage.from), b = bandMark(width, height, coverage.to);
+    const span = Math.abs(a.center - b.center) + .47 * (a.size + b.size);
+    const top = Math.min(a.floor - a.size * hairline[coverage.from], b.floor - b.size * hairline[coverage.to]);
+    const bottom = Math.max(a.floor, b.floor) - .15 * Math.min(a.size, b.size);
+    const zoom = Math.min(w * .94 / span, h * .86 / (bottom - top));
+    const x = w * .5 - (a.center + b.center) * .5 * zoom;
+    const y = Math.min(0, h * .1 - top * zoom);
+    return { width, height, x, y, zoom, feature: lead, close: true, coverage };
   }
-  // A subtle track across the entire band for the chorus, then pull back
-  // to show the whole room for Overdrive and the last bar.
-  const zoom = shot?.zoom ?? 1;
-  const pan = shot ? w * (0.5 - shot.pivot) * (zoom - 1) : 0;
-  return {
-    width, height, x: (w - width * zoom) / 2 + pan, y: h * 0.6 * (1 - zoom),
-    zoom, feature: lead, close: false,
-  };
+  if (coverage?.kind === "portrait") {
+    // A single slow push, anchored to the face and the playing hand.
+    // Reframe from the score rather than oscillating around the player.
+    const { id, progress } = coverage;
+    const { center, floor, size } = bandMark(width, height, id);
+    const zoom = Math.min(h * (1.64 + .16 * progress), w * (id === "drums" ? 1.08 : 1.24)) / size;
+    const x = w * (id === "guitar" || id === "bass" ? .52 : .5) - center * zoom;
+    const y = h * .12 - (floor - size * hairline[id]) * zoom;
+    return { width, height, x, y, zoom, feature: lead, close: true, coverage };
+  }
+  // Keep both feet in frame. With a locked horizon it is the players
+  // who supply the movement through a chorus or a held ending.
+  return { width, height, x: (w - width) / 2, y: 0, zoom: 1, feature: lead, close: false };
 }

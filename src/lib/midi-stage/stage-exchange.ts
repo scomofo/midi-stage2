@@ -1,3 +1,4 @@
+import type { Recovery } from "./concert-direction";
 import { preceding } from "./concert-cues";
 import { clamp, lowerBound } from "./engine";
 import { beatsBetween, tempoAt } from "./tempo-clock";
@@ -10,7 +11,7 @@ const positions = { keys: 0, drums: 1, guitar: 2, bass: 3 };
 // Mark the end of a phrase, never the top of every bar. The outgoing
 // part has to be playing, and its partner needs an actual entrance.
 // This also works on labelled MIDI sections and partial arrangements.
-function exchanges(song: Song) {
+export function exchanges(song: Song): readonly Exchange[] {
   const known = cache.get(song);
   if (known) return known;
   const result: Exchange[] = [];
@@ -99,7 +100,10 @@ export function exchangeAt(song: Song, time: number, speed: number, id: Instrume
   const reply = id === cue.to;
   const other = reply ? cue.from : cue.to;
   const direction = Math.sign(positions[other] - positions[id]);
-  const strength = cue.section ? 1 : .86;
+  // A pickup from the kit is a count-in. Between the strings the
+  // players settle into the same groove, a little behind one another.
+  const pocket = cue.from === "guitar" && cue.to === "bass";
+  const strength = cue.section ? 1 : pocket ? .92 : .78;
   const arc = (a: number, b: number, c: number, d: number) =>
     ease((phase - a) / (b - a)) * ease((d - phase) / (d - c));
   const eyes = reply ? arc(-1.25, -.67, .2, 1.44) : arc(-2.17, -1.46, -.42, .64);
@@ -111,9 +115,54 @@ export function exchangeAt(song: Song, time: number, speed: number, id: Instrume
   const lift = reply ? arc(-.96, -.38, -.28, .19) : arc(-1.85, -1.06, -.72, -.08);
   const nod = reply ? arc(-.08, .36, .45, 1.06) : arc(-.72, -.28, -.2, .32);
   const settle = reply ? arc(.37, .97, 1.13, 2.11) : arc(-.05, .52, .62, 1.48);
-  if (!eyes && !turn && !settle && !face && !chest) return;
-  return { other, look: direction * eyes * strength, expression: (.73 * turn + .22 * settle) * strength,
+  // The recipient carries the weight into the new phrase, then
+  // acknowledges it. Leave a beat for the caller to see the answer.
+  const answer = reply ? arc(.04, .48, .62, 1.34) : arc(.32, .68, .8, 1.31);
+  const shared = pocket ? (reply ? arc(-.3, .18, .25, .8) : arc(-.55, -.11, 0, .57)) : 0;
+  const returnLook = !reply && cue.section ? .46 * arc(.14, .52, .64, 1.02) : 0;
+  if (!eyes && !turn && !settle && !face && !chest && !answer) return;
+  return { other, look: direction * (eyes + returnLook * (1 - eyes)) * strength,
+    expression: clamp((.73 * turn + .22 * settle + .28 * answer) * strength, 0, 1),
     turn: direction * face, twist: direction * chest * strength,
-    bend: direction * turn * strength, nod: strength * (-.29 * lift + .145 * nod - .09 * settle),
+    bend: direction * turn * strength, sink: shared * 10 + (reply && cue.section ? 5 : 0) * answer,
+    nod: strength * (-.29 * lift + .145 * nod - .09 * settle + (reply ? -.07 : .10) * answer),
     lag: strength * (.81 * nod - .52 * lift - .36 * settle) };
+}
+
+// On a real recovery, the nearest bandmate catches the player's eye
+// first. Give the player time to finish the note before looking back.
+// One short exchange per recorded recovery, independent of render history.
+export function recognition(song: Song, time: number, speed: number, id: Instrument, recovery: Recovery) {
+  const age = (time - recovery.time) / speed;
+  if (!(speed > 0 && age > .08 && age < 1.18) || song.matching === "rhythm") return;
+  const player = recovery.id;
+  const neighbor: Record<Instrument, Instrument[]> = {
+    drums: ["guitar", "keys", "bass"], bass: ["guitar", "drums", "keys"],
+    keys: ["drums", "guitar", "bass"], guitar: ["bass", "drums", "keys"],
+  };
+  const responder = neighbor[player].find(candidate => song.parts.some(part => {
+    if (part.type !== candidate) return false;
+    const first = lowerBound(part.notes, recovery.time - .6 * speed);
+    return part.notes[first]?.time < recovery.time + .6 * speed;
+  }));
+  if (!responder || (id !== player && id !== responder)) return;
+  // Do not start half a conversation if a scheduled cue will take
+  // one of the musicians away before the reply has finished.
+  const marks = exchanges(song);
+  for (let i = preceding(marks, recovery.time + 2.6 * speed); i >= 0; i--) {
+    const cue = marks[i];
+    if (cue.time < recovery.time - 1.37 * speed) break;
+    if (cue.from === player || cue.from === responder || cue.to === player || cue.to === responder) return;
+  }
+  const replying = id === player;
+  const other = replying ? responder : player;
+  const direction = Math.sign(positions[other] - positions[id]);
+  const t = age - (replying ? .25 : 0);
+  const eyes = ease((t - .08) / .19) * ease((.84 - t) / .28);
+  const face = ease((t - .17) / .25) * ease((.9 - t) / .35);
+  const chest = ease((t - .26) / .28) * ease((.93 - t) / .38);
+  if (!eyes && !face && !chest) return;
+  return { other, look: direction * eyes, turn: direction * face * .8,
+    twist: direction * chest * .54, expression: face * .88, bend: direction * chest * .45,
+    lag: .46 * (face - chest), nod: 0, sink: 0 };
 }

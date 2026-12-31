@@ -42,11 +42,16 @@ export function lightPortrait(ctx: Context, id: Instrument, motion: BandMotion, 
   // narrow enough to leave the eye sockets and lip line in shadow.
   patch(ctx, facing * 9, 46, 38, 16, "#180c22", light.shade);
   patch(ctx, 20 * facing, 13, 25, 27, light.warmth, .11 * light.key);
+  if (light.tungsten) patch(ctx, -18 * facing, -4, 23, 44, light.warmth, .23 * light.tungsten);
   ctx.restore();
 }
 
 export function lightShoulders(ctx: Context, x: number, y: number, twist: number, light: PlayerLight) {
   const { left, right, edge, fill } = light;
+  if (light.tungsten) {
+    const side = left > right ? -1 : 1;
+    patch(ctx, x + side * 57, y + 36, 31, 55, light.warmth, light.tungsten * .38, -.52 * side);
+  }
   patch(ctx, x - 56, y + 46, 34, 66, edge, left * (.235 - .09 * twist), .46);
   patch(ctx, x + 54, y + 45, 35, 65, fill, right * (.258 + .1 * twist), -.41);
 }

@@ -1,4 +1,5 @@
 import { drawKeybed, playFingers } from "./keyboard-fingers";
+import type { KeyWrist } from "./keyboard-capture";
 import { keyLight } from "./performer-light";
 import type { PlayerLight } from "./performance-light";
 import type { BandMotion } from "./band-motion";
@@ -47,11 +48,25 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
   ctx.translate(-x, -y);
 }
 
+// Convert the capture's millimetres and palm angle into the atlas frame.
+// Leave room for a rolling wrist above a sustained key. A flourish takes
+// over from the recorded stroke as the hands leave the keyboard.
+export function keyWristPose(travel: number, press: number, flourish: number, feature: number,
+  rebound: number, wrist?: KeyWrist) {
+  const raised = 1 - Math.min(1, press * 1.25);
+  const loose = (.18 + .82 * raised) * (1 - flourish);
+  const release = rebound * (1 - flourish);
+  const rise = 1.4 + raised * (3 + flourish * 8 + release * 2.2) + loose * .68 * (wrist?.height ?? 0);
+  const lift = raised * (.055 + feature * .035 + .77 * flourish + release * .06)
+    - .038 * travel + loose * .012 * (wrist?.pitch ?? 0);
+  return { rise, lift, travelX: travel * (6 + 6 * raised) };
+}
+
 // Solve the elbow in the keyboard's frame. She can lean into a phrase
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
-  flourish: number, feature: number, rebound: number, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
-  const raised = 1 - Math.min(1, press * 1.25);
+  flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
+  const { rise, lift, travelX } = keyWristPose(travel, press, flourish, feature, rebound, wrist);
   const low = a.sx < 346;
   const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
   const px = a.sx + shift.x - 346, py = a.sy + shift.y - 375;
@@ -61,14 +76,12 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   // little bend at full extension instead of lifting a finger off its key.
   const slope = .049;
   const x0 = a.wx - sx;
-  const release = rebound * (1 - flourish);
-  const rise = 1.4 + raised * (3 + flourish * 8 + release * 9);
   const y0 = a.wy - sy - rise;
   const sq = 1 + slope * slope;
   const b = x0 - slope * y0;
   const c = x0 * x0 + y0 * y0 - (a.humerus + a.radius - 0.6) ** 2;
   const limit = (Math.sqrt(Math.max(0, b * b - sq * c)) - b) / sq;
-  const dx = Math.min(limit, travel * (6 + 6 * raised));
+  const dx = Math.min(limit, travelX);
   const x = x0 + dx, y = y0 - slope * dx;
   const bend = (x * x + y * y - a.humerus ** 2 - a.radius ** 2) / (2 * a.humerus * a.radius);
   const elbow = -Math.acos(Math.min(1, Math.max(-1, bend)));
@@ -80,7 +93,6 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.fill(a.upper);
   pivot(ctx, a.ex, a.ey, elbow - (a.elbow - a.shoulder));
   ctx.fill(a.lower);
-  const lift = raised * (.055 + feature * .035 + .77 * flourish + release * .13) - .038 * travel;
   pivot(ctx, a.wx, a.wy, a.elbow - shoulder - elbow - lift);
   ctx.fill(a.palm);
   ctx.restore();
@@ -138,7 +150,7 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   pivot(ctx, 346, 375, -lean);
   drawKeybed(ctx);
   if (light) keyLight(ctx, light, motion);
-  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR, motion.keysR, turn, light);
-  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL, motion.keysL, turn, light);
+  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR, motion.wrists?.right, motion.keysR, turn, light);
+  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL, motion.wrists?.left, motion.keysL, turn, light);
   ctx.restore();
 }

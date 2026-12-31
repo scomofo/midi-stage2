@@ -25,8 +25,15 @@
 | 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
 | 19 | Under the Lights. Venue lighting on faces, hair, clothing and instruments | Implemented for desktop, physical device checks pending |
 | 20 | Hands On. Grip, finger contact and preparation for recorded hits | Implemented for desktop, musician feedback pending |
-| 21 | Grounded. Matched drum grips, pedals, seated balance, stance and a full kit camera | Stick orientation and elbow motion remain open |
+| 21 | Grounded. Matched drum grips, pedals, seated balance, stance and a full kit camera | Revised in phases 23–25, musician review pending |
 | 22 | Custom A–B loops for the Studio setlist and imported songs | Implemented for desktop, player feedback pending |
+| 23 | Dex’s grip and elbow motion | Implemented, revised in phases 24–25 |
+| 24 | Captured crash and cymbal returns | Implemented, extended in phase 25 |
+| 25 | Captured snare, toms, ghost notes, doubles and grip release | Implemented, musician review pending |
+| 26 | Picking, strumming, fretting and adapted bass plucks | Implemented, musician review pending |
+| 27 | Independent keyboard hands and posture | Implemented, musician review pending |
+| 28 | Glances, shared phrasing and recovery reactions | Implemented, player review pending |
+| 29 | Director camera, lighting and concert film references | Implemented, visual review pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -425,6 +432,23 @@ the timing of the player’s own chart. Credits are in Dex’s band profile.
   slow motion to check the grip after the first viewing.
 - Check the close pass by Dex’s chin during the outro at 1:45.5 and softer
   cymbal pairs about a third of a second apart. Keep the player review open.
-- Next, capture the snare and tom transitions. For keys and guitar, first
-  identify the key or string contacts that must stay fixed when a musician
-  shifts position. Review each player separately before changing the ensemble.
+
+## 25–29. In performance
+
+The [director’s notes](concert-direction.md) record how *The Last Waltz* and
+*Stop Making Sense* inform future shows. Use the Copper Wire review points
+when changing the venue, band scale, poses or lighting. The [motion notes](band-motion.md)
+record the source frames, adaptations and noncommercial license.
+
+- **25.** Watch Dex’s snare and tom transitions, the grip opening after contact,
+  and the elbow clearing the face as the head turns.
+- **26.** Check broad strokes against compact picking. Watch Sol alternate
+  fingers across all four strings. The source for both musicians is guitar.
+- **27.** Check that Mira can hold one hand down while the other travels,
+  with an independent wrist release and enough reach for black keys.
+- **28.** Watch Jules and Sol settle into the downbeat at different
+  times. In a scored take, miss a note and recover away from a section change.
+  Look for a glance from one active neighbour, then a reply.
+- **29.** Choose Director in Watch the house or use replay. Check that the
+  camera holds a two-shot across the cue, the light passes to the recipient
+  and the highway returns when selected. Repeat with reduced motion.

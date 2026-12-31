@@ -18,6 +18,11 @@ Stadium, the featured musician also appears on a live video wall when the
 lights are on and the stage is at least 960 by 410 pixels. Turn the camera
 off for a wide shot without close-ups. Shake and punch have separate controls.
 
+In **Watch the house**, use **Band camera → Director** for automatic
+portraits and two-shots. Replays start with Director. See the
+[director’s notes](concert-direction.md) for the film references, lighting
+choices and the Copper Wire review sequence.
+
 ## After the last note
 
 A spotlight stays on the microphone when a scored set ends below three

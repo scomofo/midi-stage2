@@ -2,6 +2,7 @@ import { playKnee, playPedals } from "./drum-pedals";
 import { paintLightShaft } from "./light-shaft";
 import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
+import { stageKey, type Coverage } from "./stage-direction";
 import { bandMark } from "./cinematic-stage";
 import { concertCue, preceding } from "./concert-cues";
 import { concertLighting } from "./concert-lighting";
@@ -753,6 +754,7 @@ export function paintTourBand(
   exposure?: HTMLCanvasElement,
   room?: Truss,
   quality: StageQuality = "full",
+  coverage?: Coverage,
 ) {
   const react = !state.reduced && state.feel.preset !== "calm" && state.t >= 0;
   const moving = react && (state.status === "playing" || state.status === "paused");
@@ -793,7 +795,10 @@ export function paintTourBand(
     const motion = bandMotion(state, figure.id, beat, accent);
     const attack = motion?.impact ?? 0;
     const move = motion?.move?.light ?? 0;
-    const featured = Math.max(motion?.feature ?? 0, move);
+    const key = stageKey(coverage, figure.id);
+    // Hold both silhouettes while the light moves from the pickup to
+    // the answer. Manual lenses keep the venue's ordinary specials.
+    const featured = Math.max(coverage?.kind === "duet" ? 0 : motion?.feature ?? 0, move, key);
     const lead = focus === figure.id;
     const { center, floor, size } = bandMark(w, h, figure.id);
     const noteLight = Math.max(attack, (motion?.held ?? 0) * 0.48);
@@ -801,13 +806,21 @@ export function paintTourBand(
     const tint = lead ? (figure.id === "keys" ? "#ffe097" : "#8beaff") : color;
     const base = lead ? 1 : solo || focus === "break" ? 0.12 : chorus ? 0.79 : 0.43;
     const wash = base * (1 - feature) + 0.24 * feature + 0.76 * featured;
-    const power = lights * (wash * (1 + pulse * 0.24) + noteLight * (lead ? 0.6 : 0.28));
+    const power = lights * (wash * (1 + pulse * (coverage ? .08 : .24)) + noteLight * (lead ? 0.6 : 0.28));
+    if (key && lights) {
+      // Soft tungsten backlight and a narrower, off-axis pool on the neck.
+      const side = center < w / 2 ? -1 : 1;
+      const y = floor - size * (drums ? .56 : .67);
+      pool(ctx, "#ff9947", center + side * .085 * size, y, .41 * size, .49 * size, lights * key * .62);
+      spotlight(ctx, center + side * size * .43, h * .027, center, floor, size * .34,
+        "#ffcd87", key * lights * .66);
+    }
     spotlight(ctx, w * figure.lamp / 1440, h * 32 / 790, center, floor, size * 0.38, tint, power);
     if (move && lights) {
       const lamp = center + (figure.lamp < 720 ? 1 : -1) * size * 0.66;
       spotlight(ctx, lamp, h * 0.04, center, floor, size * 0.45, MEMBERS[figure.id].color, 1.4 * move * lights);
     }
-    const special = Math.max(lead ? 1 - feature : 0, featured);
+    const special = Math.max(lead && !coverage ? 1 - feature : 0, featured);
     if (special) {
       const lamp = [375, 617, 823, 1065][i];
       spotlight(ctx, w * lamp / 1440, h * 26 / 790, center, floor, size * 0.39, "#fff7da", power * 0.82 * special);
@@ -827,7 +840,7 @@ export function paintTourBand(
       const dy = figure.neck[1] - 35 + motion.headY + (drums ? motion.chest : motion.dip + motion.sink);
       const row = (v: number) => (floor - (720 - v) * size / 768) * 790 / h + 110;
       light = playerLight(truss, (center + dx * size / 768) * 1440 / w, row(dy), row(drums ? 338 : 375),
-        wash, special, ovation);
+        wash, special, ovation, key);
     }
     if (videoWall && motion?.feature && (state.activeVenue?.id === "world-arena" || state.activeVenue?.id === "amphitheater")) {
       liveWall(ctx, atlas, figure, pose, motion, tint, w, h, lights, light);

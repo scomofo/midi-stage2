@@ -144,10 +144,9 @@ function chooseLead(song: Song, name: string, start: number, end: number, index:
   }
 }
 
-/** Frame a phrase at a time. Ease back out for choruses, transitions and
- * the last bar. Sampling any position is independent of previous frames. */
-export function concertShot(song: Song, t: number, speed: number, arena: boolean): Shot {
-  if (!(t > 0 && t < song.duration && speed > 0 && song.bpm > 0)) return wide;
+/** Shared musical boundaries for stage blocking and film editing. */
+export function concertPhrase(song: Song, t: number, speed: number) {
+  if (!(t >= 0 && t < song.duration && speed > 0 && song.bpm > 0)) return;
   const section = preceding(song.sections, t);
   const marker = song.sections[section];
   const from = Math.max(0, marker?.time ?? 0);
@@ -161,9 +160,20 @@ export function concertShot(song: Song, t: number, speed: number, arena: boolean
   const slot = Math.min(count - 1, Math.floor((clock.beatAt(t) - firstBeat) / phrase));
   const start = clock.timeAt(firstBeat + slot * phrase);
   const end = slot === count - 1 ? to : clock.timeAt(firstBeat + (slot + 1) * phrase);
-  if (end - start < speed * 2.4) return wide;
+  if (end - start < speed * 2.4) return;
   const index = Math.max(0, section) + slot;
   const lead = chooseLead(song, marker?.name ?? "", start, end, index);
+  return { start, end, index, lead };
+}
+
+/** Frame a phrase at a time. Ease back out for choruses, transitions and
+ * the last bar. Sampling any position is independent of previous frames. */
+export function concertShot(song: Song, t: number, speed: number, arena: boolean): Shot {
+  if (!(t > 0 && t < song.duration && speed > 0 && song.bpm > 0)) return wide;
+  const phrase = concertPhrase(song, t, speed);
+  if (!phrase) return wide;
+  const { start, end, index, lead } = phrase;
+  const clock = songClock(song);
   const progress = (t - start) / (end - start);
   const closing = (clock.beatAt(song.duration) - clock.beatAt(t) - 4) / 2;
   const amount = ease(Math.max(0, Math.min(1, progress * 3.3, (1 - progress) * 3.3, closing)));
