@@ -185,13 +185,24 @@ try {
         try {
           delayed.paintBand(state);
           if (calls.length !== 4 || calls.some((call) => call.atlas)) throw Error('Pending artwork must draw all four fallback performers');
-          calls.length = 0;
           bank.image = atlasImage;
-          delayed.paintBand(state);
-          // The band pass also draws cached light shafts. Count the four
-          // musician crops independently of the number of active lights.
+          // The fretted players now use textured limbs in motion. The first
+          // animated frame after decode must match a fully loaded band.
+          const bandPixels = (stage) => {
+            stage.ctx.clearRect(0, 0, canvas.width, canvas.height);
+            stage.paintBand(state);
+            return stage.ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+          };
+          const first = bandPixels(delayed);
+          const loaded = new StageRenderer(canvas, bank);
+          loaded.resize();
+          const ready = bandPixels(loaded);
+          if (!first.every((value, i) => value === ready[i])) throw Error('Decoded artwork must replace cached fallback on the next frame');
+          // With motion disabled all four original atlas cells draw directly.
+          calls.length = 0;
+          delayed.paintBand({ ...state, reduced: true });
           const portraits = calls.filter(call => call.atlas);
-          if (portraits.length !== 4 || portraits.some(call => call.args.length !== 8)) throw Error('Decoded artwork must replace cached fallback on the next frame');
+          if (portraits.length !== 4 || portraits.some(call => call.args.length !== 8)) throw Error('Expected all four resting performers');
           const sources = portraits.map((call) => call.args.slice(0, 4));
           if (JSON.stringify(sources) !== JSON.stringify([[0, 0, cell, cell], [cell, 0, cell, cell], [0, cell, cell, cell], [cell, cell, cell, cell]])) throw Error('Performer crop order is incorrect');
         } finally {

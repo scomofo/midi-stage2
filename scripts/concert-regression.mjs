@@ -130,17 +130,17 @@ async function checkCanvas() {
   if (new rim.constructor().texture(atlas, 'neon-club', 1) !== exposed) throw Error('Film recreated matching rim light');
   if (rim.texture(atlas, 'neon-club', 0) || rim.texture(atlas, 'music-hall', 1) === exposed) throw Error('Stale rim light');
 
-  // The wall redraws the featured musician from the same atlas at portrait
-  // scale. Inspect the actual draw calls, independent of lighting changes.
+  // The intro features keys, the top-left atlas cell. Only count that
+  // musician, regardless of how the other players' legs are articulated.
   let portraits = 0;
   ctx.drawImage = function (image, ...args) {
-    if (image === renderer.bandAtlas.image) portraits++;
+    if (image === atlas && args[0] === 0 && args[1] === 0) portraits++;
     return drawImage.call(this, image, ...args);
   };
   const wall = (id, expected, changes = {}) => {
     portraits = 0;
     render({ activeVenue: { ...scene.activeVenue, id }, ...changes });
-    if (portraits !== (expected ? 5 : 4)) throw Error('Unexpected video wall in ' + id + ': ' + portraits);
+    if (portraits !== (expected ? 2 : 1)) throw Error('Unexpected keyboard portraits in ' + id + ': ' + portraits);
   };
   wall('garage', false);
   wall('amphitheater', true);
