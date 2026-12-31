@@ -41,6 +41,38 @@ describe("concert direction", () => {
     }
   });
 
+  it("keeps the held piano lead through later short attacks and a backward seek", () => {
+    // At 120 BPM each 16-beat phrase lasts eight seconds.
+    const keys = song.parts.find(p => p.type === "keys")!;
+    const bass = song.parts.find(p => p.type === "bass")!;
+    const track = { ...song, bpm: 120, duration: 32, sections: [{ time: 0, name: "Piano" }], parts: [
+      { ...keys, notes: [
+        { time: 0, duration: 16, pitch: 48, velocity: 90 },
+        { time: 3, duration: .2, pitch: 60, velocity: 76 },
+        { time: 7, duration: .5, pitch: 64, velocity: 76 },
+        { time: 24, duration: 8, pitch: 72, velocity: 90 },
+      ] },
+      { ...bass, notes: [{ time: 0, duration: 32, pitch: 36, velocity: 90 }] },
+    ] };
+    const shot = (t: number) => concertShot(track, t, 1, false);
+    const held = shot(12);
+    assert.equal(held.feature?.id, "keys");
+    // Neither the release at 16 nor the next onset at 24 belongs to [16, 24).
+    assert.equal(shot(20).feature?.id, "bass");
+    assert.equal(shot(26).feature?.id, "keys");
+    assert.deepEqual(shot(12), held);
+  });
+
+  it("keeps a held chord tone regardless of the order of simultaneous attacks", () => {
+    const keys = song.parts.find(p => p.type === "keys")!;
+    const long = { time: 0, duration: 18, pitch: 48, velocity: 90 };
+    const short = { time: 0, duration: .5, pitch: 60, velocity: 76 };
+    for (const notes of [[long, short], [short, long]]) {
+      const track = { ...song, bpm: 120, duration: 24, sections: [], parts: [{ ...keys, notes }] };
+      assert.equal(concertShot(track, 12, 1, false).feature?.id, "keys");
+    }
+  });
+
   it("handles unnamed imports, silent intros and short practice slices", () => {
     const part = { ...song.parts.find(p => p.type === "bass")!, id: "track-7" };
     const imported = { ...song, sections: [], parts: [part] };

@@ -42,12 +42,31 @@ Open Studio, select **Copper Wire** on **Expert**, then choose **Watch the house
 
 Run these checks again with the individual cameras, including **Dex · Full kit**. Switch back to Director and scrub a saved take across the same cue. Check a real missed note followed by a hit in a scored performance. Autoplay cannot demonstrate player recovery. Check the end of **Open Stage** and the bass passage around 0:40 in **Voltage Run**.
 
+## First Light · Phase 30
+
+**Let the audience discover the players in the order they hear them.** For a staggered opening, start with everyone in place and keep the frame still. Give the first musician a warm pool of light. Keep the other players moving in cool shadow. Bring each into the light just ahead of the first attack. Save the first cut for a gesture that the audience has had time to see.
+
+The fixed wide and the progressive reveal draw on *Stop Making Sense*. The warm key on a face and the playing hand carries forward the direction from *The Last Waltz*. Reuse the timing principle in every venue. Keep the garage practical lights, the hall’s arches and the outdoor sunset visible behind the players.
+
+| Watch the house on Expert at 1× | First image | What should change |
+| --- | --- | --- |
+| Voltage Run | Mira alone in warm light | Jules answers at 2.29 s. Dex and Sol enter together at 3.33 s. Hold the group until the two-shot at 4.87 s. |
+| After Hours | Mira and Sol share the opening | Add Jules at 3.86 s and Dex at 5.45 s. Let the stage settle before the portrait near 6.5 s. |
+| Neon Circuit | Three players start together | Let Jules join at 2.14 s before cutting closer. |
+| Copper Wire | The whole group is visible | A short pickup keeps the existing 2.1-second opening. |
+
+The decision uses the first note of each instrument across all its parts, including imported tracks. At least two distinct instruments must enter a second or more apart. Start within 1.5 seconds, consider the first 12 beats from that attack and stop looking for entrances at 6.25 chart seconds. Ignore empty parts and rhythm-only charts. A delayed opening marker within the first 1.5 seconds belongs to the same opening.
+
+Reserve 1.05 playback seconds after the last eligible entrance. Keep the ordinary edit if that would interrupt a planned exchange or the closing wide. If the space remaining for a portrait is shorter than 1.8 seconds, stay wide until the next shot. Warmth begins 0.38 seconds before an entrance, settles just after contact and eases back to venue light over the last 0.66 seconds. The smaller shadow layer in Performance mode uses the same timing.
+
+Check both the opening and a backward seek into it. Repeat with **Full band**, reduced motion and lights at zero. A fixed view keeps the ordinary venue lighting. Scored play keeps the highway. On imported piano parts, a long note still sounding under shorter attacks can carry the next phrase until its release.
+
 ## Current timing and controls
 
 - Build the edit from chart position and the tempo map. Work in groups of at least 16 beats when space allows, using the number of beats in the section’s first four playback seconds as a lower bound. Merge a short remainder into the preceding phrase. Honour section boundaries.
-- Reserve the first 2.1 seconds and final four chart beats for the ensemble. Chorus, full band, bring it together, outro and finale labels keep the group in view. Prefer a named lead with an active part. Otherwise rotate among playing parts.
+- Reserve at least the first 2.1 seconds and final four chart beats for the ensemble. Chorus, full band, bring it together, outro and finale labels keep the group in view. Prefer a named lead with an active part. Otherwise rotate among playing parts.
 - A portrait needs a phrase of at least four playback seconds and at least 1.8 seconds left after reservations. If the same lead continues without a handoff, share the midpoint of the push across the cut.
 - A two-shot needs a cue within 35 ms of a boundary, a lead and at least 6.5 playback seconds on each side, and room for the reply before the final wide. Hold from 1.8 seconds before the boundary until 2.1 seconds after. Transfer light from 0.44 seconds before the cue to 0.74 seconds after. Keep the weaker key at 32% of the handoff strength.
 - Keep scored play on the highway. Watch the house starts there too. Replay defaults to Director. Preserve manual cameras and the crowd view. Calm, reduced motion, disabled concert camera, disabled tour scenery, overdrive and the ovation take precedence over automatic cuts.
 
-For shot timing see [stage-direction.ts](../src/lib/midi-stage/stage-direction.ts). For framing see [cinematic-stage.ts](../src/lib/midi-stage/cinematic-stage.ts). For reactions see [stage-exchange.ts](../src/lib/midi-stage/stage-exchange.ts). [Motion sources and reuse](band-motion.md) covers the noncommercial motion license and the limits of the captures.
+For staged entrances see [stage-opening.ts](../src/lib/midi-stage/stage-opening.ts). For shot timing see [stage-direction.ts](../src/lib/midi-stage/stage-direction.ts). For framing see [cinematic-stage.ts](../src/lib/midi-stage/cinematic-stage.ts). For reactions see [stage-exchange.ts](../src/lib/midi-stage/stage-exchange.ts). [Motion sources and reuse](band-motion.md) covers the noncommercial motion license and the limits of the captures.

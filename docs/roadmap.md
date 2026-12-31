@@ -34,6 +34,7 @@
 | 27 | Independent keyboard hands and posture | Implemented, musician review pending |
 | 28 | Glances, shared phrasing and recovery reactions | Implemented, player review pending |
 | 29 | Director camera, lighting and concert film references | Implemented, visual review pending |
+| 30 | First Light. Hold the opening wide as each musician enters | Implemented for desktop, visual review pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -452,3 +453,11 @@ record the source frames, adaptations and noncommercial license.
 - **29.** Choose Director in Watch the house or use replay. Check that the
   camera holds a two-shot across the cue, the light passes to the recipient
   and the highway returns when selected. Repeat with reduced motion.
+
+## 30. First Light
+
+In **Watch the house**, select **Director** for Voltage Run and After Hours.
+Use the [entrance review](concert-direction.md) to check
+the order of the lights and the timing of the first cut. Try a track with a
+pickup, an import with a delayed first section label and an arrangement with
+overlapping piano notes. Compare Director with Full band on the same passage.

@@ -2,6 +2,7 @@ import { playKnee, playPedals } from "./drum-pedals";
 import { paintLightShaft } from "./light-shaft";
 import { bandAccent, bandMotion, signaturePose, type BandMotion } from "./band-motion";
 import { MEMBERS } from "./bandmates";
+import { paintInShadow } from "./entrance-light";
 import { stageKey, type Coverage } from "./stage-direction";
 import { bandMark } from "./cinematic-stage";
 import { concertCue, preceding } from "./concert-cues";
@@ -776,6 +777,9 @@ export function paintTourBand(
   const chorus = focus === "band";
   const pulse = moving ? Math.exp(-6 * (beat % 1)) : 0;
   const accent = bandAccent(state);
+  const opening = coverage?.kind === "ensemble" ? coverage.opening : undefined;
+  const mix = opening?.mix ?? 0;
+  const film = opening ? mix : coverage ? 1 : 0;
   // Pull down the back wall during solos, leaving the lanes untouched.
   if (lights) {
     const scrim = ctx.createLinearGradient(0, 0, 0, h * 0.41);
@@ -784,7 +788,8 @@ export function paintTourBand(
     scrim.addColorStop(0.76, "#070a19");
     scrim.addColorStop(1, "#070a1900");
     ctx.save();
-    ctx.globalAlpha = lights * (solo ? 0.65 : focus === "break" ? 0.73 : 0.32 + feature * 0.22);
+    const depth = solo ? 0.65 : focus === "break" ? 0.73 : 0.32 + feature * 0.22;
+    ctx.globalAlpha = lights * (depth + (.94 - depth) * mix);
     ctx.fillStyle = scrim;
     ctx.fillRect(0, 0, w, h * 0.41);
     ctx.restore();
@@ -796,17 +801,23 @@ export function paintTourBand(
     const attack = motion?.impact ?? 0;
     const move = motion?.move?.light ?? 0;
     const key = stageKey(coverage, figure.id);
+    const waiting = opening?.[figure.id].shade ?? 0;
     // Hold both silhouettes while the light moves from the pickup to
     // the answer. Manual lenses keep the venue's ordinary specials.
-    const featured = Math.max(coverage?.kind === "duet" ? 0 : motion?.feature ?? 0, move, key);
+    const featured = Math.max(coverage?.kind === "duet" ? 0 : (motion?.feature ?? 0) * (1 - mix), move, key);
     const lead = focus === figure.id;
     const { center, floor, size } = bandMark(w, h, figure.id);
     const noteLight = Math.max(attack, (motion?.held ?? 0) * 0.48);
     const color = colors[i % 2];
     const tint = lead ? (figure.id === "keys" ? "#ffe097" : "#8beaff") : color;
     const base = lead ? 1 : solo || focus === "break" ? 0.12 : chorus ? 0.79 : 0.43;
-    const wash = base * (1 - feature) + 0.24 * feature + 0.76 * featured;
-    const power = lights * (wash * (1 + pulse * (coverage ? .08 : .24)) + noteLight * (lead ? 0.6 : 0.28));
+    const roomWash = base * (1 - feature) + 0.24 * feature;
+    const wash = roomWash * (1 - mix) + .055 * mix + .76 * featured;
+    const power = lights * (wash * (1 + pulse * (.24 - .16 * film)) + noteLight * (lead ? 0.6 : 0.28));
+    if (waiting && lights) {
+      // Keep a cool edge behind the players waiting to come in.
+      pool(ctx, "#709bd4", center, floor - .52 * size, .44 * size, .58 * size, waiting * lights * .32);
+    }
     if (key && lights) {
       // Soft tungsten backlight and a narrower, off-axis pool on the neck.
       const side = center < w / 2 ? -1 : 1;
@@ -820,7 +831,7 @@ export function paintTourBand(
       const lamp = center + (figure.lamp < 720 ? 1 : -1) * size * 0.66;
       spotlight(ctx, lamp, h * 0.04, center, floor, size * 0.45, MEMBERS[figure.id].color, 1.4 * move * lights);
     }
-    const special = Math.max(lead && !coverage ? 1 - feature : 0, featured);
+    const special = Math.max(lead ? (1 - film) * (1 - feature) : 0, featured);
     if (special) {
       const lamp = [375, 617, 823, 1065][i];
       spotlight(ctx, w * lamp / 1440, h * 26 / 790, center, floor, size * 0.39, "#fff7da", power * 0.82 * special);
@@ -857,8 +868,15 @@ export function paintTourBand(
       pool(ctx, "#030413", lx, ly, 127, 23, 1);
       pool(ctx, "#030413", rx, ry, 147, 21, 1);
     }
-    drawMusician(ctx, atlas, figure, pose, motion, light);
-    if (drums) drumLogo(ctx, motion?.kick ?? 0, tint, lights);
+    if (waiting && lights) {
+      paintInShadow(ctx, waiting * Math.min(1, lights * 1.18), quality === "performance", layer => {
+        drawMusician(layer, atlas, figure, pose, motion, light);
+        if (drums) drumLogo(layer, motion?.kick ?? 0, tint, lights);
+      });
+    } else {
+      drawMusician(ctx, atlas, figure, pose, motion, light);
+      if (drums) drumLogo(ctx, motion?.kick ?? 0, tint, lights);
+    }
     if (solo && !lead) pool(ctx, "#060b1d", 384, 378, 510, 543, 0.54 * lights * (1 - Math.max(featured, Math.min(1, ovation))));
     if (special || chorus) {
       const amount = chorus ? power : power * special;

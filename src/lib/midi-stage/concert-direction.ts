@@ -1,6 +1,6 @@
 import { preceding } from "./concert-cues";
 import { songClock } from "./tempo-clock.ts";
-import type { Grade, Instrument, Song } from "./types";
+import type { Grade, Instrument, Note, Song } from "./types";
 
 export type Stroke = {
   time: number;
@@ -120,6 +120,26 @@ const wide: Shot = { zoom: 1, pivot: 0.5 };
 const order: Instrument[] = ["keys", "guitar", "drums", "bass"];
 const ease = (v: number) => v * v * (3 - 2 * v);
 
+// A sustained note can outlive many later attacks. Index the latest release
+// through each onset once per immutable score or practice slice, so a seek
+// into a gap needs only the same binary search as ordinary playback.
+const releases = new WeakMap<readonly Note[], Float64Array>();
+
+function latestRelease(notes: readonly Note[], index: number) {
+  let ends = releases.get(notes);
+  if (!ends) {
+    ends = new Float64Array(notes.length);
+    let latest = -Infinity;
+    for (let i = 0; i < notes.length; i++) {
+      const note = notes[i]!;
+      latest = Math.max(latest, note.time + note.duration);
+      ends[i] = latest;
+    }
+    releases.set(notes, ends);
+  }
+  return ends[index]!;
+}
+
 // Do not frame a silent instrument. Imported parts can have arbitrary IDs.
 function plays(song: Song, id: Instrument, start: number, end: number) {
   return song.parts.some(part => {
@@ -127,7 +147,9 @@ function plays(song: Song, id: Instrument, start: number, end: number) {
     const index = preceding(part.notes, start);
     const note = part.notes[index];
     const next = part.notes[index + 1];
-    return (note && note.time + note.duration > start) || (next && next.time < end);
+    if (next && next.time < end) return true;
+    if (note && note.time + note.duration > start) return true;
+    return index > 0 && latestRelease(part.notes, index - 1) > start;
   });
 }
 

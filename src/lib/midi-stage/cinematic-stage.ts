@@ -58,7 +58,7 @@ export function replayFrame(w: number, h: number, state: Scene) {
     const y = h * .135 - (floor - size * hairline[view]) * zoom;
     return { width, height, x, y, zoom, feature: lead, close: true };
   }
-  const coverage: Coverage | undefined = shot && state.t > 0
+  const coverage: Coverage | undefined = shot && state.t >= 0
     ? coverageAt(state.song, state.t, state.speed) : undefined;
   if (coverage?.kind === "duet") {
     const a = bandMark(width, height, coverage.from), b = bandMark(width, height, coverage.to);
@@ -82,5 +82,6 @@ export function replayFrame(w: number, h: number, state: Scene) {
   }
   // Keep both feet in frame. With a locked horizon it is the players
   // who supply the movement through a chorus or a held ending.
-  return { width, height, x: (w - width) / 2, y: 0, zoom: 1, feature: lead, close: false };
+  return { width, height, x: (w - width) / 2, y: 0, zoom: 1, feature: lead, close: false,
+    coverage: coverage?.opening ? coverage : undefined };
 }

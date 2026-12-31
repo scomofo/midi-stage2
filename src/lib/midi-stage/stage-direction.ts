@@ -1,11 +1,12 @@
 import { preceding } from "./concert-cues";
 import { concertPhrase } from "./concert-direction";
 import { exchanges } from "./stage-exchange";
+import { openingAt, openingHold } from "./stage-opening";
 import { songClock } from "./tempo-clock";
 import type { Instrument, Song } from "./types";
 
 export type Coverage =
-  | { kind: "ensemble" }
+  | { kind: "ensemble"; opening?: ReturnType<typeof openingAt> }
   | { kind: "portrait"; id: Instrument; progress: number }
   | { kind: "duet"; from: Instrument; to: Instrument; transfer: number };
 
@@ -35,8 +36,13 @@ function handoff(song: Song, boundary: number, speed: number) {
 /** The editor reads absolute chart time. No cut counter, timer or camera
  * history to invalidate when scrubbing a take or changing playback rate. */
 export function coverageAt(song: Song, t: number, speed: number): Coverage {
-  const phrase = concertPhrase(song, t, speed);
-  if (!phrase?.lead || t <= 0) return wide;
+  if (t < 0) return wide;
+  // An imported opening label may trail the first attack by a few ticks.
+  // Give the lead-in and the labelled passage one shared lighting plan.
+  const marker = song.sections[0]?.time ?? 0;
+  const startOfShow = marker > 0 && marker <= 1.5 ? marker : 0;
+  const phrase = concertPhrase(song, Math.max(t, startOfShow), speed);
+  if (!phrase?.lead) return wide;
   const clock = songClock(song);
   const closing = clock.timeAt(clock.beatAt(song.duration) - 4);
   if (t >= closing) return wide;
@@ -45,8 +51,12 @@ export function coverageAt(song: Song, t: number, speed: number): Coverage {
   // beat one. Do not start a handoff that the final wide would interrupt.
   const incoming = start + 2.1 * speed <= closing && handoff(song, start, speed);
   const outgoing = end + 2.1 * speed <= closing && handoff(song, end, speed);
-  const begin = Math.max(2.1 * speed, start + (incoming ? 2.1 * speed : 0));
   const finish = Math.min(closing, end - (outgoing ? 1.8 * speed : 0));
+  const hold = Math.abs(start - startOfShow) < 1e-6 ? openingHold(song, speed, finish) : undefined;
+  if (hold && t < hold.end) {
+    return { kind: "ensemble", opening: openingAt(hold.opening, t, speed, hold.end) };
+  }
+  const begin = Math.max(hold?.end ?? 2.1 * speed, start + (incoming ? 2.1 * speed : 0));
   const cue = t < begin ? incoming : t >= finish ? outgoing : undefined;
   if (cue) {
     if (Math.abs(seat[cue.from] - seat[cue.to]) !== 1) return wide;
@@ -66,6 +76,7 @@ export function coverageAt(song: Song, t: number, speed: number): Coverage {
 /** The same lighting cue drives the warm special, its falloff on the player
  * and the counterlight on their shoulders. Manual cameras stay neutral. */
 export function stageKey(shot: Coverage | undefined, id: Instrument) {
+  if (shot?.kind === "ensemble") return shot.opening?.[id].key ?? 0;
   if (shot?.kind === "portrait") return id === shot.id ? .94 : 0;
   if (shot?.kind !== "duet") return 0;
   if (id === shot.from) return 1 - .68 * shot.transfer;
