@@ -484,6 +484,12 @@ ride while the other plays the quiet snare at 1:14. Switch to Mira
 for the wide chords, then to Full band. Jules rocks back after playing
 two strings together. Sol bends his knees as the bass line drops.
 
+To see a musician respond to the audience, play a scored part with
+Tour scenery on. Land four consecutive, well-timed attacks to earn
+the crowd's claps. After the take, choose **Watch performance** and
+select your musician. During the middle two claps they look up,
+acknowledge the crowd and turn back to their instrument.
+
 ## How it works
 
 - Pick a song from the setlist and a lineup of 1–4 players on drums, keys,

@@ -180,13 +180,19 @@ A practice section starts with the same lighting cue as the full song.
   turns and the shoulders follow. The shoulders settle last. The turns
   follow song time and never trigger notes. A rhythm-only chart and a
   single active instrument have no partner cues.
-- **Head and torso rotation.** Each painted head has its own cheek,
-  brow and jaw measurements. The renderer projects the face through a
-  front view, caches the intermediate angles and uses the same curves
-  for the eyelids. Each torso pivots from the waist. The arm geometry
-  follows the new shoulder positions while the kit and keys stay put.
-  During an earned ovation the featured player looks toward the crowd
-  on the middle two claps. A duet takes priority over the crowd.
+- **Head and torso rotation.** The four front portraits in
+  `public/art/band/front-views.webp` were generated from the stage cast.
+  The sheet is 1254 pixels square, in the same order as the body atlas.
+  The two views share the cheek, temple and jaw measurements. The renderer
+  calculates one outline per angle and caches left and right turns separately
+  to keep hair parts, brows and highlights on the same side. If the extra
+  sheet cannot decode, the original head projection still works. Each torso
+  pivots from the waist. The arms follow the shoulders while the kit and
+  keys stay put.
+- **Acknowledging the audience.** During the middle two claps of an earned
+  ovation, the featured musician meets the audience's gaze. Each player
+  has a different tilt and nod. The smile follows the nod. Replay uses the
+  saved clap times. A duet takes priority over the crowd.
 - **Camera.** With Tour scenery on, Watch the house offers Highway,
   Full band and one camera per musician. Replay offers Director in place
   of Highway. Selecting a performer holds the shot through transitions.

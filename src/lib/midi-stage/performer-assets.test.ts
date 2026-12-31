@@ -70,3 +70,48 @@ test("network error, unavailable browser API and timeout settle without retries"
 test("each instrument maps to its own atlas quadrant", () => {
   assert.deepEqual(PERFORMER_CELLS, { keys: [0, 0], drums: [1, 0], guitar: [0, 1], bass: [1, 1] });
 });
+
+test("the body can draw while the shared front views finish decoding or fall back", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "Image");
+  try {
+    for (const mode of ["success", "missing", "wrong-size"]) {
+      // Each case starts with a fresh module-level image cache.
+      const url = new URL("./performer-assets.ts?" + mode, import.meta.url);
+      const { getPerformerAtlas, frontViews }: typeof import("./performer-assets") = await import(url.href);
+      const requests: HTMLImageElement[] = [];
+      class FakeImage {
+        naturalWidth = 1254;
+        naturalHeight = 1254;
+        async decode() {}
+        constructor() { requests.push(this as unknown as HTMLImageElement); }
+      }
+      Object.defineProperty(globalThis, "Image", { value: FakeImage, configurable: true });
+      assert.equal(frontViews(), null);
+      assert.equal(requests.length, 0);
+      const atlas = getPerformerAtlas();
+      assert.equal(getPerformerAtlas(), atlas);
+      assert.deepEqual(requests.map(img => img.src), [BAND_ATLAS_URL, "/art/band/front-views.webp"]);
+      const [body, portrait] = requests;
+      let ready = false;
+      void atlas.ready.then(() => { ready = true; });
+      body.onload?.call(body, new Event("load"));
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(atlas.image, body);
+      assert.equal(frontViews(), null);
+      assert.equal(ready, false);
+      if (mode === "missing") portrait.onerror?.call(portrait, new Event("error"));
+      else {
+        if (mode === "wrong-size") Object.assign(portrait, { naturalWidth: 1024, naturalHeight: 1024 });
+        portrait.onload?.call(portrait, new Event("load"));
+        assert.equal(frontViews(), null);
+      }
+      await atlas.ready;
+      assert.equal(atlas.image, body);
+      assert.equal(frontViews(), mode === "success" ? portrait : null);
+      assert.equal(requests.length, 2);
+    }
+  } finally {
+    if (original) Object.defineProperty(globalThis, "Image", original);
+    else Reflect.deleteProperty(globalThis, "Image");
+  }
+});

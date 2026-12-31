@@ -1,4 +1,6 @@
 import type { Instrument } from "./types";
+import { frontViews } from "./performer-assets";
+import { faceSize, frontPixels, projectSection } from "./front-portrait";
 
 // Artist-space sections perpendicular to each head's inclined axis.
 // Each measures the near temple, nose ridge and far cheek in the source
@@ -49,8 +51,8 @@ export function headOrientation(id: Instrument, turn: number) {
   };
 }
 
-const radius = 86;
-const span = 2 * radius;
+const radius = faceSize / 2;
+const span = faceSize;
 const steps = 16;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 
@@ -114,9 +116,14 @@ function capture(model: Head, cut: Path2D, texture: CanvasPattern) {
 type Rig = NonNullable<ReturnType<typeof capture>>;
 const cache = new WeakMap<CanvasPattern, Rig | null>();
 
-function project(model: Head, rig: Rig, index: number) {
-  const previous = rig.views.get(index);
+function project(id: Instrument, model: Head, rig: Rig, index: number, mirror: boolean) {
+  const front = frontViews();
+  // Separate keys for the original fallback and both signed views.
+  // Never reflect the painted hair part or exchange the two eyebrows.
+  const key = front ? steps + 1 + (mirror ? steps : 0) + index : index;
+  const previous = rig.views.get(key);
   if (previous) return previous;
+  const face = front ? frontPixels(id, front) : undefined;
   const image = surface();
   const ctx = image.getContext("2d");
   if (!ctx) return;
@@ -132,6 +139,11 @@ function project(model: Head, rig: Rig, index: number) {
     let first = 0, last = span - 1;
     while (first < last && src[base+4*first+3] < 45) first++;
     while (first < last && src[base+4*last+3] < 45) last--;
+    if (face) {
+      projectSection(dst, src, face, base, first, last, { near, ridge, far, width },
+        y, sin, index / steps, mirror);
+      continue;
+    }
     if (first >= last) continue;
     const l = first - radius, r = last + 1 - radius;
     const cap = Math.min(1, Math.max(0, (-y - 5) / (model === heads.bass ? 14 : 24)));
@@ -180,7 +192,7 @@ function project(model: Head, rig: Rig, index: number) {
     }
   }
   ctx.putImageData(frame, 0, 0);
-  rig.views.set(index, image);
+  rig.views.set(key, image);
   return image;
 }
 
@@ -196,7 +208,7 @@ export function orientHead(ctx: CanvasRenderingContext2D, id: Instrument, cut: P
   if (index < steps) {
     if (!cache.has(texture)) cache.set(texture, capture(model, cut, texture) ?? null);
     const rig = cache.get(texture);
-    const pose = rig && project(model, rig, index);
+    const pose = rig && project(id, model, rig, index, facing < 0);
     if (pose) {
       ctx.drawImage(pose, -radius, -radius);
       return true;

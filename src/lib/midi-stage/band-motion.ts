@@ -5,6 +5,7 @@ import type { Strike } from "./concert-direction";
 import { clamp, lowerBound } from "./engine";
 import { PlayingBody } from "./playing-body";
 import { phraseLead } from "./phrasing";
+import { acknowledge } from "./front-portrait";
 import { DrumPerformance, drumLead } from "./drum-performance";
 import { PlayingHand } from "./playing-hand";
 import { exchangeAt } from "./stage-exchange";
@@ -384,18 +385,19 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const dip = (move?.dip ?? 0) + pose.dip * free;
   const shift = clamp(rhythm.shift * drive + (strings ? 19 * bend : 0), -30, 30) + (move?.shift ?? 0);
   const sink = rhythm.sink * drive;
-  const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn), -4, 7);
+  const thanks = claps ? acknowledge(id, state.t, claps, audience * free) : null;
+  const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn) + (thanks?.drop ?? 0), -4, 7);
   const chest = rhythm.chest * drive;
   // The same dip into a note rotates in the opposite direction when
   // the musician is facing left. Keep roll out of the front view.
-  const nod = (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
+  const nod = (thanks?.roll ?? 0) + (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
     + (response.nod + pose.nod + (exchange?.nod ?? 0)) * free + (move?.nod ?? 0), -0.41, 0.35);
   // A signature temporarily takes precedence over a charted exchange.
   const attention = free * (1 - audience) * (1 - Math.abs(exchange?.look ?? 0));
   const portrait = live ? {
     time: beat * 60 / clamp(state.song.bpm, 70, 170), beat,
     look: (exchange?.look ?? 0) * (1 - audience) * free + glance * (move?.light ?? 0),
-    audience: audience * free,
+    audience: audience * free, thanks,
     focus: rhythm.focus * attention,
     gaze: rhythm.gaze * attention,
     exhale: rhythm.exhale * attention,

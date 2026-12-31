@@ -22,6 +22,7 @@
 | 15 | Soundcheck. Shoulder movement, facial expression, cues between musicians and selectable cameras | Implemented for desktop, musician feedback pending |
 | 16 | In Concert. Head turns, torso rotation and a look toward the audience | Implemented for desktop, musician feedback pending |
 | 17 | In the Pocket. Individual phrasing, connected drum strokes and hand choice during ride patterns | Implemented for desktop, musician feedback pending |
+| 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -293,3 +294,17 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   Record any implausible sticking, distracting movement or apparent
   missed contact, along with the time and camera. Keep those observations
   separate from the automated contact checks.
+
+## 18. Close Up
+
+- Compare with In the Pocket at `6a37503`. Play Copper Wire on Expert
+  drums with Tour scenery on. Earn the claps going into Double Time.
+  In Watch performance, select Dex and scrub the turn at 1:11. Check
+  the curls, eye contact and chin against the collar. The exact response
+  time depends on the scored notes. Repeat with each instrument.
+- In Watch the house, follow the handoff between Mira and Dex at
+  1:29. Check both directions for a second outline, gaps under the jaw
+  or an abrupt change of lighting. Pause and return to the same frame.
+- Repeat with reduced motion, then block the front sheet and reload.
+  The still poses and original projection should each remain usable.
+  Ask a viewer to identify the same musician from the front and side.

@@ -1,5 +1,7 @@
 import type { Instrument } from "./types";
 import { orientHead, turnedEyes } from "./head-turn";
+import { frontViews } from "./performer-assets";
+import { frontWeight, paintResponse, type acknowledge } from "./front-portrait";
 
 export type PortraitMotion = {
   time: number;
@@ -7,6 +9,7 @@ export type PortraitMotion = {
   look: number;
   expression: number;
   audience?: number;
+  thanks?: ReturnType<typeof acknowledge>;
   focus?: number;
   gaze?: number;
   exhale?: number;
@@ -201,6 +204,10 @@ export function paintPortrait(ctx: Context, id: Instrument, head: Path2D, textur
       ? { ...motion, look: -motion.look, gaze: -(motion.gaze ?? 0), lag: -motion.lag } : motion;
     if (turned) {
       const pose = expressionAt(id, local);
+      if (frontViews()) {
+        if (turn === -.5 && motion.thanks) paintResponse(ctx, id, motion.thanks);
+        ctx.globalAlpha *= 1 - frontWeight(1 + 2 * turn);
+      }
       if (pose.open > .06) eyesAt(ctx, turnedEyes(id, turn, faces[id].eyes[0]), pose);
     } else paintFace(ctx, id, head, local);
     ctx.restore();
