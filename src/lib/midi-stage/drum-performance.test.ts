@@ -15,10 +15,10 @@ function play(age: number, pitches: number[], strength = 1, lean = 0, count = 1,
 
 // Forward-transform the painted grip and tip into the stationary kit's plane.
 function tip(arms: Arms, hand: 0 | 1, lean = 0, chest = 0) {
-  const { ex, ey, gx, gy } = drumPivots[hand];
-  const { x, y, bend, angle, length } = arms[hand];
-  const gripX = x + ex + (gx - ex) * Math.cos(bend) - (gy - ey) * Math.sin(bend);
-  const gripY = y + ey + (gx - ex) * Math.sin(bend) + (gy - ey) * Math.cos(bend);
+  const { ex, ey } = drumPivots[hand];
+  const { x, y, dx: reachX, dy: reachY, angle, length } = arms[hand];
+  const gripX = x + ex + reachX;
+  const gripY = y + ey + reachY;
   const dx = gripX + length * Math.cos(angle) - 386;
   const dy = gripY + length * Math.sin(angle) - 411;
   return {
@@ -134,6 +134,27 @@ describe("Dex's sticks", () => {
     }
   });
 
+  it("bends the elbow ahead of the stick on repeated hat and ride accents", () => {
+    for (const [pitch, hand] of [[42, 0], [51, 1]] as const) {
+      const { sx, sy, ex, ey } = drumPivots[hand];
+      const at = (time: number) => {
+        const drums = new DrumPerformance();
+        // Identical note variation isolates motion between the two contacts.
+        for (const t of [0, .25]) drums.note(time - t, pitch, 1, 1, 1);
+        const a = drums.pose(0, 0)[hand];
+        const x = sx + a.shoulderX - ex - a.x, y = sy + a.shoulderY - ey - a.y;
+        const opening = Math.acos((x * a.dx + y * a.dy) / (Math.hypot(x, y) * a.span));
+        return { opening, roll: a.roll, angle: a.angle };
+      };
+      const contact = at(0), rebound = at(.125);
+      assert.ok(contact.opening - rebound.opening > .15);
+      assert.ok(Math.abs(contact.roll - rebound.roll) > .065);
+      assert.ok(Math.abs(at(.1).roll - contact.roll) > Math.abs(at(.15).roll - contact.roll));
+      assert.ok(Math.abs(at(.1).angle - contact.angle) < Math.abs(at(.15).angle - contact.angle));
+      assert.deepEqual(at(.25), contact);
+    }
+  });
+
   it("holds the outside arm steady on soft ride taps", () => {
     const poses = Array.from({ length: 51 }, (_, frame) => {
       const drums = new DrumPerformance();
@@ -188,6 +209,18 @@ describe("Dex's sticks", () => {
     for (let i = 0; i <= 100; i++) {
       const ride = tip(at(i * 2 * gap / 100), 1);
       assert.ok(ride.x > 610 && ride.y <= 323.001);
+    }
+  });
+
+  it("keeps the free hand inside after the floor tom as the ride takes over", () => {
+    for (let ms = 200; ms < 650; ms += 5) {
+      const drums = new DrumPerformance();
+      const t = ms / 1000;
+      drums.note(t, 41, 1, 1, .95);
+      drums.note(t - .28, 49, 2, 1, 1);
+      drums.note(t - .55, 51, 3, 1, .85);
+      const arms = drums.pose(0, 0);
+      assert.ok(arms[0].dx > 0 && tip(arms, 0).x > 290, `returned toward hat at ${ms} ms`);
     }
   });
 

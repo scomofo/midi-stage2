@@ -1,40 +1,40 @@
 import { activeTorso, jointOffset, type TorsoTurn } from "./torso-turn";
 
-// Shoulder, elbow and grip landmarks in the 768px atlas cell. The same
+// Shoulder and elbow landmarks in the 768px atlas cell. The same
 // chain drives both the moving sleeve and the stick's contact solve.
 export const drumPivots = [
-  { sx: 307, sy: 288, ex: 255, ey: 332, gx: 248, gy: 281 },
-  { sx: 445, sy: 288, ex: 489, ey: 345, gx: 526, gy: 285 },
+  { sx: 307, sy: 288, ex: 255, ey: 332 },
+  { sx: 445, sy: 288, ex: 489, ey: 345 },
 ] as const;
 
 type Hand = 0 | 1;
-type Arm = ReturnType<typeof upperArm> & { bend: number; angle: number; length: number };
+type Arm = ReturnType<typeof upperArm> & { bend: number; span: number; angle: number; length: number };
 type Hit = { age: number; voice: Voice; power: number; offset: number; force: number };
 type Window = { last?: Hit; next?: Hit };
 
-// Elbow rotation at contact, arm lift, wrist lift and lead time vary
-// with the surface. The cymbals yield under the tip on impact.
+// Rake is the forearm's angle off the elbow-to-target ray at impact.
+// The forearm lifts before the stick. Both are in the torso frame.
 const kit = {
-  hat:   { hand: 0, x: 144, y: 310, bend: -0.14, lift: 0.59, arc: 1.49, lead: 0.225 },
-  floor: { hand: 0, x: 249, y: 440, bend: -1.65, lift: 0.85, arc: 1.08, lead: 0.29 },
-  inside: { hand: 0, x: 408, y: 434, bend: 2.31, lift: -0.98, arc: -0.96, lead: 0.32 },
-  snare: { hand: 1, x: 435, y: 433, bend: -1.91, lift: 0.78, arc: 1.63, lead: 0.25 },
-  tom:   { hand: 1, x: 485, y: 373, bend: -1.94, lift: 0.30, arc: 1.24, lead: 0.26 },
-  ride:  { hand: 1, x: 643, y: 315, bend:  0.4, lift: -0.32, arc: -0.91, lead: 0.32 },
-  crash: { hand: 1, x: 651, y: 315, bend:  0.48, lift: -0.51, arc: -1.3, lead: 0.32 },
+  hat:    { hand: 0, x: 144, y: 310, rake:  .46, lift:  .54, arc:  1.26, lead: .225 },
+  floor:  { hand: 0, x: 249, y: 440, rake: -.66, lift: -.61, arc: -1.46, lead: .29 },
+  inside: { hand: 0, x: 408, y: 434, rake: -.35, lift: -.58, arc: -1.08, lead: .32 },
+  snare:  { hand: 1, x: 435, y: 433, rake:  .39, lift:  .69, arc:  1.62, lead: .25 },
+  tom:    { hand: 1, x: 485, y: 373, rake:  .51, lift:  .24, arc:  1.72, lead: .26 },
+  ride:   { hand: 1, x: 643, y: 315, rake: -.36, lift: -.39, arc:  -.97, lead: .32 },
+  crash:  { hand: 1, x: 651, y: 315, rake: -.39, lift: -.56, arc: -1.38, lead: .32 },
 } as const;
 type Voice = keyof typeof kit;
 export const drumLead = kit.crash.lead;
 
 // Where to carry the shoulder and how much to open the upper arm at
-// contact. The left arm reaches across for the snare during ride patterns.
+// contact. The screen-left arm reaches across for the snare during ride patterns.
 const reaches = {
-  hat:    { x: -1, y:  0, roll:  0.02, effort: 0.53 },
-  floor:  { x:  4, y:  3, roll: -0.16, effort: 0.95 },
+  hat:    { x: -1, y:  0, roll: -0.16, effort: 0.93 },
+  floor:  { x:  4, y:  3, roll:  0.01, effort: 0.95 },
   inside: { x:  7, y:  3, roll: -0.25, effort: 0.87 },
-  snare:  { x: -4, y:  1, roll:  0.09, effort: 0.95 },
-  tom:    { x: 11, y:  4, roll: -0.39, effort: 0.84 },
-  ride:   { x:  3, y: -1, roll: -0.06, effort: 0.41 },
+  snare:  { x:  0, y:  1, roll: -0.12, effort: 0.95 },
+  tom:    { x:  9, y: -9, roll: -0.56, effort: 0.66 },
+  ride:   { x:  3, y: -1, roll:  0.07, effort: 0.41 },
   crash:  { x:  5, y: -1, roll: -0.11, effort: 1.15 },
 } satisfies Record<Voice, { x: number; y: number; roll: number; effort: number }>;
 
@@ -64,18 +64,22 @@ function ease(t: number) {
 }
 
 function mix(hand: Hand, a: Arm, b: Arm, weight: number): Arm {
-  // On a long transfer the tip sweeps toward the audience. Its projected
-  // length shortens as it clears the intervening rack tom.
+  if (weight === 0) return a;
+  if (weight === 1) return b;
+  // The arm and stick shorten in projection on a long sweep toward the
+  // audience. Tuck the elbow in before opening onto the new target.
   const depth = ease((Math.abs(b.angle - a.angle) - 1.2) / 1.4) * 4 * weight * (1 - weight);
+  const lead = .06 * (a.bend - b.bend) * depth * (2 * weight - 1);
   return {
     // Keep the elbow on the shoulder arc between targets.
     ...upperArm(hand,
       a.shoulderX + (b.shoulderX - a.shoulderX) * weight,
       a.shoulderY + (b.shoulderY - a.shoulderY) * weight,
-      a.roll + (b.roll - a.roll) * weight),
+      a.roll + (b.roll - a.roll) * weight + lead),
     bend: a.bend + (b.bend - a.bend) * weight,
+    span: (a.span + (b.span - a.span) * weight) * (1 - .18 * depth),
     angle: a.angle + (b.angle - a.angle) * weight,
-    length: (a.length + (b.length - a.length) * weight) * (1 - (hand ? .71 : .49) * depth),
+    length: (a.length + (b.length - a.length) * weight) * (1 - .34 * depth),
   };
 }
 
@@ -84,24 +88,24 @@ function mix(hand: Hand, a: Arm, b: Arm, weight: number): Arm {
 // independent of the elbow. Stay on one side of the wrap for each hand.
 function strike(hit: Hit, lean: number, chest: number, contact: ReturnType<typeof upperArm>) {
   const drum = kit[hit.voice];
-  const { ex, ey, gx, gy } = drumPivots[drum.hand];
+  const { ex, ey } = drumPivots[drum.hand];
   const { x, y } = contact;
-  const bend = drum.bend + 0.075 * hit.offset;
   const hat = hit.voice === "hat";
   const crash = hit.voice === "crash" || hit.voice === "ride";
   const tx = drum.x - 386 + hit.offset * 3 + (hat ? -3 : crash ? 1 : 0) * hit.force;
   const ty = drum.y - 411 - chest + (hat ? 1 + 7 * hit.force : crash ? 5 + 3 * hit.force : 0);
-  const dx = 386 + tx * Math.cos(lean) + ty * Math.sin(lean)
-    - ex - x - (gx - ex) * Math.cos(bend) + (gy - ey) * Math.sin(bend);
-  const dy = 411 + ty * Math.cos(lean) - tx * Math.sin(lean)
-    - ey - y - (gx - ex) * Math.sin(bend) - (gy - ey) * Math.cos(bend);
-  // Carry the bead up and over on a transfer. Both hands must stay
-  // on the same angular branch from the snare out to their own cymbal,
-  // otherwise the shaft takes a shortcut back across the elbow.
-  const angle = hit.voice === "inside" ? Math.atan2(dy, dx)
-    : drum.hand === 0 ? Math.atan2(-dy, -dx) - Math.PI
-    : crash ? Math.atan2(dy, dx) + 2 * Math.PI : Math.atan2(dy, dx);
-  return { bend, angle, length: Math.hypot(dx, dy) };
+  const dx = 386 + tx * Math.cos(lean) + ty * Math.sin(lean) - ex - x;
+  const dy = 411 + ty * Math.cos(lean) - tx * Math.sin(lean) - ey - y;
+  // Project the reach towards the camera on the closer drums. Leave
+  // room for the shaft beyond the hand, even at the top of the rack.
+  const distance = Math.hypot(dx, dy);
+  const span = Math.min(74, Math.max(38, distance * (hat ? .405 : .46)));
+  // Keep the angular branch continuous through vertical on the way to
+  // either cymbal. Solve the remaining shaft in the target's frame.
+  const aim = hat ? Math.atan2(-dy, -dx) - Math.PI : Math.atan2(dy, dx) + (crash ? 2 * Math.PI : 0);
+  const rake = drum.rake + .047 * hit.offset;
+  const along = distance - span * Math.cos(rake), across = -span * Math.sin(rake);
+  return { bend: aim + rake, span, angle: aim + Math.atan2(across, along), length: Math.hypot(along, across) };
 }
 
 function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: { x: number; y: number }): Arm {
@@ -109,7 +113,7 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   const drum = kit[voice];
   const reach = reaches[voice];
   const side = drum.hand ? 1 : -1;
-  const height = 0.32 + 0.68 * power + 0.12 * feature;
+  const height = 0.26 + 0.74 * power + 0.12 * feature;
   const weight = reach.effort * power ** 2 * (1 + 0.18 * feature);
   const duration = 0.092 + power * 0.042;
   // The elbow leads on the way up and starts down first. Accelerate the
@@ -133,7 +137,7 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   const carry = weight * (age < 0 ? 0 : bounce(0.114));
   const sx = reach.x + offset * power * 1.6;
   const sy = reach.y + weight * 2;
-  const roll = reach.roll + 0.022 * offset * power;
+  const roll = reach.roll + 0.032 * offset * power;
   const contact = upperArm(drum.hand, sx + shift.x, sy + shift.y, roll);
   const shoulder = upperArm(drum.hand,
     sx + side * (3 * lift - 4 * carry),
@@ -142,7 +146,7 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
   const arm = (0.1 + 0.9 * power) * (age < 0 ? windup(duration * 1.31) : 0.66 * bounce(duration * 1.12));
   const wrist = height * (age < 0 ? windup(duration * 0.85) : 0.73 * bounce(duration * 0.65));
   const pose = strike(hit, lean, chest, contact);
-  return { ...shoulder, bend: pose.bend + drum.lift * arm, angle: pose.angle + drum.arc * wrist, length: pose.length };
+  return { ...shoulder, span: pose.span, bend: pose.bend + drum.lift * arm, angle: pose.angle + drum.arc * wrist, length: pose.length };
 }
 
 // Use the rebound itself to prepare a second tap on the same surface.
@@ -164,10 +168,14 @@ function doubleStroke(last: Hit, next: Hit, lean: number, feature: number, chest
   const elbow = effort * (.11 + .38 * space) * arch ** 2 * (1.36 - .72 * t);
   arm.angle += drum.arc * wrist;
   arm.bend += drum.lift * elbow;
-  // The snare stick passes through vertical on the way up. Pick the
-  // grip up with it so that the tip clears the skin on a short double.
-  if (last.voice === "snare") arm.bend += .135 * arch;
-  return arm;
+  // Pick the grip up with the bead to clear the skin on a short double.
+  if (last.voice === "snare") arm.bend += .085 * arch;
+  // Fold the elbow as the hand rebounds, then lead the next downstroke.
+  // A cymbal reach draws back toward the ribs. On the inside drums the
+  // upper arm floats out instead. Quiet taps stay mostly in the hand.
+  const fold = effort ** 2 * (.065 + .112 * space) * arch ** 2 * (1.72 - 1.44 * t);
+  const roll = arm.roll - Math.sign(drum.lift) * fold;
+  return { ...arm, ...upperArm(drum.hand, arm.shoulderX, arm.shoulderY, roll) };
 }
 
 function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number, turn?: TorsoTurn): Arm {
@@ -177,15 +185,15 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   // Hover over the hat and snare between phrases. Short gaps flow from
   // the previous rebound straight into the next stroke without resetting.
   const ready: Arm = hand
-    ? { ...upperArm(hand, -3, 1, 0.07), bend: -1.78, angle: 2.19, length: 107 }
-    : { ...upperArm(hand, 0, 0, 0), bend: 0.24, angle: -3.11, length: 107 };
+    ? { ...upperArm(hand, -3, 1, 0.02), bend: 2.97, span: 55, angle: 2.42, length: 75 }
+    : { ...upperArm(hand, 0, 0, -.14), bend: -2.37, span: 61, angle: -2.84, length: 81 };
   let pose = ready;
   // During a ride pattern the free hand stays over the snare. Avoid
   // crossing the entire kit between adjacent cymbal taps.
   if (ride) {
     const overRide = hand
-      ? { ...upperArm(hand, 3, -1, -0.06), bend: 0.29, angle: 2 * Math.PI - 0.3, length: 103 }
-      : { ...upperArm(hand, 6, 2, -0.18), bend: 1.69, angle: 0.423, length: 110 };
+      ? { ...upperArm(hand, 3, -1, 0.05), span: 70, bend: 5.64, angle: 2 * Math.PI - 0.3, length: 103 }
+      : { ...upperArm(hand, 6, 2, -0.23), span: 72, bend: .06, angle: 0.423, length: 110 };
     pose = mix(hand, pose, overRide, ride);
   }
   if (last) {
@@ -206,8 +214,8 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   if (cross) {
     // The band book and stage share the same crossed-stick salute.
     const salute = hand
-      ? { ...upperArm(hand, -5, -7, 0.03), bend: -1.28, angle: -2.66 + 2 * Math.PI, length: 107 }
-      : { ...upperArm(hand, 5, -6, -0.04), bend: 1.18, angle: -0.42, length: 107 };
+      ? { ...upperArm(hand, -5, -7, 0.03), span: 70, bend: 3.98, angle: -2.66 + 2 * Math.PI, length: 107 }
+      : { ...upperArm(hand, 5, -6, -0.04), span: 52, bend: -.53, angle: -0.42, length: 107 };
     // Gather the sticks before the flourish, even mid-ride.
     pose = mix(hand, mix(hand, pose, ready, ease(cross * 3)), salute, cross);
   }
@@ -239,16 +247,15 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
   };
   const spring = release(.006, .051);
   const trail = release(.021, .068);
-  const { ex, ey, gx, gy } = drumPivots[hand];
-  const line = Math.atan2(gy - ey, gx - ex) + arm.bend;
+  const { ex, ey } = drumPivots[hand];
+  const line = arm.bend;
   // Keep the back of the hand in line with the ulna. The bead can
   // travel through a large arc while the shaft rocks at the pinch.
   // Resolve a small amount of the strike and rebound across the arm.
   const across = Math.sin(arm.angle - line);
-  const flex = across * (.092 + .034 * pinch) + (hand ? -1 : 1) * .04 * spring;
+  const flex = across * (.065 + .028 * pinch) + (hand ? -1 : 1) * .024 * spring;
   const palm = line + flex;
-  const dx = (gx - ex) * Math.cos(arm.bend) - (gy - ey) * Math.sin(arm.bend);
-  const dy = (gy - ey) * Math.cos(arm.bend) + (gx - ex) * Math.sin(arm.bend);
+  const dx = arm.span * Math.cos(line), dy = arm.span * Math.sin(line);
   // When the returning stick points towards the camera, project its
   // length into the foreground before it passes the cheek. Ease in
   // along the closest point of the shaft, away from contact with the kit.
@@ -256,14 +263,14 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
   const vx = Math.cos(arm.angle), vy = Math.sin(arm.angle);
   const u = Math.max(0, Math.min(arm.length, -hx * vx - hy * vy));
   const clearance = Math.hypot(hx + u * vx, hy + u * vy);
-  const reach = Math.max(25, Math.hypot(hx, hy) - 58);
+  const reach = Math.max(28, Math.hypot(hx, hy) - 58);
   if (clearance < 84 && reach < arm.length) {
     arm.length -= (arm.length - reach) * ease((84 - clearance) / 34);
   }
   const wx = dx - 19 * Math.cos(palm), wy = dy - 19 * Math.sin(palm);
   // Use the outward reach to turn the knuckles away from camera.
   // A stick bouncing over the same drum must not flip the grip.
-  const outside = ease(.65 + (hand ? 1 : -1) * .68 * dx / Math.hypot(dx, dy));
+  const outside = ease(.65 + (hand ? 1 : -1) * .68 * Math.cos(line));
   return { ...arm, outside, pinch, spring, trail, palm, dx, dy, wx, wy };
 }
 
@@ -300,8 +307,11 @@ export class DrumPerformance {
   pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0) {
     const hands: [Window, Window] = [{}, {}];
     let ride = 0;
+    let floor = Infinity, hat = Infinity;
     for (const hit of this.hits) {
       const { age, voice } = hit;
+      if (voice === "floor" && age >= 0) floor = Math.min(floor, age);
+      if (voice === "hat" && age >= 0) hat = Math.min(hat, age);
       const share = voice === "snare" && insideSnare(this.hits, age);
       if (voice === "ride" || (voice === "crash" && this.hits.some(h => h.age === age && h.voice === "snare"))) {
         // Once the fill begins, come to rest over the snare without a
@@ -323,9 +333,13 @@ export class DrumPerformance {
         (current.age === age && current.voice !== "ride" && current.voice !== "hat"))) continue;
       hand[side] = share ? { ...hit, voice: "inside" } : hit;
     }
+    // After the low tom, let the inside hand float over the snare.
+    // Otherwise it retraces the whole arc to the hat and back again
+    // as the ride enters the look-ahead. A new hat tap ends the hold.
+    const inside = floor < hat ? Math.max(ride, 1 - ease((floor - .46) / .48)) : ride;
     const turn = activeTorso("drums", twist);
     const pose = (hand: Hand) => grip(hand,
-      sample(hand, hands[hand], lean, feature, cross, ride, chest, turn), hands[hand], cross);
+      sample(hand, hands[hand], lean, feature, cross, hand ? ride : inside, chest, turn), hands[hand], cross);
     return [pose(0), pose(1)] as const;
   }
 }

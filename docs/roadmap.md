@@ -377,15 +377,6 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   and open hat by sight. Record human feedback separately from the
   automated checks for contact, mirrored hands and camera framing.
 
-### Next time we review Dex
-
-The player still sees an upside-down stick and elbows that look locked.
-Keep the grip revision at `7ad94a7` as a comparison. Start with the whole
-arm in the full kit view. Follow the bead and butt through the thumb and
-index at pickup, contact and rebound. Check whether the upper arm leads
-the reach and whether the elbow bends and recovers between drums. Compare
-both arms at normal speed before changing individual fingers again.
-
 ## 22. Custom practice loops
 
 - In Studio, try **Custom loop** on a familiar song. Set A and B around
@@ -403,3 +394,22 @@ both arms at normal speed before changing individual fingers again.
 - Reload Studio and continue the rehearsal. Check the same range and
   lineup return before pressing Start. Compare with a different range
   on the same song to check that tempo goals stay separate.
+
+## 23. Dex’s grip and elbow motion
+
+The old reach put Dex’s hand past the rack tom in the front view. That
+made the stick point back toward his wrist. The new stroke starts from
+the distance between the elbow and the drum. The projected forearm
+shortens as Dex reaches toward the audience. On repeated accents the
+elbow bends and starts to open before the stick finishes rising.
+
+- Compare against `146862a` in Copper Wire on Expert. Choose Watch the
+  house and Dex · Drums. Watch 1:09–1:13 at full speed first. Follow
+  Dex’s left hand on screen right from the snare to the tom, then up
+  to the crash. Does the long end leave the grip beside his index finger?
+- Replay the fill slowly. Watch the other hand leave the floor tom and
+  settle over the snare. Check the elbow on the next few ride taps and
+  compare it with the quieter hi-hat strokes at the start of the song.
+- Check the same movements from Dex · Full kit. The contact and joint
+  tests catch a backward shaft or a rigid elbow. Keep the visual review
+  open until a player has judged how the strokes feel in motion.

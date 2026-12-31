@@ -29,10 +29,11 @@ describe("the stick fulcrum", () => {
       [42, 38, 48, 41, 49, 51].forEach((pitch, i) => drums.note(ms / 1000 - i * .135, pitch, i, 1, .95));
       const arms = drums.pose(.06, 1, 0, 10, -.9);
       arms.forEach((a, i) => {
-        const { ex, ey, gx, gy } = drumPivots[i];
         const x = a.wx + 19 * Math.cos(a.palm), y = a.wy + 19 * Math.sin(a.palm);
         assert.ok(Math.abs(x - a.dx) < 1e-8 && Math.abs(y - a.dy) < 1e-8);
-        assert.ok(Math.abs(Math.hypot(x, y) - Math.hypot(gx - ex, gy - ey)) < 1e-8);
+        // The palm stays rigid as the projected forearm shortens on the rack.
+        assert.ok(a.span > 30 && a.span <= 74);
+        assert.ok(Math.abs(Math.hypot(x, y) - a.span) < 1e-8);
         assert.ok(Math.abs(wristBend(a)) < 13, `hand ${i} folded at ${ms} ms`);
         assert.ok(a.pinch >= 0 && a.pinch <= 1 && a.trail >= 0 && a.trail <= 1);
       });
@@ -66,8 +67,23 @@ describe("the stick fulcrum", () => {
         drums.note(ms / 1000 - i * .14, pitch, i + 1, 1, .88));
       for (const a of drums.pose(.04, 1, 0, 5, -.35)) {
         const pointing = Math.cos(a.angle - Math.atan2(a.dy, a.dx));
-        assert.ok(pointing > -.85, `stick folded back at ${ms} ms`);
+        assert.ok(pointing > 0 && Math.cos(a.angle - a.palm) > 0, `stick folded back at ${ms} ms`);
         assert.ok(a.length > 18, `bead disappeared inside fist at ${ms} ms`);
+      }
+    }
+  });
+
+  it("keeps the bead beyond the index finger at every surface through a torso turn", () => {
+    for (const lean of [-.075, 0, .075]) for (const twist of [-1, 0, 1]) {
+      for (const pitches of [[42, 38], [41, 48], [38, 51], [38, 49]]) {
+        for (let count = 0; count < 8; count++) {
+          const drums = new DrumPerformance();
+          for (const pitch of pitches) drums.note(0, pitch, count, 1, 1);
+          for (const a of drums.pose(lean, 1, 0, 15, twist)) {
+            const forward = a.length * Math.cos(a.angle - a.palm);
+            assert.ok(forward > 0 && a.length > 24, `reversed or hidden bead on ${pitches}`);
+          }
+        }
       }
     }
   });
