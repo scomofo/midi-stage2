@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { acknowledge, faceSize, frontWeight, projectSection } from "./front-portrait.ts";
+import { acknowledge, eyeDrop, faceSize, frontWeight, projectSection } from "./front-portrait.ts";
 import { INSTRUMENTS } from "./types.ts";
 
 describe("front portraits", () => {
@@ -41,6 +41,29 @@ describe("front portraits", () => {
         assert.equal(frontWeight(yaw), frontWeight(-yaw));
         assert.deepEqual(row(yaw, left), result);
       }
+    }
+  });
+
+  it("keeps a single lash line through the drummer's three-quarter turn", () => {
+    const n = faceSize, stride = n * 4;
+    function lid(y: number) {
+      const data = new Uint8ClampedArray(n * stride).fill(255);
+      const off = (n / 2 + y) * stride;
+      for (let x = off; x < off + stride; x += 4) data[x] = data[x+1] = data[x+2] = 0;
+      return data;
+    }
+    const front = lid(7), profile = lid(7 + eyeDrop.drums);
+    for (const yaw of [8 / 16, 9 / 16, 10 / 16]) {
+      const out = new Uint8ClampedArray(n * stride);
+      const lines = [];
+      for (let y = 2; y < 19; y++) {
+        const base = (n / 2 + y) * stride;
+        projectSection(out, profile, front, base, 0, n - 1, cheek, y + .5,
+          Math.sin(yaw * 1.13) / Math.sin(1.13), yaw, false, eyeDrop.drums);
+        if (out[base + n * 2] < 190) lines.push(y);
+      }
+      assert.ok(lines.length && lines[lines.length - 1] - lines[0] <= 1);
+      assert.ok(Math.abs(lines[0] - (7 + eyeDrop.drums * (1 - frontWeight(yaw)))) < 1.5);
     }
   });
 

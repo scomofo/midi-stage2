@@ -1,6 +1,6 @@
 import type { Instrument } from "./types";
 import { frontViews } from "./performer-assets";
-import { faceSize, frontPixels, projectSection } from "./front-portrait";
+import { eyeDrop, faceSize, frontPixels, projectSection } from "./front-portrait";
 
 // Artist-space sections perpendicular to each head's inclined axis.
 // Each measures the near temple, nose ridge and far cheek in the source
@@ -141,7 +141,7 @@ function project(id: Instrument, model: Head, rig: Rig, index: number, mirror: b
     while (first < last && src[base+4*last+3] < 45) last--;
     if (face) {
       projectSection(dst, src, face, base, first, last, { near, ridge, far, width },
-        y, sin, index / steps, mirror);
+        y, sin, index / steps, mirror, eyeDrop[id]);
       continue;
     }
     if (first >= last) continue;

@@ -101,17 +101,33 @@ export function paintResponse(ctx: CanvasRenderingContext2D, id: Instrument,
 type Slice = { near: number; ridge: number; far: number; width: number };
 const interpolate = (a: number, b: number, t: number) => a + (b - a) * t;
 
+// Vertical distance in registered pixels between each pair of eyelines.
+// Carry the brow and lashes together, tapering to zero at crown and lips.
+export const eyeDrop = { drums: 7, keys: 2, guitar: 2, bass: 4 };
+
+function sample(data: Uint8ClampedArray, pixel: number, dx: number, dy: number) {
+  const top = interpolate(data[pixel], data[pixel+4], dx);
+  if (!dy) return top;
+  const next = pixel + faceSize * 4;
+  return interpolate(top, interpolate(data[next], data[next+4], dx), dy);
+}
+
 // A ring across the skull has five measured meridians. The ridge is
 // carried by the sine of yaw, the contour by the silhouette of the
 // two paintings. Resolve occlusion once before sampling either view.
 export function projectSection(dst: Uint8ClampedArray, side: Uint8ClampedArray, face: Uint8ClampedArray,
-  base: number, first: number, last: number, section: Slice, y: number, sin: number, yaw: number, mirror: boolean) {
+  base: number, first: number, last: number, section: Slice, y: number, sin: number, yaw: number, mirror: boolean, drop = 0) {
   const span = faceSize;
   const radius = span / 2;
   let a = 0, b = span - 1;
   while (a < b && face[base+4*a+3] < 45) a++;
   while (b > a && face[base+4*b+3] < 45) b--;
   const front = frontWeight(yaw);
+  const dy = drop * smooth(1 - Math.abs(y - 10) / 20);
+  const fy = front === 0 ? 0 : -dy * (1 - front);
+  const sy = front === 1 ? 0 : dy * front;
+  const fRow = Math.floor(fy) * span * 4, sRow = Math.floor(sy) * span * 4;
+  const fMix = fy - Math.floor(fy), sMix = sy - Math.floor(sy);
   const L = (mirror ? span - 1 - b : a) - radius;
   const R = (mirror ? span - a : b + 1) - radius;
   const l = first - radius, r = last + 1 - radius;
@@ -167,13 +183,20 @@ export function projectSection(dst: Uint8ClampedArray, side: Uint8ClampedArray, 
     const sa = interpolate(side[si+3], side[si+7], s%1) * (1 - front);
     const k = base + i * 4;
     if (fa + sa < 1) continue;
-    const weight = fa / (fa + sa);
+    // Keep the broad blend for the silhouette. The two paintings have
+    // different eyelines and mouth shapes, so let one view supply those
+    // details before the other cheek has completely rotated out of view.
+    const coverage = fa / (fa + sa);
+    const detail = smooth((coverage - .385) / .48);
+    const weight = interpolate(coverage, detail, .97 - .5 * cap);
     dst[k+3] = fa + sa;
     const shade = 1 - .14 * sin * Math.max(-.45, Math.min(1, fx / width))
       - .24 * Math.max(cap, Math.min(1, Math.abs(fx) / width)) * (1 - front * .65);
+    const useF = fy !== 0 && sample(face, fi+3+fRow, f%1, fMix) > 250;
+    const useS = sy !== 0 && sample(side, si+3+sRow, s%1, sMix) > 250;
     for (let channel = 0; channel < 3; channel++) {
-      const c = interpolate(face[fi+channel], face[fi+channel+4], f%1);
-      const d = interpolate(side[si+channel], side[si+channel+4], s%1);
+      const c = sample(face, fi+channel+(useF ? fRow : 0), f%1, useF ? fMix : 0);
+      const d = sample(side, si+channel+(useS ? sRow : 0), s%1, useS ? sMix : 0);
       dst[k+channel] = interpolate(d, c * shade, weight);
     }
   }
