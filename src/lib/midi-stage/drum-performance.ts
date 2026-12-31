@@ -90,7 +90,7 @@ function strike(hit: Hit, lean: number, chest: number, contact: ReturnType<typeo
   const hat = hit.voice === "hat";
   const crash = hit.voice === "crash" || hit.voice === "ride";
   const tx = drum.x - 386 + hit.offset * 3 + (hat ? -3 : crash ? 1 : 0) * hit.force;
-  const ty = drum.y - 411 - chest + (hat || crash ? 8 * hit.force : 0);
+  const ty = drum.y - 411 - chest + (hat ? 1 + 7 * hit.force : crash ? 5 + 3 * hit.force : 0);
   const dx = 386 + tx * Math.cos(lean) + ty * Math.sin(lean)
     - ex - x - (gx - ex) * Math.cos(bend) + (gy - ey) * Math.sin(bend);
   const dy = 411 + ty * Math.cos(lean) - tx * Math.sin(lean)
@@ -115,8 +115,11 @@ function stroke(hit: Hit, lean: number, feature: number, chest: number, shift: {
     const u = Math.max(0, 1 + age / time);
     return 1 - u ** 3 * (4 - 3 * u);
   };
+  // Let the cymbal yield under the bead for the first few milliseconds.
+  // Otherwise an impact between frames can appear to miss the plate.
+  const give = voice === "crash" || voice === "ride" || voice === "hat";
   const bounce = (time: number) => {
-    const u = age / time;
+    const u = age * (give ? ease(age / .04) : 1) / time;
     return (u * Math.exp(1 - u)) ** 1.25;
   };
   // Shoulder rises before the forearm and carries on through impact as
@@ -213,6 +216,38 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   return pose;
 }
 
+// The thumb and index are the fulcrum. Let the back fingers relax on
+// the rebound, then catch the butt ahead of the next attack. Sample each
+// impulse independently so a double can close before the first has faded.
+function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
+  const { last, next } = window;
+  const closing = next ? ease(1 + next.age / .081) : 0;
+  const pinch = Math.max(
+    last ? (.52 + .48 * last.power) * (1 - ease(last.age / .065)) : 0,
+    next ? (.52 + .48 * next.power) * closing : 0,
+    cross,
+  );
+  const release = (delay: number, peak: number) => {
+    if (!last) return 0;
+    const t = last.age - delay;
+    return (.28 + .72 * last.power) * ease(t / peak) * (1 - ease((t - peak) / .15))
+      * (1 - closing) * (1 - cross);
+  };
+  const spring = release(.006, .051);
+  const trail = release(.021, .068);
+  const { ex, ey, gx, gy } = drumPivots[hand];
+  const line = Math.atan2(gy - ey, gx - ex) + arm.bend;
+  // Project the shaft across the palm. The wrist can cock either way
+  // as the hand rolls over from snare to ride. Keep the fulcrum on the
+  // solved grip and bend the wrist behind it, never displacing the tip.
+  const flex = -.39 * Math.sin(2 * (arm.angle - line)) + (hand ? 1 : -1) * (.15 * spring - .09 * pinch);
+  const palm = line + flex;
+  const dx = (gx - ex) * Math.cos(arm.bend) - (gy - ey) * Math.sin(arm.bend);
+  const dy = (gy - ey) * Math.cos(arm.bend) + (gx - ex) * Math.sin(arm.bend);
+  const wx = dx - 19 * Math.cos(palm), wy = dy - 19 * Math.sin(palm);
+  return { ...arm, pinch, spring, trail, palm, dx, dy, wx, wy };
+}
+
 function insideSnare(hits: Hit[], age: number) {
   // A ride or crash paired with a backbeat leaves the inside hand free.
   // Between ride taps it can catch a ghost note, unless a hat or low
@@ -243,7 +278,7 @@ export class DrumPerformance {
     this.hits.push({ age, voice, power, offset, force });
   }
 
-  pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0): [Arm, Arm] {
+  pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0) {
     const hands: [Window, Window] = [{}, {}];
     let ride = 0;
     for (const hit of this.hits) {
@@ -270,6 +305,8 @@ export class DrumPerformance {
       hand[side] = share ? { ...hit, voice: "inside" } : hit;
     }
     const turn = activeTorso("drums", twist);
-    return [sample(0, hands[0], lean, feature, cross, ride, chest, turn), sample(1, hands[1], lean, feature, cross, ride, chest, turn)];
+    const pose = (hand: Hand) => grip(hand,
+      sample(hand, hands[hand], lean, feature, cross, ride, chest, turn), hands[hand], cross);
+    return [pose(0), pose(1)] as const;
   }
 }

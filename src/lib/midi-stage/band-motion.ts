@@ -7,14 +7,16 @@ import { PlayingBody } from "./playing-body";
 import { phraseLead } from "./phrasing";
 import { acknowledge } from "./front-portrait";
 import { DrumPerformance, drumLead } from "./drum-performance";
+import { KeyboardArticulation } from "./keyboard-articulation";
+import { StringPerformance } from "./string-performance";
 import { PlayingHand } from "./playing-hand";
 import { exchangeAt } from "./stage-exchange";
 import type { DrawState } from "./renderer";
 import { suggestedStrum } from "./strum-guide";
-import type { Instrument, Note } from "./types";
+import type { GuitarPosition, Instrument, Note } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
-  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayHolds" | "signature" |
+  "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayApproach" | "replayHolds" | "signature" |
   "crowdReaction" | "recovery" | "ovation">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
@@ -24,11 +26,11 @@ function ease(t: number) {
   return u * u * (3 - 2 * u);
 }
 
-function authoredFret(notes: Note[] | undefined, time: number | undefined, pitch: number) {
+function authoredPosition(notes: Note[] | undefined, time: number | undefined, pitch: number) {
   if (!notes || time === undefined) return;
   const start = lowerBound(notes, time);
   for (let i = start; i < start + 6 && notes[i]?.time === time; i++) {
-    if (notes[i].pitch === pitch) return notes[i].guitarPosition?.fret;
+    if (notes[i].pitch === pitch) return notes[i].guitarPosition;
   }
 }
 
@@ -212,39 +214,47 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const handL = new PlayingHand(), handR = new PlayingHand();
   const body = new PlayingBody(id);
   const drums = id === "drums" ? new DrumPerformance() : undefined;
+  const keys = id === "keys" ? new KeyboardArticulation() : undefined;
+  const strings = id === "guitar" || id === "bass" ? new StringPerformance(id) : undefined;
   const hand = (pitch: number) => id === "keys" && pitch > 60 ? handR : handL;
-  const backing = live && (!player || state.demo);
+  const prepare = live && (!player || state.demo || !!state.replayApproach);
 
-  function sustain(pitch: number, amount: number, fret?: number) {
+  function sustain(pitch: number, amount: number, position?: GuitarPosition) {
     held = Math.max(held, amount);
     body.hold(pitch, amount);
-    hand(pitch).hold(id, pitch, amount, fret);
+    hand(pitch).hold(id, pitch, amount, position?.fret);
+    keys?.hold(pitch, amount);
+    strings?.hold(pitch, amount, position?.fret, position?.string);
     if (id === "keys") {
       if (pitch <= 60) left = Math.max(left, amount * 0.8);
       else right = Math.max(right, amount * 0.8);
     }
   }
 
-  function stroke(time: number, pitch: number, count: number, force: number, chartTime = time, fret?: number, strength = force) {
+  function stroke(time: number, pitch: number, count: number, force: number, chartTime = time, position?: GuitarPosition, strength = force) {
     const age = (state.t - time) / state.speed;
-    if (live) body.phrase.note(age, pitch, strength, backing);
+    if (live) body.phrase.note(age, pitch, strength, prepare);
     drums?.note(age, pitch, count, force, strength);
     if (age < -approach || age > 1) return;
-    body.attack(age, pitch, time, strength, backing ? approach : 0);
+    body.attack(age, pitch, time, strength, prepare ? approach : 0);
     if (id !== "drums") {
-      const reach = backing ? ease(1 + age / approach) : live ? ease(age / 0.078) : force;
-      hand(pitch).attack(id, pitch, time, reach, ease((age - 0.57) / 0.43), fret);
+      const reach = prepare ? ease(1 + age / approach) : live ? ease(age / 0.078) : force;
+      hand(pitch).attack(id, pitch, time, reach, ease((age - 0.57) / 0.43), position?.fret);
     } else if (age >= 0 && age < 0.6) {
       const hat = pitch === 42 || pitch === 44 || pitch === 46;
       if (hat || (pitch >= 49 && pitch !== 50)) {
-        const ring = force * Math.cos(age * (hat ? 64 : 49)) * Math.exp(-age * (hat ? 12 : 7)) * ease((0.6 - age) / 0.12);
-        if (hat) ringL = ring;
-        else ringR = ring;
+        // The right plate keeps tipping after the bead lands. Its pivot
+        // is closer to the contact point than the hi-hat's.
+        const decay = force * Math.exp(-age * (hat ? 12 : 7)) * ease((0.6 - age) / 0.12);
+        if (hat) ringL = decay * Math.cos(age * 64);
+        else ringR = decay * (Math.cos(age * 49) + 2 * Math.sin(age * 49));
       }
     }
     if (age > 0.34) return;
-    // The house band can prepare a stroke before its charted downbeat.
-    // A human gesture starts only when the judge confirms the attack.
+    keys?.note(age, pitch, force);
+    const strum = id === "guitar" ? suggestedStrum(state.song, chartTime) : undefined;
+    strings?.note(age, pitch, count, force, position?.fret, position?.string, strum);
+    // A preparatory reach never rings a cymbal or registers an impact.
     const contact = ease(1 + age / approach);
     const accent = force * contact * (1 - ease(age / 0.21));
     if (age >= 0) impact = Math.max(impact, accent);
@@ -281,7 +291,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
         reboundR = Math.max(reboundR, settle);
       }
     } else if (accent > Math.abs(pick)) {
-      const down = id === "guitar" ? suggestedStrum(state.song, chartTime) === "down" : count % 2 === 1;
+      const down = id === "guitar" ? strum === "down" : count % 2 === 1;
       pick = down ? accent : -accent;
       // Pass the strings on the beat. A prepared stroke starts on the
       // other side of the strings and the pick carries through the note.
@@ -308,24 +318,27 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       ? (state.song.parts.find(p => p.id === player.source) ?? state.song.parts.find(p => p.type === id))?.notes
       : undefined;
     const playHit = (hit: Omit<Strike, "recent">) => {
-      if (state.t < hit.time || state.t - hit.time > state.speed) return;
+      if ((!prepare && state.t < hit.time) || state.t - hit.time > state.speed) return;
       const force = hit.grade === "perfect" ? 1 : hit.grade === "great" ? 0.93 : 0.85;
       for (const pitch of hit.pitches ?? [hit.pitch]) {
-        stroke(hit.time, pitch, hit.count, force, hit.chartTime, authoredFret(guitar, hit.chartTime, pitch));
+        stroke(hit.time, pitch, hit.count, force, hit.chartTime, authoredPosition(guitar, hit.chartTime, pitch));
       }
     };
     const hit = state.strikes?.[id];
+    const upcoming = state.replayApproach?.[id];
     if (hit) {
       if (hit.recent) for (const previous of hit.recent) playHit(previous);
-      playHit(hit);
+      // One rolled chord can straddle the playback cursor.
+      if (upcoming?.[0]?.count !== hit.count) playHit(hit);
     }
+    if (upcoming) for (const stroke of upcoming) playHit(stroke);
     for (const note of state.replayHolds ?? []) {
       if (note.id === id) sustain(note.pitch, 1 - ease((state.t - note.end) / (0.16 * state.speed)),
-        authoredFret(guitar, hit?.chartTime, note.pitch));
+        authoredPosition(guitar, hit?.chartTime, note.pitch));
     }
     const judge = state.judges.get(id);
     if (judge) {
-      for (const note of judge.activeHolds) sustain(note.pitch, 1, note.guitarPosition?.fret);
+      for (const note of judge.activeHolds) sustain(note.pitch, 1, note.guitarPosition);
       for (const [lane, release] of judge.holdOutcomes) {
         const age = (state.t - release.time) / state.speed;
         if (age >= 0 && age < 0.16) sustain(judge.lanes[lane].pitch, 1 - ease(age / 0.16));
@@ -344,10 +357,10 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       for (let i = Math.max(0, contactEnd - 24); i < endOfPhrase; i++) {
         const note = part.notes[i];
         const strength = note.velocity / 127;
-        stroke(note.time, note.pitch, i + 1, 0.76 + 0.24 * strength, note.time, note.guitarPosition?.fret, strength);
+        stroke(note.time, note.pitch, i + 1, 0.76 + 0.24 * strength, note.time, note.guitarPosition, strength);
         const tail = (state.t - note.time - note.duration) / state.speed;
         if (id !== "drums" && note.time <= state.t && note.duration / state.speed >= 0.35 && tail < 0.16) {
-          sustain(note.pitch, 1 - ease(tail / 0.16), note.guitarPosition?.fret);
+          sustain(note.pitch, 1 - ease(tail / 0.16), note.guitarPosition);
         }
       }
     }
@@ -372,7 +385,6 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const turn = ((exchange?.turn ?? 0) * (1 - audience) - .5 * audience) * (1 - signature) + glance * signature;
   const twist = clamp(rhythm.twist * drive + .82 * (exchange?.twist ?? 0) * free * (1 - audience)
     + .63 * glance * (move?.light ?? 0) - .32 * audience * free, -1, 1);
-  const strings = id === "guitar" || id === "bass";
   // Section changes and the opening count keep their ensemble cue.
   // Let the individual player's phrasing shape the quieter bar lines.
   const cue = accent && accent.force <= .8 ? {
@@ -407,7 +419,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   } : null;
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
     travelL: handL.travel(), travelR: handR.travel(), drumPose: drums?.pose(lean, feature, move?.cross, chest, twist),
-    portrait, turn, twist,
+    portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
     impact, held, follow, feature, move };
 }
 

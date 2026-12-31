@@ -8,7 +8,9 @@ import { playerLight, tourTruss, type PlayerLight, type Truss } from "./performa
 import { lacquer, lightPortrait, lightShoulders } from "./performer-light";
 import type { StageQuality } from "./stage-quality";
 import { makeDrumKit, playCymbals, playDrums, playDrumShoulders } from "./drum-kit";
+import { makePickingHand, playPickingHand } from "./picking-hand";
 import { makeFretHand, playFretHand } from "./fret-hand";
+import { drawRestingKeys } from "./keyboard-fingers";
 import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
 import { LIVE_ID } from "./house-encore";
 import { clapMotion } from "./ovation";
@@ -193,19 +195,6 @@ function pivot(ctx: Context, x: number, y: number, angle: number) {
   ctx.translate(-x, -y);
 }
 
-function wrist(ctx: Context, rig: Rig, arm: number, x: number, y: number, angle: number) {
-  ctx.save();
-  // A rounded elbow stays inside the cuff through the entire arc.
-  ctx.beginPath();
-  ctx.arc(x, y, 17, 0, 2 * Math.PI);
-  ctx.fillStyle = "#42261b";
-  ctx.fill();
-  pivot(ctx, x, y, angle);
-  ctx.fillStyle = rig.texture!;
-  ctx.fill(rig.arms[arm]);
-  ctx.restore();
-}
-
 // Work in coordinates parallel to the strings. Continue the lacquer edge,
 // pickguard, bridge pickup and strings beyond the cut, so an open strum
 // doesn't show a hand-shaped patch or a second, stationary hand shadow.
@@ -215,8 +204,8 @@ function makeBridge(ctx: Context, bass: boolean) {
   wood.addColorStop(0.22, bass ? "#95bf94" : "#b37923");
   wood.addColorStop(1, bass ? "#90bc8e" : "#a46a14");
   const edge = new Path2D(bass
-    ? "M-24 -42 Q-5 -46 23 -36"
-    : "M-52 -48 C-34 -57 -15 -44 16 -33");
+    ? "M-24 -42 Q-5 -46 26 -34"
+    : "M-49 -48 C-31 -57 -15 -45 20 -34");
   const body = new Path2D(edge);
   if (bass) {
     body.lineTo(17, -8);
@@ -249,7 +238,7 @@ function makeBridge(ctx: Context, bass: boolean) {
     poles.moveTo(-9.5, y - 0.5);
     poles.arc(-11, y - 0.5, 1.5, 0, Math.PI * 2);
   }
-  return { wood, edge, body, plate, guard, pickup, poles, strings };
+  return { hand: makePickingHand(bass), wood, edge, body, plate, guard, pickup, poles, strings };
 }
 
 function playBridge(ctx: Context, rig: Rig, bass: boolean) {
@@ -287,10 +276,10 @@ function playBridge(ctx: Context, rig: Rig, bass: boolean) {
 }
 
 function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?: TorsoTurn, light?: PlayerLight) {
-  const { follow, swing, feature, move } = motion;
+  const { move } = motion;
   switch (id) {
     case "drums":
-      playDrums(ctx, rig.kit!, rig.texture!, rig.arms, motion);
+      playDrums(ctx, rig.kit!, motion, light);
       break;
     case "keys":
       playKeyboardHands(ctx, rig.hands!, rig.texture!, motion, turn, light);
@@ -298,17 +287,18 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?:
     case "guitar":
     case "bass": {
       const bass = id === "bass";
-      playFretHand(ctx, rig.fret!, rig.texture!, motion.travelL, Math.max(motion.impact, motion.held));
+      playFretHand(ctx, rig.fret!, rig.texture!, motion.travelL, motion.strings);
       playBridge(ctx, rig, bass);
       if (light) lacquer(ctx, light, motion, bass);
-      if (bass) wrist(ctx, rig, 0, 192, 326, (0.235 + feature * 0.06) * swing - 0.04 * follow);
-      else if (move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
+      if (!bass && move && move.sweep > 0 && move.sweep < 1 && rig.sleeve) {
         const angle = move.sweep * Math.PI * 2;
         const shoulder = 0.76 * (1 - Math.cos(angle));
         ctx.save();
         if (turn) {
           const shift = jointOffset(turn, 250, 222);
-          ctx.translate(shift.x, shift.y);
+          // The elbow starts and ends on the instrument plane.
+          const lift = .5 * (1 - Math.cos(angle));
+          ctx.translate(lift * shift.x, lift * shift.y);
         }
         pivot(ctx, 250, 222, shoulder);
         ctx.save();
@@ -316,9 +306,9 @@ function play(ctx: Context, rig: Rig, id: Instrument, motion: BandMotion, turn?:
         ctx.fillStyle = rig.texture!;
         ctx.fill(rig.sleeve);
         ctx.restore();
-        wrist(ctx, rig, 0, 218, 314, angle - shoulder + (0.38 + feature * 0.1) * swing);
+        playPickingHand(ctx, rig.bridge!.hand, rig.texture!, rig.arms[0], motion, angle - shoulder);
         ctx.restore();
-      } else wrist(ctx, rig, 0, 218, 314, (0.38 + feature * 0.1) * swing);
+      } else playPickingHand(ctx, rig.bridge!.hand, rig.texture!, rig.arms[0], motion);
       break;
     }
   }
@@ -563,6 +553,7 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
     }
   }
   ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
+  if (pose.hands && !(motion && pose.texture)) drawRestingKeys(ctx);
   ctx.restore();
   if (motion && pose.texture) {
     ctx.save();
@@ -609,7 +600,7 @@ export function paintMovePreview(ctx: Context, atlas: HTMLImageElement, id: Inst
     const move = signaturePose(actor, cue, t, 1, 100);
     const turn = duo ? (actor === id ? 1 : -1 / .78) * (move?.light ?? 0) : 0;
     const motion: BandMotion = {
-      turn, twist: turn * .8,
+      turn, twist: turn * .8, strings: undefined, keysL: undefined, keysR: undefined,
       move, lean: move?.lean ?? 0, dip: move?.dip ?? 0, nod: (move?.nod ?? 0) + Math.sin(beat * Math.PI * 2) * 0.026,
       left: 0, right: 0, pick: 0, kick: 0, snare: 0, reboundL: 0, reboundR: 0,
       travelL: 0, travelR: 0, ringL: 0, ringR: 0, tom: 0, floorTom: 0, swing: 0,

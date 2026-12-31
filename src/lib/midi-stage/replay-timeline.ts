@@ -2,7 +2,8 @@ import { BandCues } from "./band-cues";
 import { soloFrame, soloSignature } from "./solo";
 import { SetCrowd } from "./live-performance";
 import { nextCrowdReaction, preceding, type CrowdReaction } from "./concert-cues";
-import { ConcertPerformance } from "./concert-direction";
+import { drumLead } from "./drum-performance";
+import { ConcertPerformance, nextStroke, type Stroke } from "./concert-direction";
 import { activeOvation } from "./ovation";
 import type { Take } from "./performance-take";
 import type { Instrument } from "./types";
@@ -47,6 +48,26 @@ export class ReplayTimeline {
     this.take = take;
     this.band = new BandCues(take.partner);
     if (take.crowd) this.crowd = new SetCrowd(take.crowd.energy, take.crowd.targets);
+  }
+
+  // Only the player animation can see ahead in a recorded take. Keep the
+  // score, audio, crowd and live input on the original event cursor.
+  private approach(t: number) {
+    const { events, speed } = this.take;
+    const byPart: Partial<Record<Instrument, Stroke[]>> = {};
+    const until = t + drumLead * speed;
+    for (let i = this.event; i < this.event + 48 && i < events.length; i++) {
+      const { id, time, grade, pitch, lane, chartTime } = events[i];
+      if (time > until) break;
+      if (grade !== "perfect" && grade !== "great" && grade !== "good") continue;
+      const list = byPart[id] ??= [];
+      const last = list.at(-1) ?? this.performance.strikes[id];
+      const stroke = nextStroke(last, time, speed, grade, pitch, lane, chartTime);
+      if (last === stroke) continue;
+      if (list.length && last?.count === stroke.count) list[list.length - 1] = stroke;
+      else list.push(stroke);
+    }
+    return byPart;
   }
 
   sample(t: number) {
@@ -101,7 +122,7 @@ export class ReplayTimeline {
       combo: last?.combo ?? 0, energy: 0.32 + applause.level * 0.55,
       bloom: last?.points ? Math.max(0, 0.32 - 4.6 * (t - last.time) / speed) : 0,
       overdriveActive: active, overdriveMeter: active ? Math.min(100, (boost.end - t) * 10 / speed) : 0,
-      replayHolds: this.holds,
+      replayHolds: this.holds, replayApproach: this.approach(t),
     };
   }
 }

@@ -1,3 +1,5 @@
+import type { StringPerformance } from "./string-performance";
+
 type Context = CanvasRenderingContext2D;
 
 // Local x runs from bridge to nut. The path stencils are measured on the
@@ -15,20 +17,34 @@ export function makeFretHand(id: "guitar" | "bass") {
   const cut = stencil(bass
     ? "M-38 6 L-8 5 V-24 H39 V45 H-30 Q-28 34 -31 30 H-38Z"
     : "M-40 10 L-2 9 V-24 H41 V45 H-25 V33 L-40 28Z");
-  const fingers = stencil(bass
-    ? `M-5 14 L-5 4 L-8 -2 Q-7 -8 -3 -5
-       L1 0 L0 -10 Q3 -14 8 -7 L12 1 L10 15 Q7 23 -5 19Z`
-    : `M1 15 Q3 11 4 1 L4 -4 Q7 -8 11 -2
-       L10 -8 Q14 -12 20 -4 L21 4 L17 17 Q9 21 1 15Z`);
+  // The atlas includes the bend of each finger. Split at the knuckles,
+  // retaining a small overlap with the back of the hand under each joint.
+  function finger(x: number, y: number, tip: number, d: string) {
+    return { x, y, tip, ink: stencil(d) };
+  }
+  const fingers = bass ? [
+    finger(-1, 19, -3, "M-5 18L-5 5Q-10 -5 -5 -5Q0 -6 2 7L3 18Q0 24 -5 18Z"),
+    finger(7, 19, -9, "M2 18L4 6Q-3 -12 2 -12Q7 -14 12 3L11 18Q7 24 2 18Z"),
+    finger(16, 19, -12, "M11 18L13 4Q7 -10 10 -14Q16 -16 21 2L20 19Q17 24 11 18Z"),
+    finger(22, 19, -8, "M18 20L22 4Q14 -10 18 -10Q23 -13 30 3Q31 7 25 19Q21 24 18 20Z"),
+  ] : [
+    finger(7, 18, -3, "M2 16Q5 11 3 0Q3 -7 8 -4Q12 -1 11 7L10 19Q4 23 2 16Z"),
+    finger(14, 19, -7, "M10 17L12 5Q7 -9 12 -9Q18 -10 20 4L18 19Q15 24 10 17Z"),
+    finger(22, 19, -7, "M17 18L21 5Q16 -9 21 -9Q26 -9 30 3L26 19Q22 24 17 18Z"),
+    finger(29, 18, -11, "M24 18L30 4Q24 -7 24 -12Q28 -17 34 -10Q42 1 38 9L31 21Q25 24 24 18Z"),
+  ];
   const grip = stencil(bass
-    ? `M-21 32 Q-20 21 -10 16 L-4 13 Q3 20 10 14 L12 2 L8 -7
-       L9 -14 Q13 -17 17 -8 Q18 -13 23 -9
-       Q34 0 30 8 L26 19 L20 24 L5 37 Q-7 46 -21 34Z`
-    : `M-20 31 Q-20 20 -11 16 L2 14 Q9 20 17 14 L21 3 L20 -4 L19 -9 Q21 -12 27 -8 L24 -13
-       Q26 -17 34 -11 Q43 -1 39 7 L31 22 Q17 32 5 36 Q-8 46 -20 31Z`);
+    ? "M-21 32Q-20 21 -10 16L-4 13Q10 18 24 15Q26 20 19 25L5 37Q-7 46 -21 34Z"
+    : "M-20 31Q-20 20 -11 16L2 14Q9 17 30 14Q34 19 27 23Q17 32 5 36Q-8 46 -20 31Z");
   const thumb = stencil(bass ? "M0 -14 Q2 -21 10 -19 Q16 -25 21 -16Z" : "M18 -10 Q21 -23 32 -12Z");
   const board = stencil(bass ? "M-10 -17 L40 -18 V4.5 L-10 5Z" : "M-3 -13 L42 -14 V8.5 L-3 9Z");
-  return { bass, cut, grip, fingers, thumb, board };
+  const wire = new Path2D();
+  for (let row = 0; row < (bass ? 4 : 6); row++) {
+    const u = row / (bass ? 3 : 5);
+    wire.moveTo(bass ? -140 : -107, (bass ? -13 : -7) + 19 * u);
+    wire.lineTo(bass ? 104 : 75, (bass ? -15 : -12) + 17 * u);
+  }
+  return { bass, cut, grip, fingers, thumb, board, wire };
 }
 
 type FretHand = ReturnType<typeof makeFretHand>;
@@ -44,7 +60,7 @@ function armGradient(ctx: Context) {
   return skin;
 }
 
-export function playFretHand(ctx: Context, hand: FretHand, texture: CanvasPattern, amount: number, pressure: number) {
+export function playFretHand(ctx: Context, hand: FretHand, texture: CanvasPattern, amount: number, strings?: StringPerformance) {
   const { bass, grip, thumb } = hand;
   // The nut gives the wrist more clearance than the cuff at high notes.
   const travel = amount * (3.5 * amount - 25.5);
@@ -94,23 +110,50 @@ export function playFretHand(ctx: Context, hand: FretHand, texture: CanvasPatter
   ctx.save();
   ctx.clip(hand.board);
   const sample = bass ? 48 : 47;
-  ctx.translate(Math.cos(tilt) * sample, Math.sin(tilt) * sample - 1.45);
+  ctx.translate(Math.cos(tilt) * sample, Math.sin(tilt) * sample - .6);
   ctx.fillStyle = texture;
   ctx.fillRect(335, 270, 125, 95);
   ctx.restore();
 
-  // Roll the knuckles into the strings on attack, around the bracelet.
+  // The palm rolls around the bracelet. Compensate at each knuckle so
+  // the pad stays on the chosen string, even as the other fingers lift.
   ctx.save();
-  ctx.translate(dx + 439, dy + 338);
-  ctx.rotate((1 - pressure) * -0.075);
-  ctx.translate(-439, -338);
+  ctx.translate(440 + dx, 310 + dy);
+  ctx.rotate(tilt);
+  ctx.save();
+  ctx.translate(-travel, 0);
+  ctx.strokeStyle = "#ffefd249";
+  ctx.lineWidth = bass ? .86 : .53;
+  ctx.stroke(hand.wire);
+  ctx.restore();
+  const roll = strings ? .08 - .12 * Math.max(...strings.pressure) + .195 * Math.max(...strings.depth) : .08;
+  ctx.translate(-11, 25);
+  ctx.rotate(roll);
+  ctx.translate(11, -25);
   ctx.fillStyle = texture;
+  ctx.save();
+  ctx.rotate(-tilt);
+  ctx.translate(-440, -310);
   ctx.fill(grip);
-  // The two outer fingers can release while the index still anchors the grip.
-  const knuckle = bass ? 452 : 460;
-  ctx.translate(knuckle, 320);
-  ctx.rotate((1 - pressure) * -0.19);
-  ctx.translate(-knuckle, -320);
-  ctx.fill(hand.fingers);
+  ctx.restore();
+  const c = Math.cos(roll), s = Math.sin(roll);
+  for (let i = 0; i < 4; i++) {
+    const { x, y, tip, ink } = hand.fingers[i];
+    const press = strings?.pressure[i] ?? 0;
+    const depth = strings?.depth[i] ?? 0;
+    const knuckleY = 25 + s * (x + 11) + c * (y - 25);
+    const spread = (i - 1.5) * (1 - press) * 1.3;
+    // As a finger curls toward the viewer, the projected length shortens.
+    const length = (y - tip - 4) * (1 - press) + (knuckleY + (bass ? 14 : 10)) * press - 17 * depth;
+    const projected = Math.max(.4, Math.min(1.36, (length + spread * s) / ((y - tip) * c)));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.transform(1, 0, spread / (tip - y), projected, 0, 0);
+    ctx.translate(-x, -y);
+    ctx.rotate(-tilt);
+    ctx.translate(-440, -310);
+    ctx.fill(ink);
+    ctx.restore();
+  }
   ctx.restore();
 }

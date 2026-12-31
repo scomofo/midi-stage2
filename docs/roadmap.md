@@ -24,6 +24,7 @@
 | 17 | In the Pocket. Individual phrasing, connected drum strokes and hand choice during ride patterns | Implemented for desktop, musician feedback pending |
 | 18 | Close Up. Front portraits and individual responses to the audience | Implemented for desktop, musician feedback pending |
 | 19 | Under the Lights. Venue lighting on faces, hair, clothing and instruments | Implemented for desktop, physical device checks pending |
+| 20 | Hands On. Grip, finger contact and preparation for recorded hits | Implemented for desktop, musician feedback pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -326,3 +327,20 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
 - On a physical laptop, compare the frame timing of a four-player passage
   and a close replay with Full, Auto and Performance. Record the display
   resolution and controller alongside any visible stutter or missed note.
+
+## 20. Hands On
+
+- Compare with Under the Lights at `fd15e2b`. In Studio choose Copper Wire,
+  Expert and Watch the house. Turn on Tour scenery and select Dex in Band
+  camera. Watch his ring and little fingers just after the crash at 1:11.
+  Look for a continuous line from the elbow through the wrist as he crosses
+  to the ride. Check both the full stage and the video wall.
+- Switch to Mira and watch a chord release one key at a time. Follow Jules's
+  pick on a change of direction and Sol's alternating index and middle
+  fingers. Try an imported guitar part with fretted and open strings.
+- Play a drum take with the crash, then one without it. In Watch performance,
+  seek across the fill from both directions. Only the first take should
+  wind up for the crash. Check that the score and crowd still wait for
+  contact. Repeat at a slower practice speed and in Calm.
+- Ask a drummer to identify the surface and striking hand from the animation
+  before showing the chart. Note any early contacts, slips or stiff releases.

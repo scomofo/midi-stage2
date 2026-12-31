@@ -2,7 +2,7 @@ import { preceding } from "./concert-cues";
 import { songClock } from "./tempo-clock.ts";
 import type { Grade, Instrument, Song } from "./types";
 
-type Stroke = {
+export type Stroke = {
   time: number;
   pitch: number;
   pitches?: number[];
@@ -19,6 +19,18 @@ export type Feature = { id: Instrument; amount: number };
 
 const side = { keys: -1, drums: -0.3, guitar: 0.36, bass: 1 };
 const silent: Applause = { level: 0, side: 0, lift: 0 };
+
+// The replay's preparatory gesture must use the same hand, chord and
+// stroke number as the live contact. Never modify a saved strike in place.
+export function nextStroke(previous: Stroke | undefined, time: number, speed: number, grade: Stroke["grade"],
+  pitch: number, lane: number, chartTime?: number): Stroke {
+  if (previous && time >= previous.time && time - previous.time < .048 * speed
+    && (chartTime == null || chartTime === previous.chartTime)) {
+    const pitches = previous.pitches ?? [previous.pitch];
+    return pitches.includes(pitch) ? previous : { ...previous, pitches: [...pitches, pitch] };
+  }
+  return { time, pitch, lane, chartTime, grade, count: (previous?.count ?? 0) + 1 };
+}
 
 /** Independent of the screen-space hit effects cleared by a pause. */
 export class ConcertPerformance {
@@ -65,15 +77,11 @@ export class ConcertPerformance {
     }
     if (hit) {
       const previous = this.strikes[id];
-      // MIDI chord tones often arrive a few milliseconds apart. A chord
-      // changes the grip once and should not count as a flurry of strokes.
-      if (previous && t >= previous.time && t - previous.time < 0.048 * speed
-        && (chartTime == null || chartTime === previous.chartTime)) {
-        const pitches = previous.pitches ?? [previous.pitch];
-        if (!pitches.includes(pitch)) this.strikes[id] = { ...previous, pitches: [...pitches, pitch] };
+      const next: Strike = nextStroke(previous, t, speed, grade, pitch, lane, chartTime);
+      if (next.count === previous?.count) {
+        this.strikes[id] = next;
         return 0;
       }
-      const next: Strike = { time: t, pitch, lane, chartTime, grade, count: (previous?.count ?? 0) + 1 };
       // A kick mustn't cancel a ringing crash or the other hand's rebound.
       // Strip history from each entry so the window never retains a take.
       if (previous && previous.time >= t - speed) {

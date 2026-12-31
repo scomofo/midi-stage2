@@ -5,7 +5,7 @@ import { VenueRim } from "./venue-rim";
 import { PlayRate, StageBudget, stageSize, type StageQuality } from "./stage-quality";
 import type { Signature } from "./band-cues";
 import type { Ovation } from "./ovation";
-import { concertShot, type Applause, type Feature, type Recovery, type Strikes } from "./concert-direction";
+import { concertShot, type Applause, type Feature, type Recovery, type Strikes, type Stroke } from "./concert-direction";
 import { concertLighting, paintIris } from "./concert-lighting";
 import { bandMark, replayFrame, type BandView } from "./cinematic-stage";
 import { paintCompactPlayer, paintTourBand } from "./tour-band";
@@ -93,6 +93,7 @@ export type DrawState = {
   recovery?: Recovery;
   signature?: Signature;
   solo?: SoloFrame;
+  replayApproach?: Partial<Record<Instrument, readonly Stroke[]>>;
   replayHolds?: readonly { id: Instrument; pitch: number; end: number }[];
   applause?: Applause;
   feature?: Feature;

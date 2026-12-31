@@ -74,6 +74,19 @@ export function brass(ctx: Context, light: PlayerLight, ring: number, crash: boo
   ctx.restore();
 }
 
+// Starting on the thumb, follow the moving wrist back toward the elbow.
+// The caller clips the light to the continuous outline of the arm.
+export function forearmLight(ctx: Context, light: PlayerLight, hand: number, angle: number, reach: number) {
+  const tint = hand ? light.fill : light.edge;
+  const energy = hand ? light.right : light.left;
+  patch(ctx, -4, -13, 19, 11, tint, .55 * energy);
+  ctx.translate(-19, 0);
+  ctx.rotate(angle);
+  patch(ctx, -reach * .63, -14, reach, 14, tint, .58 * energy);
+  patch(ctx, -reach * .69, -16, reach * .72, 4, tint, .6 * energy);
+  patch(ctx, -reach * .72, 9, reach * .68, 9, light.warmth, .14 * light.key);
+}
+
 export function tomRim(ctx: Context, light: PlayerLight) {
   const x = 507 + 48 * light.direction;
   const y = 378 + .002 * (x - 525) ** 2;

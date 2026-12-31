@@ -185,6 +185,24 @@ A practice section starts with the same lighting cue as the full song.
   Two quick strokes on one surface share a rebound. The faster the
   double, the lower the wrist travels. During a ride pattern, the free
   hand takes a quiet snare unless it is needed for a hat or floor tom.
+  The thumb and index finger hold the pivot while the back fingers open
+  in sequence. A short double closes them early. The wrist bends behind
+  that pivot so a different grip never moves the stick tip off its target.
+  The forearm and palm share one outline. The cymbal continues tipping
+  for a moment after contact.
+- **Keys and strings.** Each of Mira's fingertips has a separate target.
+  The key stays under the finger as her wrist rolls. Distant octaves fold
+  into two five-finger spans. Jules uses the authored string and fret when
+  available. An open string needs no fretting finger. Sol alternates index
+  and middle fingers and curls each back after a pluck. Plain MIDI supplies
+  pitch, so register guides the animation. The highway remains the guide
+  for precise playing.
+- **Recorded attacks.** A live player moves on confirmed hits. In a saved
+  take the renderer can look ahead up to 320 ms in playback time, reading
+  at most 48 upcoming judgments. Only successful attacks prepare a stroke.
+  The same chord grouping and stroke counts drive preparation and contact.
+  Sound, crowd, score and replay position still use the original cursor.
+  Older recordings need no conversion.
 - **Phrasing.** Dex carries his weight from the rack toms to the floor
   tom. Mira looks along the keyboard before a wide chord. Jules rocks
   back as a double stop rings out. Sol sits into a descending bass line

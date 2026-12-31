@@ -484,11 +484,19 @@ ride while the other plays the quiet snare at 1:14. Switch to Mira
 for the wide chords, then to Full band. Jules rocks back after playing
 two strings together. Sol bends his knees as the bass line drops.
 
+Choose an individual camera to follow the hands. Dex lets the last two fingers
+open on a rebound and catches the stick before a fast second tap. Mira
+holds one key while her wrist rolls to another. Jules picks across the
+strings and Sol alternates two fingers. The stage simplifies fingering.
+Use the highway for the notes to play.
+
 To see a musician respond to the audience, play a scored part with
 Tour scenery on. Land four consecutive, well-timed attacks to earn
 the crowd's claps. After the take, choose **Watch performance** and
 select your musician. During the middle two claps they look up,
-acknowledge the crowd and turn back to their instrument.
+acknowledge the crowd and turn back to their instrument. During replay,
+the band can prepare for your recorded hits. Skip a crash in a second
+take and Dex will leave it out of the fill.
 
 To compare the lighting, choose **Full** graphics and watch Dex at 1:11
 in two unlocked venues. The light travels along the cymbal as it rocks.
