@@ -16,6 +16,12 @@ function tap(t: number, pitch: number, strength = 1, next?: number) {
   return drums.pose(0, 0);
 }
 
+// Measure the visible bend at the wrist, including the wrap at ±π.
+function wristBend(a: ReturnType<DrumPerformance["pose"]>[number]) {
+  const delta = a.palm - Math.atan2(a.wy, a.wx);
+  return Math.atan2(Math.sin(delta), Math.cos(delta)) * 180 / Math.PI;
+}
+
 describe("the stick fulcrum", () => {
   it("keeps the wrist attached as the stick rolls through a turned fill", () => {
     for (let ms = -330; ms <= 1100; ms += 5) {
@@ -27,9 +33,29 @@ describe("the stick fulcrum", () => {
         const x = a.wx + 19 * Math.cos(a.palm), y = a.wy + 19 * Math.sin(a.palm);
         assert.ok(Math.abs(x - a.dx) < 1e-8 && Math.abs(y - a.dy) < 1e-8);
         assert.ok(Math.abs(Math.hypot(x, y) - Math.hypot(gx - ex, gy - ey)) < 1e-8);
-        assert.ok(Math.abs(Math.sin(a.palm - Math.atan2(a.wy, a.wx))) < .79);
+        assert.ok(Math.abs(wristBend(a)) < 13, `hand ${i} folded at ${ms} ms`);
         assert.ok(a.pinch >= 0 && a.pinch <= 1 && a.trail >= 0 && a.trail <= 1);
       });
+    }
+  });
+
+  it("lets the stick rebound without snapping the wrist on singles and doubles", () => {
+    for (const pitch of [38, 41, 42, 48, 49, 51]) {
+      for (const power of [.22, 1]) for (const gap of [0, .115]) {
+        let previous: number[] | undefined;
+        for (let frame = -20; frame <= 40; frame++) {
+          const drums = new DrumPerformance();
+          drums.note(frame / 60, pitch, 1, 1, power);
+          if (gap) drums.note(frame / 60 - gap, pitch, 2, 1, power);
+          const angles = drums.pose(.075, 1, 0, 10, .8).map(wristBend);
+          for (const [hand, degrees] of angles.entries()) {
+            const at = `hand ${hand} on ${pitch} at frame ${frame}`;
+            assert.ok(Math.abs(degrees) < 13, `folded ${at}`);
+            if (previous) assert.ok(Math.abs(degrees - previous[hand]) < 6, `snapped ${at}`);
+          }
+          previous = angles;
+        }
+      }
     }
   });
 

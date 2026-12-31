@@ -43,6 +43,22 @@ async function inspectGrips() {
       }
     }
   }
+  // Isolate the left stick's pivot at the crash. The tip should swing
+  // freely while the back of the hand stays with the forearm.
+  const crash = new DrumPerformance();
+  crash.note(0, 49, 1, 1, 1);
+  const left = crash.pose(0, 0)[1];
+  const down = draw(left, 1, false);
+  const up = draw({ ...left, angle: left.angle - Math.PI / 3 }, 1, false);
+  let knuckles = 0, shaft = 0;
+  for (let y = 0; y < 144; y++) for (let x = 0; x < 144; x++) {
+    const k = 4 * (y * 144 + x);
+    const distance = Math.hypot(x - 72, y - 72);
+    if (distance < 22 && Math.abs(down[k] - up[k]) > 12) knuckles++;
+    if (distance > 42 && Math.abs(down[k + 3] - up[k + 3]) > 128) shaft++;
+  }
+  if (knuckles > 20 || shaft < 100) throw Error(`Crash pivot moved ${knuckles} hand pixels and ${shaft} shaft pixels`);
+
   // Give the left and right hands exactly reflected poses. Compare
   // the ink over the handle, excluding the wood's lighting at the ends.
   const a = new DrumPerformance().pose(0, 0)[0];

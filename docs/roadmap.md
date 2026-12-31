@@ -353,6 +353,11 @@ Follow [Carry a career between builds](../README.md#carry-a-career-between-build
   watch the left hand on screen right from 1:09 to 1:15. Check the
   thumb side, the butt disappearing behind the palm, and the paths
   past the elbow and chin as the hand returns from the ride.
+- For the wrist revision compare the same passage against Grounded
+  at `5b7df18`. Follow the line from elbow through wrist to knuckles
+  at the crash, on the next ride tap and on the return to the snare.
+  The stick should rebound farther than the hand. Check the other
+  hand on the hi-hat for the same motion.
 - Select Dex · Full kit. Check that the kick heel leads the pedal and
   returns later. In Satellite Heart on Expert, watch the plates open
   around 0:31. Try an imported drum part with a foot closure (44)

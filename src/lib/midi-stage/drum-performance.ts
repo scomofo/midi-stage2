@@ -18,10 +18,10 @@ const kit = {
   hat:   { hand: 0, x: 144, y: 310, bend: -0.14, lift: 0.59, arc: 1.49, lead: 0.225 },
   floor: { hand: 0, x: 249, y: 440, bend: -1.65, lift: 0.85, arc: 1.08, lead: 0.29 },
   inside: { hand: 0, x: 408, y: 434, bend: 2.31, lift: -0.98, arc: -0.96, lead: 0.32 },
-  snare: { hand: 1, x: 435, y: 433, bend: -1.91, lift: 0.95, arc: 1.63, lead: 0.25 },
-  tom:   { hand: 1, x: 485, y: 373, bend: -2.10, lift: 0.26, arc: 1.24, lead: 0.26 },
-  ride:  { hand: 1, x: 643, y: 315, bend:  0.39, lift: -0.43, arc: -0.91, lead: 0.32 },
-  crash: { hand: 1, x: 651, y: 315, bend:  0.46, lift: -0.6, arc: -1.3, lead: 0.32 },
+  snare: { hand: 1, x: 435, y: 433, bend: -1.91, lift: 0.78, arc: 1.63, lead: 0.25 },
+  tom:   { hand: 1, x: 485, y: 373, bend: -1.94, lift: 0.30, arc: 1.24, lead: 0.26 },
+  ride:  { hand: 1, x: 643, y: 315, bend:  0.4, lift: -0.32, arc: -0.91, lead: 0.32 },
+  crash: { hand: 1, x: 651, y: 315, bend:  0.48, lift: -0.51, arc: -1.3, lead: 0.32 },
 } as const;
 type Voice = keyof typeof kit;
 export const drumLead = kit.crash.lead;
@@ -33,7 +33,7 @@ const reaches = {
   floor:  { x:  4, y:  3, roll: -0.16, effort: 0.95 },
   inside: { x:  7, y:  3, roll: -0.25, effort: 0.87 },
   snare:  { x: -4, y:  1, roll:  0.09, effort: 0.95 },
-  tom:    { x: 11, y:  4, roll: -0.58, effort: 0.84 },
+  tom:    { x: 11, y:  4, roll: -0.39, effort: 0.84 },
   ride:   { x:  3, y: -1, roll: -0.06, effort: 0.41 },
   crash:  { x:  5, y: -1, roll: -0.11, effort: 1.15 },
 } satisfies Record<Voice, { x: number; y: number; roll: number; effort: number }>;
@@ -177,14 +177,14 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
   // Hover over the hat and snare between phrases. Short gaps flow from
   // the previous rebound straight into the next stroke without resetting.
   const ready: Arm = hand
-    ? { ...upperArm(hand, -3, 1, 0.07), bend: -1.71, angle: 2.19, length: 107 }
+    ? { ...upperArm(hand, -3, 1, 0.07), bend: -1.78, angle: 2.19, length: 107 }
     : { ...upperArm(hand, 0, 0, 0), bend: 0.24, angle: -3.11, length: 107 };
   let pose = ready;
   // During a ride pattern the free hand stays over the snare. Avoid
   // crossing the entire kit between adjacent cymbal taps.
   if (ride) {
     const overRide = hand
-      ? { ...upperArm(hand, 3, -1, -0.06), bend: 0.12, angle: 2 * Math.PI - 0.3, length: 103 }
+      ? { ...upperArm(hand, 3, -1, -0.06), bend: 0.29, angle: 2 * Math.PI - 0.3, length: 103 }
       : { ...upperArm(hand, 6, 2, -0.18), bend: 1.69, angle: 0.423, length: 110 };
     pose = mix(hand, pose, overRide, ride);
   }
@@ -241,10 +241,11 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
   const trail = release(.021, .068);
   const { ex, ey, gx, gy } = drumPivots[hand];
   const line = Math.atan2(gy - ey, gx - ex) + arm.bend;
-  // Project the shaft across the palm. The wrist can cock either way
-  // as the hand rolls over from snare to ride. Keep the fulcrum on the
-  // solved grip and bend the wrist behind it, never displacing the tip.
-  const flex = -.39 * Math.sin(2 * (arm.angle - line)) + (hand ? 1 : -1) * (.15 * spring - .09 * pinch);
+  // Keep the back of the hand in line with the ulna. The bead can
+  // travel through a large arc while the shaft rocks at the pinch.
+  // Resolve a small amount of the strike and rebound across the arm.
+  const across = Math.sin(arm.angle - line);
+  const flex = across * (.092 + .034 * pinch) + (hand ? -1 : 1) * .04 * spring;
   const palm = line + flex;
   const dx = (gx - ex) * Math.cos(arm.bend) - (gy - ey) * Math.sin(arm.bend);
   const dy = (gy - ey) * Math.cos(arm.bend) + (gx - ex) * Math.sin(arm.bend);
@@ -260,7 +261,10 @@ function grip(hand: Hand, arm: Arm, window: Window, cross: number) {
     arm.length -= (arm.length - reach) * ease((84 - clearance) / 34);
   }
   const wx = dx - 19 * Math.cos(palm), wy = dy - 19 * Math.sin(palm);
-  return { ...arm, pinch, spring, trail, palm, dx, dy, wx, wy };
+  // Use the outward reach to turn the knuckles away from camera.
+  // A stick bouncing over the same drum must not flip the grip.
+  const outside = ease(.65 + (hand ? 1 : -1) * .68 * dx / Math.hypot(dx, dy));
+  return { ...arm, outside, pinch, spring, trail, palm, dx, dy, wx, wy };
 }
 
 function insideSnare(hits: Hit[], age: number) {
