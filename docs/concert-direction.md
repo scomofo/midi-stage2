@@ -88,6 +88,25 @@ elapsed time after the last judgment. The recorded performance ends at the
 original song boundary. Replay, the introductory gig and live bills keep their
 own existing endings.
 
+## Hand close-ups
+
+Keep the wrist, contact point and a piece of the instrument in the same
+frame. A hand can read well in a wide shot yet lose its thumb against the
+palm in a portrait. Check the passing poses as carefully as contact.
+
+Use **Copper Wire** on **Expert** at normal speed in **Watch the house**.
+
+| Lens | Song time | What to watch |
+| --- | --- | --- |
+| Mira | 0:02.22 | Her right thumb, on screen left, reaches inward. Keep a gap between it and the curled index finger as the pad lifts. |
+| Mira | 0:06.67 | Her other thumb, on screen right, plays alongside two fingers. Look for a shorter, broader pad at the back of the key. |
+| Dex | 1:10.89–1:11.24 | Follow his left wrist on screen right from the lift into the crash. The fingers roll around one grip and the thumb follows the stick into the rebound. |
+
+Repeat Mira’s portrait in Calm. Both thumbs should remain visible when the
+pose is still. At the closing wide, check that Dex’s sticks settle clear of
+the tom. The hand shapes are drawn for these characters. Recorded movement
+guides phrasing and release, as described in [Motion sources and reuse](band-motion.md).
+
 ## Current timing and controls
 
 - Build the edit from chart position and the tempo map. Work in groups of at least 16 beats when space allows, using the number of beats in the section’s first four playback seconds as a lower bound. Merge a short remainder into the preceding phrase. Honour section boundaries.

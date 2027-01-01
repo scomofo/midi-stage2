@@ -14,7 +14,7 @@ import { makeDrumKit, playCymbals, playDrums, playDrumShoulders } from "./drum-k
 import { legMarks, standingStance } from "./standing-stance";
 import { makePickingHand, playPickingHand } from "./picking-hand";
 import { makeFretHand, playFretHand } from "./fret-hand";
-import { drawRestingKeys } from "./keyboard-fingers";
+import { clipRestingHands, drawRestingKeys } from "./keyboard-fingers";
 import { makeKeyboardHands, playKeyboardHands } from "./keyboard-hands";
 import { LIVE_ID } from "./house-encore";
 import { clapMotion } from "./ovation";
@@ -602,9 +602,11 @@ function drawMusician(ctx: Context, atlas: HTMLImageElement, figure: Figure, pos
       ctx.clip(pose.body, "evenodd");
     }
   }
+  const restingHands = pose.hands && !(motion && pose.texture);
+  if (restingHands) clipRestingHands(ctx);
   if (!motion || !pose.texture || !pose.fret) ctx.drawImage(atlas, col * cell, row * cell, cell, cell, 0, 0, 768, 768);
-  if (pose.hands && !(motion && pose.texture)) drawRestingKeys(ctx);
   ctx.restore();
+  if (restingHands) drawRestingKeys(ctx);
   if (motion && pose.texture) {
     ctx.save();
     const drop = motion.dip + motion.sink;

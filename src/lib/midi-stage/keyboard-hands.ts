@@ -66,7 +66,11 @@ export function keyWristPose(travel: number, press: number, flourish: number, fe
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
   flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
-  const { rise, lift, travelX } = keyWristPose(travel, press, flourish, feature, rebound, wrist);
+  const contact = pressure ? Math.max(0, ...pressure) : 0;
+  const pose = keyWristPose(travel, Math.max(press, contact), flourish, feature, rebound, wrist);
+  // Settle into the chord instead of stretching a finger as the arm rebounds.
+  const rise = pose.rise - 3.25 * contact;
+  const lift = pose.lift * (1 - .78 * contact) - .055 * contact;
   const low = a.sx < 346;
   const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
   const px = a.sx + shift.x - 346, py = a.sy + shift.y - 375;
@@ -81,7 +85,9 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   const b = x0 - slope * y0;
   const c = x0 * x0 + y0 * y0 - (a.humerus + a.radius - 0.6) ** 2;
   const limit = (Math.sqrt(Math.max(0, b * b - sq * c)) - b) / sq;
-  const dx = Math.min(limit, travelX);
+  // Centre each wrist behind its four long fingers. Leave the thumb
+  // room on the inside, especially where the high arm is foreshortened.
+  const dx = Math.min(limit, (low ? 2 : 8) + pose.travelX * (.72 - .54 * contact));
   const x = x0 + dx, y = y0 - slope * dx;
   const bend = (x * x + y * y - a.humerus ** 2 - a.radius ** 2) / (2 * a.humerus * a.radius);
   const elbow = -Math.acos(Math.min(1, Math.max(-1, bend)));
