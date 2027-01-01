@@ -10,10 +10,10 @@ type Context = CanvasRenderingContext2D;
 // The elbow patch is shared by the two rigid links. Cut the whole arm out
 // as one contour so overlapping patches don't open holes in an even-odd mask.
 function arm(sx: number, sy: number, ex: number, ey: number, wx: number, wy: number,
-  upper: string, lower: string, palm: string) {
+  upper: string, lower: string) {
   return {
     sx, sy, ex, ey, wx, wy,
-    upper: new Path2D(upper), lower: new Path2D(lower), palm: new Path2D(palm),
+    upper: new Path2D(upper), lower: new Path2D(lower),
     humerus: Math.hypot(ex - sx, ey - sy), radius: Math.hypot(wx - ex, wy - ey),
     shoulder: Math.atan2(ey - sy, ex - sx), elbow: Math.atan2(wy - ey, wx - ex),
   };
@@ -22,12 +22,10 @@ function arm(sx: number, sy: number, ex: number, ey: number, wx: number, wy: num
 export function makeKeyboardHands() {
   const left = arm(289, 255, 278, 335, 317, 358,
     "M273 257 Q277 233 295 239 Q309 250 302 284 L293 328 Q286 351 274 349 Q258 346 264 316Z",
-    "M264 332 Q278 316 292 329 Q308 341 326 351 Q321 364 318 368 Q292 362 267 349 Q260 343 264 332Z",
-    "M311 363 Q313 352 326 350 Q340 357 352 358 L352 364 L344 365 Q337 370 327 369 L321 367Z");
+    "M264 332 Q278 316 292 329 Q308 341 326 351 Q321 364 318 368 Q292 362 267 349 Q260 343 264 332Z");
   const right = arm(396, 264, 405, 337, 431, 352,
     "M396 247 Q412 252 411 274 Q413 300 420 329 Q417 351 404 351 Q392 351 390 316 L390 310 Q397 297 392 283Z",
-    "M392 336 Q405 316 421 328 L439 346 Q431 350 432 360 Q398 357 394 348Z",
-    "M425 355 Q426 343 439 343 L449 349 Q462 351 470 355 L467 359 L450 363 Q441 366 432 360Z");
+    "M392 336 Q405 316 421 328 L439 346 Q431 350 432 360 Q398 357 394 348Z");
   const cuts = [
     new Path2D("M272 257 Q277 232 295 238 Q311 252 302 286 L298 330 Q302 339 329 348 Q341 355 354 357 L368 366 L371 385 L318 388 L313 371 Q289 364 263 348 Q256 341 263 312Z"),
     new Path2D("M391 246 Q412 248 412 274 Q414 299 424 326 L441 340 Q468 350 491 363 L490 367 L486 369 L484 379 L431 381 L429 364 Q390 356 389 341 L384 314 Q398 298 392 283Z"),
@@ -99,9 +97,9 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.fill(a.upper);
   pivot(ctx, a.ex, a.ey, elbow - (a.elbow - a.shoulder));
   ctx.fill(a.lower);
-  pivot(ctx, a.wx, a.wy, a.elbow - shoulder - elbow - lift);
-  ctx.fill(a.palm);
   ctx.restore();
+  // The palm and thumb share the wrist transform. End the original
+  // texture at the cuff so no painted knuckle peeks through a rolled hand.
   playFingers(ctx, low, pressure, dx, -rise - slope * dx, -lift, light);
 }
 
