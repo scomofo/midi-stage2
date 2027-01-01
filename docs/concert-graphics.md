@@ -269,6 +269,15 @@ A practice section starts with the same lighting cue as the full song.
   and the others lean in on the second. The replay opens to a wide shot.
   Each mint diamond marks a first clap. Choose **Crowd response** to
   hear the lead-in and jump between responses. Older takes still play.
+- **Last Light.** When judging closes, the game commits the result and starts
+  saving the replay as usual. Full songs with a hit and **Watch the house** get
+  a 2.25-second closing shot. Autoplay has a visual crowd response only.
+  The song clock stops. The stage samples releases on a separate clock and
+  the audio engine lets the existing room impulse decay. Starting again
+  clears that tail. Choose **View results** or press Space, Enter or Escape
+  on the stage to skip. Practice, the introductory gig, live bills, zero-hit
+  scored takes, Calm, reduced motion and disabled tour or camera skip the hold.
+  See [Last Light](concert-direction.md#31-last-light) for the shot timing.
 - **Quiet modes.** Calm and system reduced motion park the band, lights and
   audience, suppress sparks and camera movement, and preserve note travel,
   judgment cues and the boost label. Beat and section cues use song time so

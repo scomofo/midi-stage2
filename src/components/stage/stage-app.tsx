@@ -73,6 +73,7 @@ import { loadSessionPreferences, saveSessionPreferences } from "@/lib/midi-stage
 import { clearRehearsalBookmark, loadRehearsalBookmark, resolveRehearsalBookmark, saveRehearsalBookmark, type RehearsalBookmark } from "@/lib/midi-stage/rehearsal-bookmark";
 import { useStageMidi } from "@/components/stage/use-stage-midi";
 import { PianoGuide } from "@/components/stage/piano-guide";
+import { FINISH_GRACE, beginFinale, sampleFinale, type ConcertFinale } from "@/lib/midi-stage/concert-finale";
 import { AudioEngine } from "@/lib/midi-stage/audio";
 import {
   Judge,
@@ -154,6 +155,7 @@ type Attack = {
 };
 
 type Bag = {
+  finale?: ConcertFinale;
   audio: AudioEngine;
   renderer: StageRenderer | null;
   song: Song;
@@ -467,6 +469,7 @@ export function StageApp() {
   const concert = useMemo(() => editingBill ? liveBill(careerData, builtInSongs, firstHouseRiff()?.join("") ?? null) : null,
     [editingBill, careerData, builtInSongs]);
   const liveTrack = show?.current;
+  const showingFinale = !liveTrack && !overlay && !!results && status === "ready";
   const song = liveTrack ?? builtInSongs.find((entry) => entry.id === songId) ?? selectedImport ?? builtInSongs[0]!;
 
   // A new import may be below the fold. Reveal that row without moving
@@ -574,6 +577,7 @@ export function StageApp() {
   }
 
   function rebuild(b: Bag) {
+    b.finale = undefined;
     b.rival = undefined;
     b.chase = undefined;
     b.paintedStatus = undefined;
@@ -693,7 +697,7 @@ export function StageApp() {
 
   function hit(b: Bag, p: Player, lane: number, token: string, attack: Attack = {}) {
     const { velocity = 105, inputPitch, profileId, event } = attack;
-    if (timingCapture.current || watching.current) return;
+    if (timingCapture.current || watching.current || b.finale) return;
     const keyboard = token.startsWith("key:") || token.startsWith("pad-key:");
     const profile = profileId ?? (keyboard ? KEYBOARD_ID : undefined);
     const offsetMs = profile ? timingRef.current.offsets[profile] ?? 0 : 0;
@@ -1313,8 +1317,14 @@ export function StageApp() {
     setLastPracticeTake(null);
   }, []);
 
+  const revealResults = useCallback(() => {
+    const b = bag.current;
+    if (!b?.finale) return;
+    b.finale = undefined;
+    setOverlay(true);
+  }, []);
+
   const finish = useCallback((b: Bag) => {
-    b.audio.stop();
     if (b.song.guitarMode === "fret-strum") {
       b.fretInputs.clear();
       b.pressed.clear();
@@ -1356,6 +1366,12 @@ export function StageApp() {
     score += b.solo?.points ?? 0;
     b.recorder?.scoreAt(b.song.duration, score);
     const accuracy = n ? (100 * weight) / n : 0;
+    // The introductory gig has its own handoff and live bills have a bow.
+    // Resolve all scoring and saves now. Only defer the panel itself.
+    const finale = showRef.current || b.fullSong.id === LIVE_ID ? undefined : beginFinale({
+      demo: b.demo, practice: !!b.practice, hits: perfect + great + good, accuracy, reduced: b.reduced, feel: b.feel,
+    }, performance.now() / 1000);
+    b.audio.stop(!!finale);
     const key = bestKey(b.song, b.difficulty, b.speed, b.players);
     const previousBest = b.practice ? 0 : loadBest(key);
     const newBest = !b.demo && !b.practice && score > previousBest;
@@ -1389,6 +1405,8 @@ export function StageApp() {
     }
     if (newlyUnlocked.length || record || tour?.encore?.earned || tour?.platinum || tour?.rival?.won) {
       b.audio.crowdCheer(3.2, 1.0);
+    } else if (finale && crowdParticipates(b) && b.volume > 0 && b.audio.ctx) {
+      b.audio.crowdCheer(.95, .14 + .32 * finale.strength, b.audio.ctx.currentTime + .28);
     }
 
     const take = b.recorder?.finish(key, b.song, venueAtStart.current, b.speed, score,
@@ -1494,8 +1512,9 @@ export function StageApp() {
       return;
     }
     gamepadUsed.current = false;
+    b.finale = finale;
     setResults(completed);
-    setOverlay(true);
+    setOverlay(!finale);
   }, [startSession, readLatestCareer, commitCareer, publishShow]);
 
   // Restore after hydration; never write the server-rendered defaults over a saved setup.
@@ -1796,7 +1815,7 @@ export function StageApp() {
       // obscured preview can redraw less often, while input keeps polling.
       // Always present a new passage or transport state on its first frame.
       // Throttling applies only to subsequent previews of that same state.
-      if (b.paintedStatus === b.status && b.status !== "playing" && !b.feelOpen && !b.flashes.length && !b.pressed.size) {
+      if (!b.finale && b.paintedStatus === b.status && b.status !== "playing" && !b.feelOpen && !b.flashes.length && !b.pressed.size) {
         const gap = b.libraryOpen || b.finderOpen ? 150 : b.status === "paused" || b.reduced ? 80 : 32;
         if (stamp - b.lastFrame < gap) {
           raf = requestAnimationFrame(loop);
@@ -1821,7 +1840,7 @@ export function StageApp() {
           }
           updateSolo(b, t);
           recordPace(b, t);
-          if (t >= b.song.duration + 0.35 * b.speed) {
+          if (t >= b.song.duration + FINISH_GRACE * b.speed) {
             finish(b);
             t = b.position;
           }
@@ -1864,14 +1883,16 @@ export function StageApp() {
       if (b.status === "playing" && !anyOverdriveActive) b.recorder?.endBoost(t);
       // A selection during pause applies to the next gig. Keep the current
       // stage, ticket, challenge and eventual credit together until reset.
-      const venueId = b.status === "ready" ? careerDataRef.current.selectedVenueId : venueAtStart.current;
+      const finale = b.finale && sampleFinale(b.finale, now, b);
+      if (b.finale && !finale) revealResults();
+      const venueId = b.status === "ready" && !finale ? careerDataRef.current.selectedVenueId : venueAtStart.current;
       const activeVenue = VENUES.find((v) => v.id === venueId) || VENUES[0];
 
       // Keep the idle venue off the main thread while we're measuring taps.
       // The transport is stopped, and Soundcheck paints its own beat counter.
       const solo = b.status === "playing" || b.status === "paused" ? b.solo?.frame(t) : undefined;
       if (!timingCapture.current) b.renderer.draw({
-        frameStamp: stamp,
+        finale, frameStamp: stamp,
         controller: controller.current,
         practice: !!b.practice,
         song: b.song,
@@ -2053,7 +2074,7 @@ export function StageApp() {
       cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [finish, pauseSession]);
+  }, [finish, pauseSession, revealResults]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2067,6 +2088,14 @@ export function StageApp() {
         return;
       }
       if (finderOpen) return; // The finder owns all keys, including Escape.
+      if (b.finale && !timingCapture.current && !libraryOpen && !feelOpen && !menu && !soundcheckOpen
+        && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && !el.isContentEditable
+        && !el.closest("input, select, textarea, [role=dialog]")
+        && (e.code === "Escape" || ((e.code === "Enter" || e.code === "Space") && !el.closest("button, a")))) {
+        e.preventDefault();
+        if (!e.repeat) revealResults();
+        return;
+      }
       if (e.code === "Escape") {
         e.preventDefault();
         if (timingCapture.current) timingCapture.current.cancel();
@@ -2142,7 +2171,7 @@ export function StageApp() {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("keyup", onUp);
     };
-  }, [pauseSession, startSession, resetReady, triggerOverdrive, triggerSolo, careerOpen, feelOpen, libraryOpen, menu, soundcheckOpen, finderOpen, readingImport, savingImport]);
+  }, [revealResults, pauseSession, startSession, resetReady, triggerOverdrive, triggerSolo, careerOpen, feelOpen, libraryOpen, menu, soundcheckOpen, finderOpen, readingImport, savingImport]);
 
   useEffect(() => {
     if (!toast) return;
@@ -2151,10 +2180,10 @@ export function StageApp() {
   }, [toast]);
 
   useEffect(() => {
-    if (!unlockedToast) return;
+    if (!unlockedToast || showingFinale) return;
     const id = setTimeout(() => setUnlockedToast(null), 4000);
     return () => clearTimeout(id);
-  }, [unlockedToast]);
+  }, [unlockedToast, showingFinale]);
 
   const midi = useStageMidi({
     onNoteOn: (note, velocity, token, source, event) => {
@@ -2705,7 +2734,7 @@ export function StageApp() {
 
   const analysisInstrument = importProgress?.instrument ?? audioImportMode;
   const enabled = players.filter((p) => p.enabled);
-  const busy = status === "playing" || status === "starting";
+  const busy = status === "playing" || status === "starting" || showingFinale;
   const guitarMode = song.guitarMode === "fret-strum";
   const scoredGuitar = hasScoredGuitar(song, players);
   const realGuitar = scoredGuitar && enabled.length === 1;
@@ -2783,7 +2812,7 @@ export function StageApp() {
   return (
     <div data-live={liveTrack ? Math.min(show.results.length + 1, show.bill.tracks.length) : undefined}
       data-calm={feel.preset === "calm" || undefined}
-      className={cn("stage-shell flex min-h-dvh flex-col", (focusStage || liveTrack) && "stage-focused", (status === "playing" || liveTrack) && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
+      className={cn("stage-shell flex min-h-dvh flex-col", (focusStage || liveTrack) && "stage-focused", (status === "playing" || liveTrack || showingFinale) && "stage-performing", (guitarMode || realGuitar) && "stage-guitar-mode", realGuitar && "stage-real-guitar")}>
       {show && <img hidden alt="" src={PORTRAITS} />}
       {show && show.phase !== "playing" && bag.current &&
         <LiveBreak show={show} audio={bag.current.audio} input={knocks} speed={speed} difficulty={difficulty}
@@ -3225,7 +3254,7 @@ export function StageApp() {
                 <span><span aria-label="Remaining time">{formatTime(Math.max(0, stageSong.duration - elapsed) / speed)}</span> <small>remaining</small></span>
               </div>
             </div>
-            {bag.current?.demo && feel.tour !== false && (status === "playing" || status === "paused") ? (
+            {bag.current?.demo && feel.tour !== false && (status === "playing" || status === "paused" || showingFinale) ? (
               <div className="house-camera">
                 <div><strong>Band camera</strong><small>Autoplay · No score</small></div>
                 <BandCamera view={demoView} onChange={view => {
@@ -3288,6 +3317,13 @@ export function StageApp() {
               tabIndex={-1}
               onPointerMove={onCanvasPointerMove}
             />
+            {showingFinale && !feelOpen && (
+              <button type="button" onClick={revealResults}
+                className="absolute bottom-4 right-4 z-10 rounded-full border px-4 py-2 text-sm font-medium"
+                style={{ background: "#0b0b14df", color: "#fff3db", borderColor: "#ffcf8d80" }}>
+                View results
+              </button>
+            )}
             {countIn ? <StageCountIn count={countIn} demo={bag.current?.demo ?? false} /> : null}
 
             {liveTrack && status === "paused" && <section className="live-pause" aria-label="Concert paused">
@@ -3672,7 +3708,7 @@ export function StageApp() {
         </>
       ) : null}
 
-      {unlockedToast ? (
+      {unlockedToast && !showingFinale ? (
         <div role="alert" className="pointer-events-none fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl bg-elevated p-4 shadow-[0_0_0_1px_rgba(143,212,196,0.5)] border border-accent/40 animate-in slide-in-from-bottom-4 duration-300">
           <span className="text-3xl">{unlockedToast.icon}</span>
           <div>

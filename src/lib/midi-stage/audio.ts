@@ -710,12 +710,12 @@ export class AudioEngine {
     }
   }
 
-  stop() {
+  stop(ringOut = false) {
     this.generation++;
     this.running = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (this.ctx) this.mix.close(this.ctx);
+    if (this.ctx) this.mix.close(this.ctx, ringOut);
     this.hats.clear();
     this.guideTap = false;
     for (const n of [...this.nodes]) n.stop();

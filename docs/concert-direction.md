@@ -17,6 +17,7 @@ These are visual references. Keep our own performers, blocking, lighting cues an
 | Situation | Decision | What the audience should see |
 | --- | --- | --- |
 | Opening, chorus or ending | Give the group the stage. Keep Mira, Dex, Jules and Sol in that screen order. | The distance between the players, the riser, the floor and the audience. |
+| After the last release | Stay wide for the reaction. Let the front light soften before results. | The sticks come in, four faces turn at different times and the room responds. |
 | A player carries a phrase | Cut to a portrait and ease closer once. Carry the camera position through a continuing solo. | A face and enough technique to identify the source of the sound. |
 | Neighbours trade a cue | Frame both before the glance and hold through the answer. Keep the camera still while the key light moves. | The outgoing gesture, eye contact, the incoming attack and the player settling back. |
 | The cue crosses another player | Stay wide. | The audience can follow the line of sight across the room. |
@@ -60,6 +61,32 @@ The decision uses the first note of each instrument across all its parts, includ
 Reserve 1.05 playback seconds after the last eligible entrance. Keep the ordinary edit if that would interrupt a planned exchange or the closing wide. If the space remaining for a portrait is shorter than 1.8 seconds, stay wide until the next shot. Warmth begins 0.38 seconds before an entrance, settles just after contact and eases back to venue light over the last 0.66 seconds. The smaller shadow layer in Performance mode uses the same timing.
 
 Check both the opening and a backward seek into it. Repeat with **Full band**, reduced motion and lights at zero. A fixed view keeps the ordinary venue lighting. Scored play keeps the highway. On imported piano parts, a long note still sounding under shorter attacks can carry the next phrase until its release.
+
+## 31. Last Light
+
+The last note belongs to the players. The next two seconds belong to the room.
+Carry the steady ensemble frame from *Stop Making Sense* through the silence.
+Borrow the warm face light and patience with a reaction from *The Last Waltz*.
+Keep the hands, faces and front rows in one picture so we can see which movement
+provokes the next. A second cut here would hide that relationship.
+
+| Time after judging closes | Direction |
+| --- | --- |
+| 0.00 s | Release the lanes. Hold the closing wide in Director or keep the viewer’s chosen portrait. Let the existing room reflections decay. |
+| 0.06–0.52 s | Jules looks up, followed by Mira, Sol and Dex. The warm keys come up together. Let Dex finish the rebound and bring the sticks over his lap. |
+| 0.28–0.92 s | Bring the audience up under the glances. Carry an earned closing wave across the cut. Give a quieter take a smaller response. |
+| 0.92–1.78 s | Stay for the nods and smiles. Keep feet, keyboard, stool and kit planted. |
+| 1.78–2.25 s | Dim the stage and reveal the saved result. |
+
+Review **Voltage Run** in Director, then **After Hours** on Dex. Both stick tips
+should remain visible in the resting pose. Watch again on the highway and skip
+with **View results**. A missed crash stays missed. Check a full import as well
+as a looping passage. Only the full take gets this ending.
+
+[Finale timing and performance](../src/lib/midi-stage/concert-finale.ts) use
+elapsed time after the last judgment. The recorded performance ends at the
+original song boundary. Replay, the introductory gig and live bills keep their
+own existing endings.
 
 ## Current timing and controls
 

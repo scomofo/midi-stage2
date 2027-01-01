@@ -5,6 +5,7 @@ import type { Strike } from "./concert-direction";
 import { clamp, lowerBound } from "./engine";
 import { PlayingBody } from "./playing-body";
 import { phraseLead } from "./phrasing";
+import { finaleGesture } from "./concert-finale";
 import { acknowledge } from "./front-portrait";
 import { DrumFootwork } from "./drum-footwork";
 import { DrumPerformance, drumLead } from "./drum-performance";
@@ -18,7 +19,7 @@ import type { GuitarPosition, Instrument, Note } from "./types";
 
 type Frame = Pick<DrawState, "t" | "now" | "status" | "speed" | "song" | "demo" | "players" |
   "judges" | "reduced" | "feel" | "flashes" | "feature" | "strikes" | "replayApproach" | "replayHolds" | "signature" |
-  "crowdReaction" | "recovery" | "ovation">;
+  "crowdReaction" | "recovery" | "ovation" | "finale">;
 
 // Smooth endpoints let a wrist come to rest between notes. All ages are in
 // playback seconds, so a slower practice tempo spaces the strokes farther apart.
@@ -379,7 +380,8 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
     ? signaturePose(id, state.signature, state.t, state.speed, tempoAt(state.song, state.signature.time)) : null;
   const response = live && !state.demo ? ensemble(state, id) : { lean: 0, nod: 0 };
   const free = 1 - (move?.light ?? 0);
-  const drive = live ? (1 + feature * 0.32) * free : 0;
+  const ending = state.finale && finaleGesture(state.finale, id);
+  const drive = live ? (1 + feature * 0.32) * free * (1 - .84 * (ending?.settle ?? 0)) : 0;
   const cuePartner = live ? exchangeAt(state.song, state.t, state.speed, id) : undefined;
   // Keep the pair together through a charted cue. A recovery outside
   // that window is driven by a successful judgment, never a forecast.
@@ -391,8 +393,8 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   // Only the musician who earned the claps looks out to the audience.
   // Let the first clap land before looking up and return on the fourth.
   const claps = live && !state.demo && state.ovation?.id === id ? state.ovation.beats : null;
-  const audience = claps ? ease((state.t - claps[0]) / Math.max(.01, claps[1] - claps[0]))
-    * ease((claps[3] - state.t) / Math.max(.01, claps[3] - claps[2])) : 0;
+  const audience = ending?.turn ?? (claps ? ease((state.t - claps[0]) / Math.max(.01, claps[1] - claps[0]))
+    * ease((claps[3] - state.t) / Math.max(.01, claps[3] - claps[2])) : 0);
   const signature = glance && move ? Math.min(1, move.light / (state.signature?.partner === id ? .78 : 1)) : 0;
   const turn = ((exchange?.turn ?? 0) * (1 - audience) - .5 * audience) * (1 - signature) + glance * signature;
   const twist = clamp(rhythm.twist * drive + .82 * (exchange?.twist ?? 0) * free * (1 - audience)
@@ -402,7 +404,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   const cue = accent && accent.force <= .8 ? {
     phase: accent.phase, force: accent.force * (1 - (1 - rhythm.accent) * ease((state.t / state.speed - .1) / .4)),
   } : accent;
-  const pose = live ? downbeat(state, id, cue) : { lean: 0, nod: 0, dip: 0 };
+  const pose = live && !ending ? downbeat(state, id, cue) : { lean: 0, nod: 0, dip: 0 };
   const limit = id === "keys" || id === "drums" ? 0.075 : 0.2;
   // Transfer the seat through the torso before solving the arms against
   // the fixed kit. The whole rig stays planted on the riser.
@@ -414,12 +416,12 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
     - wrists.right.shoulder * (1 - .8 * Math.max(0, travelR))) : 0;
   const lean = clamp((rhythm.lean + .002 * (footwork?.seatX ?? 0) + pianoTilt) * drive + (response.lean + pose.lean) * free
     + (strings ? .096 : .052) * bend, -limit, limit) + (move?.lean ?? 0);
-  const dip = (move?.dip ?? 0) + pose.dip * free;
+  const dip = (move?.dip ?? 0) + pose.dip * free + (strings ? ending?.dip ?? 0 : 0);
   const shift = clamp(rhythm.shift * drive + (strings ? 19 * bend : 0), -30, 30) + (move?.shift ?? 0);
   const sink = rhythm.sink * drive + (strings ? (exchange?.sink ?? 0) * free : 0);
-  const thanks = claps ? acknowledge(id, state.t, claps, audience * free) : null;
+  const thanks = ending?.thanks ?? (claps ? acknowledge(id, state.t, claps, audience * free) : null);
   const headY = clamp(rhythm.headY * drive - 3.8 * Math.abs(turn) + (thanks?.drop ?? 0), -4, 7);
-  const chest = clamp(rhythm.chest + .65 * (footwork?.seatY ?? 0), -6, 14) * drive;
+  const chest = clamp(rhythm.chest + .65 * (footwork?.seatY ?? 0), -6, 14) * drive + (strings ? 0 : ending?.dip ?? 0);
   // The same dip into a note rotates in the opposite direction when
   // the musician is facing left. Keep roll out of the front view.
   const nod = (thanks?.roll ?? 0) + (1 - 2 * ease(-turn)) * clamp(drive * rhythm.nod
@@ -438,7 +440,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
       + (move?.nod ?? 0) * 2.4, -1, 1),
   } : null;
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
-    travelL, travelR, drumPose: drums?.pose(lean, feature, move?.cross, chest, twist, nod, headY),
+    travelL, travelR, drumPose: drums?.pose(lean, feature, move?.cross, chest, twist, nod, headY, ending?.rest),
     ...(footwork && { footwork }), ...(wrists && { wrists }), portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
     impact, held, follow, feature, move };
 }

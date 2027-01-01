@@ -6,9 +6,11 @@ import { roomImpulse } from "./venue-acoustics";
 export class StageMix {
   private impulse?: { venue: string; buffer: AudioBuffer };
   private room?: { send: BiquadFilterNode; space: ConvolverNode; wet: GainNode };
+  private cancelTail?: () => void;
   private pans = new WeakMap<AudioNode, Map<number, StereoPannerNode>>();
 
   open(ctx: BaseAudioContext, master: GainNode, venue: string) {
+    this.close(ctx);
     if (!ctx.createConvolver) return;
     if (this.impulse?.venue !== venue) {
       const [left, right] = roomImpulse(venue, ctx.sampleRate);
@@ -49,15 +51,32 @@ export class StageMix {
     if (this.room) voice.connect(this.room.send);
   }
 
-  close(ctx: BaseAudioContext) {
+  close(ctx: BaseAudioContext, ringOut = false) {
+    this.cancelTail?.();
     if (!this.room) return;
     const { send, space, wet } = this.room;
     this.room = undefined;
-    wet.gain.setTargetAtTime(0, ctx.currentTime, .006);
-    setTimeout(() => {
+    const disconnect = () => {
       send.disconnect();
       space.disconnect();
       wet.disconnect();
-    }, 60);
+    };
+    const fade = () => {
+      wet.gain.setTargetAtTime(0, ctx.currentTime, .006);
+      setTimeout(disconnect, 60);
+    };
+    if (!ringOut || !space.buffer) return fade();
+
+    // Voices still stop within 50 ms. Let their last reflections travel
+    // through the existing room, unless a stop or restart cuts them short.
+    const timer = setTimeout(() => {
+      this.cancelTail = undefined;
+      disconnect();
+    }, Math.ceil(space.buffer.duration * 1000) + 60);
+    this.cancelTail = () => {
+      clearTimeout(timer);
+      this.cancelTail = undefined;
+      fade();
+    };
   }
 }

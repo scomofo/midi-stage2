@@ -6,7 +6,7 @@ import { paintPitPortrait, pitPortraits as profiles } from "./pit-portraits";
 import { tourColors } from "./tour-art";
 
 type Context = CanvasRenderingContext2D;
-type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction" | "concertEnergy" | "ovation" | "recovery">;
+type Scene = Pick<DrawState, "status" | "demo" | "reduced" | "feel" | "t" | "speed" | "applause" | "crowdReaction" | "concertEnergy" | "ovation" | "recovery" | "finale">;
 const dark = "#070914";
 const tau = Math.PI * 2;
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -343,7 +343,7 @@ const fans = Array.from({ length: 4 }, (_, row) => Array.from({ length: 44 }, (_
 export function audienceCue(state: Scene, beat: number, side: number, curtain: number | null = null) {
   const still = state.reduced || state.feel.preset === "calm" || state.feel.crowd < .03 || state.t < 0 || !(state.speed > 0) ||
     (state.status !== "playing" && state.status !== "paused");
-  const live = !still && !state.demo;
+  const live = !still && (!state.demo || !!state.finale);
   const reaction = live ? state.crowdReaction : null;
   const applause = live ? state.applause : null;
   // Both banks meet the sound on the same frame, including when a player
@@ -563,7 +563,8 @@ export function paintTourAudience(ctx: Context, w: number, h: number, state: Dra
   const { pit, gesture } = houseAudience(id);
   const colors = tourColors(id);
   const population = !fullWidth && state.players.filter(player => player.enabled).length >= 3 ? 6 : pit;
-  const curtain = curtainCall(state)?.progress ?? null;
+  // A scored audience is already standing after the last four beats.
+  const curtain = state.finale ? (state.demo ? state.finale.rise : 1) : curtainCall(state)?.progress ?? null;
   const close = fullWidth && state.crowdView;
   const turn = (pit - houses.garage.pit) * 2;
   ctx.save();

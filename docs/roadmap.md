@@ -35,6 +35,7 @@
 | 28 | Glances, shared phrasing and recovery reactions | Implemented, player review pending |
 | 29 | Director camera, lighting and concert film references | Implemented, visual review pending |
 | 30 | First Light. Hold the opening wide as each musician enters | Implemented for desktop, visual review pending |
+| 31 | Last Light. Stay with the players through the release and audience response | Implemented for desktop, player review pending |
 
 ## 1a and 1b. Desktop playtest
 
@@ -461,3 +462,11 @@ Use the [entrance review](concert-direction.md) to check
 the order of the lights and the timing of the first cut. Try a track with a
 pickup, an import with a delayed first section label and an arrangement with
 overlapping piano notes. Compare Director with Full band on the same passage.
+
+## 31. Last Light
+
+Finish a scored song, then watch the same ending in **Watch the house**.
+Use the [closing shot review](concert-direction.md#31-last-light) to compare
+the ensemble with Dex’s camera. Check an immediate retry, a practice loop
+and a take with no hits. In Focus stage the result button should stay visible
+without the controls moving the picture during the hold.

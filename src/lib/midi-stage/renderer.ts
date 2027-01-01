@@ -1,3 +1,4 @@
+import { endingFrame, type FinaleFrame } from "./concert-finale";
 import { createTourArt } from "./tour-art";
 import { createApron, createFootprints, paintApron, projectPlane } from "./stage-depth";
 import type { Truss } from "./performance-light";
@@ -66,6 +67,7 @@ type Geom = {
 };
 
 export type DrawState = {
+  finale?: FinaleFrame;
   /** Browser animation callback time in ms. Omit for seeks and stills. */
   frameStamp?: number;
   tour?: boolean;
@@ -316,11 +318,11 @@ export class StageRenderer {
   }
 
   draw(state: DrawState) {
-    if (state.demo && state.bandView && state.tour !== false && state.t >= 0
-      && (state.status === "playing" || state.status === "paused")) {
+    if (state.finale || (state.demo && state.bandView && state.tour !== false && state.t >= 0
+      && (state.status === "playing" || state.status === "paused"))) {
       this.active = [];
       this.geom.clear();
-      return this.drawReplay(state);
+      return this.drawReplay(state.finale ? endingFrame(state, state.finale) : state);
     }
     this.stillReplay = "";
     const { ctx } = this;
@@ -472,6 +474,13 @@ export class StageRenderer {
       ctx.restore();
     }
     this.paintVignette(state);
+    if (state.finale?.fade) {
+      ctx.save();
+      ctx.fillStyle = "#090912";
+      ctx.globalAlpha = .58 * state.finale.fade;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
   }
 
   private paintStage(state: DrawState, backdrop: HTMLCanvasElement, quiet: boolean, tour: boolean) {

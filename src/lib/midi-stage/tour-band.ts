@@ -771,11 +771,11 @@ export function paintTourBand(
     const cue = concertCue(state.song, state.t, false, state.music);
     truss = tourTruss(state, cue, concertLighting(state, cue));
   }
-  const focus = tourBandFocus(state.song, state.t, !lights || !moving);
+  const focus = state.finale ? "band" : tourBandFocus(state.song, state.t, !lights || !moving);
   const solo = focus === "keys" || focus === "guitar";
   const feature = moving ? state.feature?.amount ?? 0 : 0;
   const chorus = focus === "band";
-  const pulse = moving ? Math.exp(-6 * (beat % 1)) : 0;
+  const pulse = moving && !state.finale ? Math.exp(-6 * (beat % 1)) : 0;
   const accent = bandAccent(state);
   const opening = coverage?.kind === "ensemble" ? coverage.opening : undefined;
   const mix = opening?.mix ?? 0;
@@ -800,7 +800,7 @@ export function paintTourBand(
     const motion = bandMotion(state, figure.id, beat, accent);
     const attack = motion?.impact ?? 0;
     const move = motion?.move?.light ?? 0;
-    const key = stageKey(coverage, figure.id);
+    const key = state.finale?.key ?? stageKey(coverage, figure.id);
     const waiting = opening?.[figure.id].shade ?? 0;
     // Hold both silhouettes while the light moves from the pickup to
     // the answer. Manual lenses keep the venue's ordinary specials.

@@ -226,7 +226,7 @@ function doubleStroke(last: Hit, next: Hit, lean: number, feature: number, chest
   return { ...arm, ...upperArm(drum.hand, arm.shoulderX, arm.shoulderY, roll) };
 }
 
-function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number, turn?: TorsoTurn): Arm {
+function sample(hand: Hand, window: Window, lean: number, feature: number, cross: number, ride: number, chest: number, turn?: TorsoTurn, rest = 0): Arm {
   const { last, next } = window;
   const { sx, sy } = drumPivots[hand];
   const shift = turn ? jointOffset(turn, sx, sy) : { x: 0, y: 0 };
@@ -243,6 +243,14 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
       ? { ...upperArm(hand, 3, -1, 0.05), span: 70, bend: 5.64, angle: 2 * Math.PI - 0.3, length: 103 }
       : { ...upperArm(hand, 6, 2, -0.23), span: 72, bend: .06, angle: 0.423, length: 110 };
     pose = mix(hand, pose, overRide, ride);
+  }
+  if (rest) {
+    // After the last rebound the hands settle above the lap. Foreshorten
+    // the sticks toward the audience so both tips clear the rack tom.
+    const resting = hand
+      ? { ...upperArm(hand, -2, 4, .04), span: 46, bend: 2.92, angle: 2.26, length: 65 }
+      : { ...upperArm(hand, 4, 5, -.18), span: 57, bend: .14, angle: .74, length: 77 };
+    pose = mix(hand, pose, resting, rest);
   }
   if (last) {
     const release = 0.24 + last.power * 0.16;
@@ -404,7 +412,7 @@ export class DrumPerformance {
     this.hits.push({ age, voice, power, offset, force });
   }
 
-  pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0, nod = 0, headY = 0) {
+  pose(lean: number, feature: number, cross = 0, chest = 0, twist = 0, nod = 0, headY = 0, rest = 0) {
     const hands: [Window, Window] = [{}, {}];
     let ride = 0;
     let floor = Infinity, hat = Infinity;
@@ -444,7 +452,7 @@ export class DrumPerformance {
       y: 254 + neck.y + headY + 39 * Math.sin(nod) + 13 * Math.cos(nod),
     };
     const pose = (hand: Hand) => grip(hand,
-      sample(hand, hands[hand], lean, feature, cross, hand ? ride : inside, chest, turn), hands[hand], cross, jaw);
+      sample(hand, hands[hand], lean, feature, cross, hand ? ride : inside, chest, turn, rest), hands[hand], cross, jaw);
     return [pose(0), pose(1)] as const;
   }
 }
