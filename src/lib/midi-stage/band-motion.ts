@@ -238,6 +238,9 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   function stroke(time: number, pitch: number, count: number, force: number, chartTime = time, position?: GuitarPosition, strength = force) {
     const age = (state.t - time) / state.speed;
     if (live) body.phrase.note(age, pitch, strength, prepare);
+    // Only the backing part and recorded strikes can anticipate a key.
+    // The longer approach stays outside the short contact window below.
+    if (live && (prepare || age >= 0)) keys?.prepare(age, pitch, force);
     drums?.note(age, pitch, count, force, strength);
     pedals?.note(age, pitch, strength);
     if (age < -approach || age > 1) return;
@@ -442,7 +445,7 @@ export function bandMotion(state: Frame, id: Instrument, beat: number, accent = 
   return { lean, nod, headY, chest, dip, shift, sink, left, right, snare, kick, tom, floorTom, reboundL, reboundR, ringL, ringR, pick, swing,
     travelL, travelR, drumPose: drums?.pose(lean, feature, move?.cross, chest, twist, nod, headY, ending?.rest),
     ...(footwork && { footwork }), ...(wrists && { wrists }), portrait, turn, twist, strings, keysL: keys?.left, keysR: keys?.right,
-    impact, held, follow, feature, move };
+    ...(keys && { keyPreparation: keys.preparation }), impact, held, follow, feature, move };
 }
 
 export type BandMotion = NonNullable<ReturnType<typeof bandMotion>>;

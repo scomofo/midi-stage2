@@ -4,11 +4,31 @@ import { bandMotion } from "./band-motion.ts";
 import { makeCopperWire } from "./band-songs.ts";
 import { withPreset } from "./feel.ts";
 import { playingWrist } from "./keyboard-hands.ts";
-import { keyboardFinger, keyJoints } from "./keyboard-fingers.ts";
+import { keyboardFinger, keyJoints, playingFingers } from "./keyboard-fingers.ts";
 
 const digits = [0, 1, 2, 3, 4];
 
 describe("Mira's hands", () => {
+  it("keeps adjacent pads clear on a fast release and anchors full presses during preparation", () => {
+    const dx = 3.44455, dy = -2.18775, roll = -.01411;
+    const preparation = [.5047, .0002, .79355, .85598, .81266];
+    for (const low of [true, false]) {
+      for (const pressure of [[0, 0, 0, .0222, .0567], [0, 1, .18, 1, 0], [1, 1, 1, 1, 1]]) {
+        const poses = playingFingers(low, pressure, dx, dy, roll, .8732, preparation);
+        const pads = poses.map(p => keyJoints(low, p, dx, dy, roll).end);
+        for (const i of digits) {
+          const p = poses[i];
+          if (pressure[i] === 1) assert.deepEqual([p.tipX, p.tipY], [p.keyX, p.keyY]);
+          else assert.ok(p.tipY < p.keyY);
+          if (!i) continue;
+          const prev = poses[i - 1];
+          assert.ok(p.tipX > prev.tipX);
+          assert.ok(Math.hypot(p.tipX - prev.tipX, p.tipY - prev.tipY) >= pads[i].r + pads[i - 1].r);
+        }
+      }
+    }
+  });
+
   it("opens one thumb on each inside edge, behind the index knuckle and clear of its pad", () => {
     const left = keyboardFinger(true, 4, 0, 0, 0, 0);
     const right = keyboardFinger(false, 0, 0, 0, 0, 0);

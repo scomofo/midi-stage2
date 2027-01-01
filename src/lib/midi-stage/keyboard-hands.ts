@@ -30,12 +30,14 @@ export function makeKeyboardHands() {
     new Path2D("M272 257 Q277 232 295 238 Q311 252 302 286 L298 330 Q302 339 329 348 Q341 355 354 357 L368 366 L371 385 L318 388 L313 371 Q289 364 263 348 Q256 341 263 312Z"),
     new Path2D("M391 246 Q412 248 412 274 Q414 299 424 326 L441 340 Q468 350 491 363 L490 367 L486 369 L484 379 L431 381 L429 364 Q390 356 389 341 L384 314 Q398 298 392 283Z"),
   ];
-  const shirt = new Path2D("M302 274 Q298 288 300 335 L296 356 L290 378 L374 377 V270Z");
+  const shirt = new Path2D("M302 274 Q299 291 301 333 L299 351 L374 352 V270Z");
   const capL = new Path2D("M273 232 H309 V284 Q288 268 273 254Z");
   const capR = new Path2D("M387 240 H405 Q398 258 393 278 L387 280Z");
-  const hem = new Path2D("M294 336 Q325 349 352 356 Q366 360 373 370 V377 H289 Q294 357 294 336Z");
+  const hem = new Path2D("M301 340 Q316 344 337 344 L350 343 Q352 352 355 355 Q367 359 373 366 L375 378 H288 Q291 355 301 340Z");
+  const belt = new Path2D("M295 341 Q323 347 353 343 L356 354 Q322 358 295 354Z");
+  const loop = new Path2D("M331 344 Q333 348 333 356 L337 356 L338 344Z");
   const waistband = new Path2D("M0 220 H500 V367 L258 380 H0Z");
-  return { left, right, cuts, shirt, capL, capR, hem, waistband };
+  return { left, right, cuts, shirt, capL, capR, hem, belt, loop, waistband };
 }
 
 type Hands = ReturnType<typeof makeKeyboardHands>;
@@ -77,7 +79,8 @@ export function playingWrist(travel: number, press: number, flourish: number, fe
 // Solve the elbow in the keyboard's frame. She can lean into a phrase
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
-  flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
+  flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[],
+  turn?: TorsoTurn, light?: PlayerLight, prepare?: readonly number[]) {
   const { rise: request, lift, travelX } = playingWrist(travel, press, flourish, feature, rebound, wrist, pressure);
   const low = a.sx < 346;
   const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
@@ -89,7 +92,9 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   // the forearm never snaps sideways during a release.
   const slope = .049;
   const x0 = a.wx - sx;
-  const dx = (low ? 0.7 : 4) + travelX;
+  const shiftOverKey = prepare ? (prepare[4] - prepare[0]) * (low ? .96 : 1.63)
+    + (prepare[3] - prepare[1]) * .68 : 0;
+  const dx = (low ? .7 : 4) + travelX + shiftOverKey;
   const x = x0 + dx;
   const requestedY = a.wy - sy - slope * dx - request;
   const span = a.humerus + a.radius - .6;
@@ -111,11 +116,11 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   ctx.restore();
   // The palm and thumb share the wrist transform. End the original
   // texture at the cuff so no painted knuckle peeks through a rolled hand.
-  playFingers(ctx, low, pressure, dx, -rise - slope * dx, -lift, light);
+  playFingers(ctx, low, pressure, dx, -rise - slope * dx, -lift, light, rebound, prepare);
 }
 
 export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPattern, motion: BandMotion, turn?: TorsoTurn, light?: PlayerLight) {
-  const { travelL, travelR, left, right, lean, move, feature } = motion;
+  const { travelL, travelR, left, right, lean, move, feature, keyPreparation } = motion;
   ctx.save();
   ctx.fillStyle = texture;
   ctx.save();
@@ -134,25 +139,78 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   ctx.restore();
   ctx.clip(hands.cuts[0]);
   ctx.clip(hands.shirt);
-  ctx.fillStyle = "#1f1916";
+  const side = ctx.createLinearGradient(300, 336, 315, 336);
+  side.addColorStop(0, "#523821");
+  side.addColorStop(.32, "#2e2119");
+  side.addColorStop(.78, "#171311");
+  side.addColorStop(1, "#181311");
+  ctx.fillStyle = side;
   ctx.fillRect(288, 278, 87, 100);
   // Extend the folds and belt underneath the moving sleeve.
   ctx.save();
   ctx.fillStyle = texture;
   ctx.translate(-39, 1.5);
-  ctx.fillRect(333, 285, 28, 55);
+  ctx.fillRect(333, 285, 28, 45);
   ctx.restore();
   ctx.restore();
-  // Continue the trouser folds across the entire revealed area. Using
-  // only the forearm stencil would leave its hard edge on the cloth.
+  // Keep the belt continuous across the old sleeve position. Borrow
+  // trouser folds from beyond the buckle and mirror the unbroken
+  // strip of leather behind the loop, letting the seam follow the belt.
   ctx.save();
   ctx.clip(hands.hem);
   ctx.save();
-  ctx.translate(1535, 3);
-  ctx.scale(-3.16, 1);
-  ctx.fillRect(368, 340, 28, 36);
+  ctx.translate(1475, -131);
+  ctx.scale(-3, 1.37);
+  ctx.fillRect(366, 346, 30, 35);
   ctx.restore();
-  ctx.fillStyle = "#180f0b5e";
+  ctx.save();
+  ctx.fillStyle = "#171312";
+  ctx.fillRect(296, 332, 56, 13);
+  ctx.restore();
+  ctx.save();
+  ctx.clip(hands.belt);
+  ctx.save();
+  ctx.translate(1531, -68.4);
+  ctx.scale(-3.5, 1.2);
+  ctx.fillRect(340, 334, 14, 22);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(0, -86);
+  ctx.scale(1, 1.25);
+  ctx.fillRect(335, 342, 19, 12);
+  ctx.restore();
+  ctx.clip(hands.loop);
+  ctx.translate(0, -322.8);
+  ctx.scale(1, 1.94);
+  ctx.fillRect(331, 342, 9, 10);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(332, 355);
+  ctx.scale(6, 1);
+  const welt = ctx.createRadialGradient(0, 0, 0, 0, 0, 5.5);
+  welt.addColorStop(0, "#0c0805dc");
+  welt.addColorStop(.5, "#0c0805b0");
+  welt.addColorStop(1, "#0c080500");
+  ctx.fillStyle = welt;
+  ctx.fillRect(-6, -6, 12, 12);
+  ctx.restore();
+  ctx.save();
+  ctx.translate(357, 363);
+  ctx.rotate(-.18);
+  ctx.scale(1, 3.5);
+  const crease = ctx.createRadialGradient(0, 0, 0, 0, 0, 5);
+  crease.addColorStop(0, "#0e0a0b7a");
+  crease.addColorStop(.5, "#0e0a0b4d");
+  crease.addColorStop(1, "#0e0a0b00");
+  ctx.fillStyle = crease;
+  ctx.fillRect(-5, -5, 10, 10);
+  ctx.restore();
+  const shade = ctx.createLinearGradient(297, 355, 362, 355);
+  shade.addColorStop(0, "#3825178b");
+  shade.addColorStop(.33, "#100b0aae");
+  shade.addColorStop(.66, "#150d0c42");
+  shade.addColorStop(1, "#150d0c00");
+  ctx.fillStyle = shade;
   ctx.fill(hands.hem);
   ctx.restore();
   ctx.save();
@@ -165,7 +223,9 @@ export function playKeyboardHands(ctx: Context, hands: Hands, texture: CanvasPat
   pivot(ctx, 346, 375, -lean);
   drawKeybed(ctx);
   if (light) keyLight(ctx, light, motion);
-  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR, motion.wrists?.right, motion.keysR, turn, light);
-  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL, motion.wrists?.left, motion.keysL, turn, light);
+  reach(ctx, hands.right, lean, travelR, right, move?.right ?? 0, feature, motion.reboundR,
+    motion.wrists?.right, motion.keysR, turn, light, keyPreparation?.right);
+  reach(ctx, hands.left, lean, travelL, left, move?.left ?? 0, feature, motion.reboundL,
+    motion.wrists?.left, motion.keysL, turn, light, keyPreparation?.left);
   ctx.restore();
 }

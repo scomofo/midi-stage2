@@ -2,12 +2,51 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { bandMotion } from "./band-motion";
 import { makeCopperWire } from "./band-songs";
+import { defaultPlayers } from "./engine";
 import { withPreset } from "./feel";
 import { KeyboardArticulation } from "./keyboard-articulation";
 import { keyboardFinger } from "./keyboard-fingers";
 import { keyWristPose } from "./keyboard-hands";
 
 describe("keyboard articulation", () => {
+  it("prepares both hands without pressing a key or anticipating a live player's input", () => {
+    const song = makeCopperWire("expert");
+    const part = song.parts.find(p => p.type === "keys")!;
+    part.notes = [60, 65, 69].map(pitch => ({ pitch, time: 1, velocity: 100, duration: .14 }));
+    const state: Parameters<typeof bandMotion>[0] = {
+      t: .825, now: 0, speed: 1, song, status: "playing", demo: true, reduced: false,
+      feel: withPreset("house"), players: defaultPlayers().map(p => ({ ...p, enabled: p.id === "keys" })),
+      judges: new Map(), flashes: [],
+    };
+    const pose = (changes: Partial<typeof state> = {}) => bandMotion({ ...state, ...changes }, "keys", 2)!;
+    const before = pose();
+    const shape = before.keyPreparation!;
+    assert.ok(shape.left[4] > 0 && shape.left[4] < 1);
+    assert.equal(shape.right.filter(Boolean).length, 2);
+    assert.ok(!before.keysL!.some(Boolean) && !before.keysR!.some(Boolean));
+    assert.equal(before.impact, 0);
+    assert.deepEqual(pose({ status: "paused", now: 100 }).keyPreparation, shape);
+    assert.deepEqual(pose({ t: .9125, speed: .5 }).keyPreparation, shape);
+    const live = pose({ demo: false }).keyPreparation!;
+    assert.ok(!live.left.some(Boolean) && !live.right.some(Boolean));
+    assert.equal(pose({ t: 1 }).keysL![4], 1);
+    assert.equal(pose({ t: 1.24 }).keysL![4], 0);
+    assert.ok(pose({ t: 1.24 }).keyPreparation!.left[4] > 0);
+    assert.deepEqual(pose().keyPreparation, shape);
+  });
+
+  it("keeps nearby pitches distinct within a chord and never adds pressure across repetitions", () => {
+    const fingers = new KeyboardArticulation();
+    for (const age of [-.07, .06]) {
+      for (const pitch of [65, 66, 65]) fingers.prepare(age, pitch, 1);
+    }
+    const { left, right } = fingers.preparation;
+    assert.equal(left.some(Boolean), false);
+    assert.equal(right.filter(Boolean).length, 2);
+    assert.ok(right.every(p => p >= 0 && p <= 1));
+    assert.equal(fingers.right.some(Boolean), false);
+  });
+
   it("lets the high wrist clear first and transfers the weight across the shoulders", () => {
     const at = (age: number, pitches = [54, 66]) => {
       const keys = new KeyboardArticulation();

@@ -152,12 +152,19 @@ on screen right rests on its side alongside the two longer fingers.
 Stay for the release. Her free fingers should come closer together as
 the hand lifts. Look again during the fast change at 1:11.48.
 
-The illustrated keyboard now has 43 white keys across the same case.
-Each group of five playing positions sits closer to its wrist. The hand
-opens toward these positions from a narrower resting shape. The index
-can pass in front of the thumb, but the pads need distinct silhouettes.
-Let the keyboard catch a soft shadow below each finger and light the
-knuckles as a group. The amber keys still show the attack.
+Frame the hands against the 43 white keys. Let the thumb play on its
+side, partly behind the index. Carry the warm light across the back of
+the hand in one broad stroke. Keep the tips matte and leave a soft
+shadow on the ivory as each finger rises. The amber key should catch
+the eye at contact. Keep the belt line continuous behind the near wrist.
+
+Let each hand start to open for the next chord before the wrist bears
+down. The outside fingers have farther to travel and start sooner.
+During a fast change, leave the pressed pads in place and let the free
+ones make room. In a live player's part, wait for a successful hit.
+The backing player can prepare ahead of the beat. Replay follows the
+recorded hits. The game fits each register to five visible positions,
+so follow the note highway for the playable pitches.
 
 The hand motion retains the sampled attack. On release, blend one
 quarter of the captured pressure with three quarters of the eased

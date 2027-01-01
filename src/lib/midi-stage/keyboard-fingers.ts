@@ -7,26 +7,31 @@ type Context = CanvasRenderingContext2D;
 // Wrist-local knuckles follow the arch of the metacarpals. The thumb
 // originates lower in depth and reaches the key on its side.
 const hands = [
-  { wrist: [317, 358], offset: 14, neutral: .7,
-    gather: [5.27, 2.13, -.45, -2.0, -2.95], incline: [.14, .26, .31, .32, 0],
-    roots: [[2.1,10.1],[7.32,8.6],[12.9,7.2],[18.45,7.9],[11,5]],
-    heights: [5.75,3.82,2.51,3.8,4.34], widths: [.74, .88, .97, .92, 1] },
-  { wrist: [431, 352], offset: 27, neutral: 4,
-    gather: [4.78, 2.4, .83, -1.55, -4.13], incline: [0, .30, .31, .28, .19],
-    roots: [[4.5,5.1],[3.5,7.4],[9.7,7.1],[15.8,8.55],[21.25,9.97]],
-    heights: [4.05,3.28,2.7,3.97,5.84], widths: [1,.93,.97,.87,.75] },
+  { wrist: [317, 358], offset: 14, neutral: .7, thumbDepth: 1.16,
+    drift: [.63, .76, .87, .64, .23], release: [.94, 1.33, 1.5, 1.1, .46],
+    knuckleX: [5.37, 10.87, 16.85, 22.04], knuckleY: [11.13, 9.97, 8.22, 7.1], bend: [.17, .09, .57, 1.42],
+    gather: [7.76, 4.74, .81, -1.71, -4.11], incline: [.14, .26, .31, .32, 0],
+    roots: [[4.8,10.8],[10.42,8.1],[16.75,6.5],[22.15,6.9],[13,5]],
+    heights: [5.84,3.26,2.61,4.33,4.78], widths: [.74, .88, .97, .92, 1] },
+  { wrist: [431, 352], offset: 28, neutral: 4, thumbDepth: 1,
+    drift: [.2, .63, .88, .62, .31], release: [.48, 1.15, 1.46, 1.31, .88],
+    knuckleX: [10.2, 16.34, 22.41, 26.83], knuckleY: [10.03, 8.05, 6.55, 5.4], bend: [.75, 1.04, .82, .21],
+    gather: [5.54, 3.09, -.17, -3.09, -6.22], incline: [0, .30, .31, .28, .19],
+    roots: [[11.67,5.1],[9.7,7.4],[15.7,6.4],[21.16,6.15],[26.17,6.1]],
+    heights: [4.54,3.05,2.61,4.26,5.96], widths: [1,.93,.97,.87,.75] },
 ];
 const slope = .049;
 // Keep the key centres, key faces and contact shadows in one scale.
 // The note-to-finger assignment still comes from KeyboardArticulation.
 const whiteKeys = 43;
 const keySize = 363 / whiteKeys;
-const thumbDepth = 1.25;
+
 const keyFront = (x: number) => 383.6 - (x - 346) * slope;
 
 export function keyboardFinger(low: boolean, index: number, pressure: number, dx: number, dy: number, roll: number,
   neighbour = 0) {
   const hand = hands[low ? 0 : 1];
+  const { thumbDepth } = hand;
   const [wx, wy] = hand.wrist, [x, y] = hand.roots[index];
   const thumb = index === (low ? 4 : 0);
   const centre = 199.5 + (hand.offset + index + .5) * keySize;
@@ -37,11 +42,11 @@ export function keyboardFinger(low: boolean, index: number, pressure: number, dx
   const rootY = wy + dy + s * x + c * y;
   // Collect the fingers over the next chord. A free pad can approach
   // the key face on a steep roll, but only pressure can close the gap.
-  const curl = (thumb ? .53 : 1.45) * neighbour;
+  const curl = (thumb ? .28 : 1.16 * hand.widths[index]) * neighbour;
   const arc = pressure * (1 - pressure);
   // Give the index a little space as it plays beside the resting thumb.
-  const web = thumb ? (low ? .7 : -.4) * neighbour : 0;
-  const u = keyX - wx - hand.neutral + hand.gather[index] + web + arc * (thumb ? (low ? 1 : -1) : 1.55);
+  const web = thumb ? (low ? 1.73 : -1.16) * neighbour : (index - 2) * .48 * neighbour;
+  const u = keyX - wx - hand.neutral + hand.gather[index] + web + arc * (thumb ? (low ? 1 : -1) : 1.15);
   const v = keyY - wy - hand.heights[index] - curl - arc * .7;
   const tipX = keyX + (1 - pressure) * (wx + dx + c * u - s * v - keyX);
   const tipY = keyY + (1 - pressure) * Math.min(-.8, wy + dy + s * u + c * v - keyY);
@@ -111,8 +116,8 @@ let resting: HTMLCanvasElement | undefined;
 export function clipRestingHands(ctx: Context) {
   if (!cuffs) {
     cuffs = new Path2D(
-      "M312 363 Q315 352 326 350 Q342 354 354 357 L368 366 L371 386 L318 388 L315 371Z " +
-      "M426 355 Q426 343 439 341 L450 346 Q468 350 491 363 L490 367 L486 369 L484 379 L431 381 L429 364Z",
+      "M314 363 C312 357 316 352 321 351 Q328 350 332 353 L341 356 H354 Q364 360 370 371 L371 386 L318 388 L315 369Z " +
+      "M428.5 357.5 C425 351 430 345 434 344 Q436 342.6 433.5 338 L446 338 L450 346 Q468 350 491 363 L490 367 L486 369 L484 379 L431 381 L421 364 C425 361 429 361 428.5 357.5Z",
     );
     cuffs.rect(0, 0, 768, 768);
   }
@@ -128,13 +133,24 @@ export function drawRestingKeys(ctx: Context) {
     if (!ink) return;
     ink.scale(3, 3);
     ink.translate(-185, -336);
-    // Continue the dark fabric behind the gaps in the near hand.
-    const waist = ink.createLinearGradient(311, 0, 370, 0);
-    waist.addColorStop(0, "#251c16");
-    waist.addColorStop(.5, "#120f10");
-    waist.addColorStop(1, "#302723");
+    // Carry the belt's trim and a trouser fold through the original hand.
+    const waist = ink.createLinearGradient(312, 360, 371, 353);
+    waist.addColorStop(0, "#160f0c");
+    waist.addColorStop(.54, "#302821");
+    waist.addColorStop(.68, "#241d18");
+    waist.addColorStop(.81, "#57483d");
+    waist.addColorStop(.91, "#39322a");
+    waist.addColorStop(1, "#3e3831");
     ink.fillStyle = waist;
-    ink.fill(new Path2D("M312 362 L324 350 L353 356 L368 364 L371 375 H315Z"));
+    ink.fill(new Path2D("M313 364 Q313 352 320 350.4 Q328 349 332 352.5 L342 355.5 H355 Q367 361 372 373 V376 H314Z"));
+    const shadow = ink.createLinearGradient(334, 350.5, 334, 360);
+    shadow.addColorStop(0, "#251f19");
+    shadow.addColorStop(.3, "#3e362d");
+    shadow.addColorStop(.42, "#2d2720");
+    shadow.addColorStop(.55, "#0f0b09");
+    shadow.addColorStop(1, "#130e0b00");
+    ink.fillStyle = shadow;
+    ink.fill(new Path2D("M320 350.5 Q328 349 332 352.5 L342 355 H355 Q361 356 361 358 L360 360 H320Z"));
     drawKeybed(ink);
     playFingers(ink, false, undefined, 0, 0, 0);
     playFingers(ink, true, undefined, 0, 0, 0);
@@ -144,6 +160,7 @@ export function drawRestingKeys(ctx: Context) {
 }
 
 type FingerPose = ReturnType<typeof keyboardFinger>;
+const padRadius = (pose: FingerPose) => (pose.thumb ? 2.12 : 1.82) * pose.width;
 
 // Local axes follow the palm. Positive Z is toward the audience. Pin the
 // soft pad to the key first and solve the three links back to the hand.
@@ -162,7 +179,7 @@ export function keyJoints(low: boolean, pose: FingerPose, dx: number, dy: number
     return joint(c * u + s * v, c * v - s * u, z, r);
   };
   const { width: w, thumb, pressure } = pose;
-  const pad = (thumb ? 2.12 : 1.82) * w;
+  const pad = padRadius(pose);
   const root = point(pose.rootX, pose.rootY, thumb ? -8 : .25, (thumb ? 3.94 : 3.28) * w);
   const end = point(pose.tipX, pose.tipY - pad, root.z + (thumb ? 10.1 : 11.42 - .78 * pressure), pad);
   const x = end.x - root.x, y = end.y - root.y, z = end.z - root.z;
@@ -199,184 +216,213 @@ export function keyJoints(low: boolean, pose: FingerPose, dx: number, dy: number
   return { root, p, q, end };
 }
 
-// One small depth tile for both hands. Screen-space bones are filled
-// analytically. Adjacent stations merge before lighting, so the fingers
-// can round over the keys without individual rings around each joint.
-const density = 3, stride = 192, rows = 156;
-const depth = new Float32Array(stride * rows);
-const coverage = new Float32Array(stride * rows);
-const filtered = new Float32Array(stride * rows);
-let brush: CanvasRenderingContext2D | undefined, pixels: ImageData | undefined;
-
-function bridge(a: Joint, b: Joint, blend: number) {
-  const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, dr = b.r - a.r;
-  const r = Math.max(a.r, b.r) + .5;
-  const left = Math.max(1, Math.floor((Math.min(a.x, b.x) + 12 - r) * density));
-  const right = Math.min(stride - 1, Math.ceil((Math.max(a.x, b.x) + 12 + r) * density));
-  const top = Math.max(1, Math.floor((Math.min(a.y, b.y) + 16 - r) * density));
-  const bottom = Math.min(rows - 1, Math.ceil((Math.max(a.y, b.y) + 16 + r) * density));
-  const aa = x * x + y * y - dr * dr;
-  const clamp = (t: number) => Math.min(1, Math.max(0, t));
-  for (let j = top; j < bottom; j++) {
-    const v = (j + .5) / density - 16 - a.y;
-    for (let i = left; i < right; i++) {
-      const u = (i + .5) / density - 12 - a.x;
-      const bb = u * x + v * y + a.r * dr;
-      const cc = a.r * a.r - u * u - v * v;
-      // For parameter t the forward intersection is
-      // a.z + t*z + sqrt(cc + 2*bb*t - aa*t*t). Maximise on [0, 1].
-      const mid = aa > 0 ? clamp(bb / aa) : +(2 * bb > aa);
-      const h = cc + mid * (2 * bb - mid * aa);
-      const alpha = .5 + h * density / (2 * (a.r + dr * mid));
-      if (alpha <= 0) continue;
-      const at = aa > .001 ? clamp((bb + z * Math.sqrt(Math.max(0,
-        (bb * bb + aa * cc) / (aa + z * z)))) / aa) : mid;
-      const d = a.z + at * z + Math.sqrt(Math.max(0, cc + at * (2 * bb - at * aa))) - Math.max(0, 1.75 - alpha) * 1.5;
-      const k = j * stride + i, old = depth[k];
-      const overlap = Math.max(0, blend - Math.abs(d - old));
-      depth[k] = Math.max(old, d) + overlap * overlap / (4 * blend);
-      coverage[k] = Math.max(coverage[k], alpha);
-    }
-  }
-}
-
-// Soften the gradient used for normals without blurring the silhouette
-// or averaging in the empty pixels between free digits.
-function smoothDepth(src: Float32Array, dst: Float32Array, step: number) {
-  const margin = step * 2;
-  for (let i = margin; i < src.length - margin; i++) {
-    const c = src[i], floor = c - 1;
-    dst[i] = c < -30 ? c : .4 * c
-      + .2 * (Math.max(floor, src[i - step]) + Math.max(floor, src[i + step]))
-      + .1 * (Math.max(floor, src[i - margin]) + Math.max(floor, src[i + margin]));
-  }
-}
-
-function illuminate(pixels: ImageData, light?: PlayerLight) {
-  const rgba = pixels.data;
-  const flash = light?.glint ?? .32;
-  const side = -.445 + .16 * (light?.direction ?? 0);
-  for (let k = stride; k < depth.length - stride; ++k) {
-    const z = depth[k];
-    if (z < -30) { rgba[k * 4 + 3] = 0; continue; }
-    const x = Math.min(3, Math.max(-3, (depth[k - 1] - depth[k + 1]) * density * .326));
-    const y = Math.min(3, Math.max(-3, (depth[k - stride] - depth[k + stride]) * density * .326));
-    const nz = 1 / Math.sqrt(x * x + y * y + 1);
-    const diffuse = Math.max(0, Math.min(1, ((.445 + side * x - .775 * y) * nz + .44) * .735));
-    const grade = diffuse * diffuse * (3 - 2 * diffuse);
-    const shine = Math.max(0, (.86 - x * .24 - y * .45) * nz);
-    const fourth = shine * shine * shine * shine;
-    const spec = fourth * fourth * fourth * fourth;
-    const rim = Math.max(0, (.56 * x - .61 * y - .55) * nz);
-    const bounce = (1 - y * nz) * .5;
-    const lightness = (flash + .67) * spec * 22 + rim * rim * rim * 49 + flash * 11;
-    const above = Math.floor(k / stride) / density - 16;
-    const xdist = (k % stride) / density - 12;
-    const cuff = Math.min(1, Math.max(.54, .61 + (xdist + above * .56) * .032));
-    const sky = Math.min(1, Math.max(.64, .95 - (above-10) * .067));
-    // Cast a short shadow where the neighbouring finger faces the light.
-    const sideShade = Math.max(0, depth[k - 6] - z - 2.15);
-    const topShade = Math.max(0, depth[k - 6 * stride] - z - 2.37);
-    const rimAO = Math.max(.66, 1 - .047 * (sideShade + topShade));
-    const ao = (.38 + .62 * sky) * rimAO;
-    const shade = (.65 + .35 * Math.min(1, nz * 2)) * cuff * ao;
-    rgba[k * 4] = (121 + 97 * grade + 22 * bounce + lightness) * shade;
-    rgba[k * 4 + 1] = (55 + 87 * grade + 15 * bounce + lightness) * shade;
-    rgba[k * 4 + 2] = (38 + 60 * grade + 10 * bounce + lightness) * shade;
-    rgba[k * 4 + 3] = coverage[k] * 255;
-  }
-}
-
-// Use the last bone for the nail bed. Flatten the base and curve the
-// free edge. The thumbnail turns out to the side, away from the light.
-function nails(data: ImageData, fingers: ReturnType<typeof keyJoints>[], low: boolean) {
-  const rgba = data.data;
-  for (let i=0; i<5; ++i) {
-    const { end, q } = fingers[i];
-    const thumb = i === (low ? 4 : 0);
-    const tx = end.x - q.x, ty = end.y - q.y;
-    const d = Math.max(1, Math.hypot(tx, ty));
-    const c = ty / d, s = tx / d;
-    const w = end.r * (thumb ? .44 : .67), h = Math.min(2.05, end.r*1.07, d*.4);
-    const tilt = thumb ? (low ? 1 : -1) * .65 : (low ? 2-i : 2.5-i) * .065;
-    const x = end.x - s * h * .58 + tilt * end.r * c;
-    const y = end.y - c * h * .58 - tilt * end.r * s;
-    const ox = Math.floor((x+12)*density), oy = Math.floor((y+16)*density);
-    for (let j=oy-10; j<=oy+10; ++j) for (let k=ox-10; k<=ox+10; ++k) {
-      if (k < 0 || k >= stride || j < 0 || j >= rows) continue;
-      const offset = j * stride + k;
-      if (coverage[offset] < .95 || depth[offset] > Math.max(end.z,q.z) + end.r + .6) continue;
-      const u = (k+.5)/density - 12 - x, v = (j+.5)/density - 16 - y;
-      const a = (c*u - s*v)/w, b = (s*u + c*v)/h;
-      const edge = (1+.08*b)*a*a + b*b*(.52+.48*b*b);
-      if (edge > 1.21) continue;
-      const alpha = Math.min(.8, (1.21-edge)*1.6);
-      const glint = Math.max(0, 1-((a+.34)**2*10+(b+.25)**2*1.85));
-      const light = (1-edge)*1.15 + glint*glint*2.35;
-      const p = offset*4;
-      rgba[p] += alpha * (135+37*light-rgba[p]);
-      rgba[p+1] += alpha * (64+29*light-rgba[p+1]);
-      rgba[p+2] += alpha * (49+25*light-rgba[p+2]);
-    }
-  }
-}
-
+// Paint the hand in the same broad planes as her portrait. The light travels
+// from the forearm across the knuckles. It breaks below the web of the hand.
 function paintHand(ctx: Context, low: boolean, poses: FingerPose[], dx: number, dy: number, roll: number, light?: PlayerLight) {
-  if (!brush || !pixels) {
-    const tile = document.createElement("canvas");
-    tile.width = stride; tile.height = rows;
-    brush = tile.getContext("2d") ?? undefined;
-    if (!brush) throw new Error("A 2D canvas is required for the keyboard");
-    pixels = brush.createImageData(stride, rows);
-  }
-  const [wx, wy] = hands[low ? 0 : 1].wrist;
-  depth.fill(-100); coverage.fill(0);
-  const fingers = poses.map(p => keyJoints(low, p, dx, dy, roll));
-  // Fan the back of the hand from the cuff to the four knuckles.
-  // Let the index cover the web in front of the opposed thumb.
+  const hand = hands[low ? 0 : 1];
+  const [wx, wy] = hand.wrist;
+  const bones = poses.map(p => keyJoints(low, p, dx, dy, roll));
+  const thumb = low ? 4 : 0;
   const start = low ? 0 : 1;
-  const thumb = fingers[low ? 4 : 0];
-  const cuff = joint(2.45,.35,-12,7.82);
-  const arch = joint(low ? 9.8 : 9,2.18,-7.5,6.68);
-  bridge(cuff,arch,4.8);
-  for (let i = start; i < start+4; i++) {
-    const { root, p, q, end } = fingers[i], x = root.x;
-    const mid = joint(.52*x + 3,.46*root.y - .58,-6.4,5.02);
-    const mcp = joint(root.x,root.y-.7,.1,root.r+1.15);
-    bridge(cuff,mid,3);
-    bridge(mid,mcp,6.3);
-    bridge(mcp,p,5.6);
-    bridge(p,q,1.87);
-    bridge(q,end,1.28);
-  }
-  const pad = joint(thumb.p.x, thumb.p.y, thumb.p.z - .55, low ? 3.75 : 4.05);
-  const web = fingers[low ? 3 : 1].root;
-  bridge(pad, joint(web.x,web.y-.78,web.z,3.3), 3);
-  bridge(cuff, pad, 3.1);
-  bridge(thumb.root,pad,3);
-  bridge(thumb.p,thumb.q,2);
-  bridge(thumb.q,thumb.end,1.7);
-  smoothDepth(depth, filtered, 1);
-  smoothDepth(filtered, depth, stride);
-  smoothDepth(depth, filtered, stride);
-  smoothDepth(filtered, depth, 1);
-  illuminate(pixels, light);
-  nails(pixels, fingers, low);
-  brush.putImageData(pixels, 0, 0);
+  const digits = bones.slice(start, start + 4).map(({ p, q, end }, i) => {
+    const press = poses[i + start].pressure;
+    const x = .28 * p.x + .10 * q.x + .12 * end.x + .5 * hand.knuckleX[i];
+    const y = .24 * p.y + .76 * hand.knuckleY[i] + .66 * press;
+    const r = end.r * (i === (low ? 0 : 3) ? 1.1 : .97);
+    // Fold the last two joints back toward the palm while the pad stays on the key.
+    const bend = hand.bend[i] * (1 - .32 * press);
+    const mx = .28 * q.x + .19 * x + .53 * end.x + bend;
+    const my = .47 * y + .53 * end.y;
+    return { x, y, r, base: r * 1.73, mx, my, u: end.x, v: end.y };
+  });
   ctx.save();
   ctx.translate(wx + dx, wy + dy);
   ctx.rotate(roll);
-  ctx.drawImage(brush.canvas, -12, -16, stride / density, rows / density);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const fill = (p: Path2D, color: string | CanvasGradient) => {
+    ctx.fillStyle = color;
+    ctx.fill(p);
+  };
+  const edge = (p: Path2D, color: string | CanvasGradient, width: number) => {
+    ctx.lineWidth = width;
+    ctx.strokeStyle = color;
+    ctx.stroke(p);
+  };
+  const gradient = (g: CanvasGradient, stops: [number, string][]) => {
+    for (const [t, color] of stops) g.addColorStop(t, color);
+    return g;
+  };
+  const wash = (x: number, y: number, u: number, v: number, ...stops: [number, string][]) =>
+    gradient(ctx.createLinearGradient(x, y, u, v), stops);
+  const warm = light?.glint ?? .35;
+  // The side of the thumb is visible underneath the index knuckle.
+  const { x: tx, y: ty } = bones[thumb].end;
+  const shade = new Path2D();
+  if (low) {
+    shade.moveTo(11, 3);
+    shade.bezierCurveTo(22, 3, tx - 4.4, ty - 6.32, tx + 1.09, ty - 1.74);
+    shade.bezierCurveTo(tx + 3.3, ty - .8, tx + 1.85, ty + 2.16, tx - .27, ty + 2.12);
+    shade.bezierCurveTo(tx - 4.76, ty + 1.15, tx - 7.92, ty - 5.18, 17, 13);
+    shade.lineTo(7, 8);
+  } else {
+    shade.moveTo(0, 4.2);
+    shade.bezierCurveTo(5.06, 11.05, tx + 1.44, ty - 4.89, tx - 1.32, ty - 1.29);
+    shade.bezierCurveTo(tx - 3.2, ty + .1, tx - 1.85, ty + 2.12, tx - .05, ty + 2.12);
+    shade.bezierCurveTo(tx + 3.08, ty + 1.99, tx + 3.68, ty - 3.13, 11.94, 14.52);
+    shade.lineTo(13, 6);
+  }
+  shade.closePath();
+  edge(shade, "#321914b3", .68);
+  fill(shade, wash(tx, ty - 10, tx + 1, ty + 2.12, [0, "#8b4a2f"], [.62, "#c07b54"], [.86, "#cd8965"], [1, "#6b4134"]));
+  ctx.save();
+  ctx.clip(shade);
+  const side = new Path2D();
+  side.moveTo(low ? 16 : 4.03, 7.25);
+  side.quadraticCurveTo(tx + 1.67, ty - 5.1, tx - 1.02, ty + .86);
+  side.quadraticCurveTo(tx - .47, ty - 2, low ? 16 : 4.03, 7.25);
+  fill(side, "#ffba7845");
+  const heel = gradient(ctx.createRadialGradient(tx - .8, ty - .6, .1, tx - .8, ty - .6, 2.45), [[0, "#ffddad50"], [1, "#ffba7800"]]);
+  fill(shade, heel);
+  ctx.restore();
+
+  const l = digits[0], h = digits[3];
+  const palm = new Path2D();
+  palm.moveTo(-2.95, 5.72);
+  palm.bezierCurveTo(-4.36, 1.62, -1.39, -5.34, 3.9, -7.34);
+  palm.bezierCurveTo(10.28, -4.9, 14.4, -3.05, 19.45, -2.05);
+  palm.bezierCurveTo(23.2, -1.32, h.x + h.base - .4, h.y - 2.1, h.x + h.base, h.y + .71);
+  palm.lineTo(h.x, h.y + 2.4);
+  palm.quadraticCurveTo(17.35, low ? 14.02 : 13.14, l.x - .54, l.y + 2.59);
+  palm.bezierCurveTo(l.x - 5.47, l.y + 2.55, low ? -1.5 : 1.83, low ? 7.2 : 9.02, -2.95, 5.72);
+  palm.closePath();
+  // Fill one unbroken contour before shading the fingers from far to near.
+  const whole = new Path2D(palm);
+  const paths = digits.map(({ x, y, r, base: b, mx, my, u, v }) => {
+    const p = new Path2D();
+    p.moveTo(x - b, y - 1.65);
+    p.quadraticCurveTo(x, y - 5.5, x + b - .3, y - 1.2);
+    p.bezierCurveTo(x + b + .55, y + .72, mx + r * 1.27, my - 1.48, mx + r * 1.27, my);
+    p.bezierCurveTo(mx + r * 1.28, my + 1.24, u + r + .04, v - .87, u + r, v + .13);
+    p.bezierCurveTo(u + r - .04, v + r + .53, u - r + .14, v + r + .53, u - r, v + .18);
+    p.quadraticCurveTo(mx - r * 1.19, my + 1.26, mx - r * 1.26, my + .39);
+    p.bezierCurveTo(mx - r * 1.37, my - .48, x - b, y + 1.92, x - b, y - 1.65);
+    p.closePath();
+    whole.addPath(p);
+    return p;
+  });
+  ctx.save();
+  ctx.clip(whole);
+  fill(whole, wash(11, 13, 17, -4, [0, "#935234"], [.26, "#c07d58"], [.54, "#e19a70"], [.78, "#f7ba8b"], [1, "#cd8a67"]));
+  const lid = gradient(ctx.createRadialGradient(14.9, 4.6, 1, 14.9, 4.6, 12.6), [[0, "#ffd6a13d"], [.55, "#ffbd7413"], [1, "#ffdab300"]]);
+  fill(palm, lid);
+  fill(whole, wash(-2, 0, 12, 3, [0, "#43231c77"], [.47, "#7535132c"], [1, "#5d2f1800"]));
+  for (const i of [3, 2, 1, 0]) {
+    const { x, y, r, base: b, mx, my, u, v } = digits[i];
+    const p = paths[i];
+    ctx.save();
+    ctx.clip(p);
+    const down = wash(x, y - 2, x - .25, v + r, [0, "#84463700"], [.26, "#ffd09756"], [.47, "#e7a47cfa"], [.69, "#cd865e"], [.86, "#d9936b"], [1, "#925338"]);
+    fill(p, down);
+    const pen = new Path2D();
+    pen.moveTo(x - .75, y - 1.9);
+    pen.bezierCurveTo(x + 1.11, y + .2, mx + 1.36, my - .55, mx + .76, my + .88);
+    pen.lineTo(u + .11, v + r);
+    pen.lineTo(u + 5, v + r + 1);
+    pen.lineTo(mx + 6, my - 1);
+    pen.lineTo(x + 4, y);
+    fill(pen, wash(x, y - 3, x, v + 1, [0, "#622b2300"], [.42, "#55241730"], [1, "#64352626"]));
+    edge(p, wash(x, y - 1, x, v + r, [0, "#401d0f00"], [.45, "#63250f78"], [1, "#381e0d90"]), .98);
+    const ridge = new Path2D();
+    ridge.moveTo(x - b * .6, y - .35);
+    ridge.quadraticCurveTo(x + .52, y - .16, mx + .61, my - .29);
+    ridge.quadraticCurveTo(x - .9, y + 2.16, x - b * .6, y - .35);
+    fill(ridge, "#ffe1a630");
+    // A broad plane of warm light underneath the knuckle.
+    const pad = gradient(ctx.createRadialGradient(x - .2, y + .41, 0, x - .2, y + .41, 4.5), [[0, "#ffe6bd93"], [.5, "#ffc78f3a"], [1, "#ffc49300"]]);
+    fill(p, pad);
+    const downstroke = new Path2D();
+    downstroke.moveTo(mx - r * .82, my - .59);
+    downstroke.quadraticCurveTo(mx + .18, my - .26, u - .18, v + .91);
+    downstroke.quadraticCurveTo(u - r * 1.16, v + .06, mx - r * .82, my - .59);
+    fill(downstroke, "#fff3bc32");
+    ctx.restore();
+  }
+  for (let i = 0; i < 3; i++) {
+    const d = digits[i], n = digits[i + 1], x = d.x * .5 + n.x * .5, y = d.y * .5 + n.y * .5;
+    const fold = new Path2D();
+    fold.moveTo(x - 4, y - 5.95);
+    fold.quadraticCurveTo(x - 2.38, y - 3.67, x + 1.07, y + 1.8);
+    fold.quadraticCurveTo(x - 4, y - 2.8, x - 4, y - 5.95);
+    fill(fold, "#9c492521");
+  }
+  const accents = gradient(ctx.createRadialGradient(14, 5, .44, 14, 5, 11), [[0, "#ffd5ad4c"], [1, "#f9bb8100"]]);
+  fill(whole, accents);
+  const cloth = wash(-1.4, .82, 3.9, 3.12, [0, "#2e141665"], [.62, "#48201614"], [1, "#5d2b1400"]);
+  fill(whole, cloth);
+  const depth = wash(15, 9, 13.1, 17, [0, "#60271300"], [.73, "#6c321a18"], [1, "#6c321a04"]);
+  fill(whole, depth);
+  const shadow = wash(17, 3, 7, 19, [0, "#522f2100"], [.68, "#572e2117"], [1, "#5028182a"]);
+  fill(whole, shadow);
+  ctx.restore();
+  const corner = new Path2D();
+  corner.moveTo(-2.95, 5.72);
+  corner.bezierCurveTo(-4.36, 1.62, -1.39, -5.34, 3.9, -7.34);
+  edge(corner, "#2b150d94", .96);
+  const rim = new Path2D();
+  rim.moveTo(4.22, -7.1);
+  rim.bezierCurveTo(10.11, -4.6, 14.6, -2.75, 19.45, -1.85);
+  rim.bezierCurveTo(23.2, -1, h.x + h.base - .58, h.y - 2.23, h.x + h.base - .27, h.y + .56);
+  edge(rim, low ? "#ffdbaf59":"#cccdff77", .45 + warm * .2);
   ctx.restore();
 }
 
-export function playFingers(ctx: Context, low: boolean, pressure: readonly number[] | undefined,
-  dx: number, dy: number, roll: number, light?: PlayerLight) {
+const thumbReach = [.86, 1.46, 1.83, 1.33, 0];
+
+export function playingFingers(low: boolean, pressure: readonly number[] | undefined, dx: number, dy: number,
+  roll: number, rebound: number, prepare?: readonly number[]) {
+  const hand = hands[low ? 0 : 1];
   const poses: FingerPose[] = [];
   for (let i = 0; i < 5; i++) {
     const press = pressure?.[i] ?? 0;
     const neighbour = Math.max(pressure?.[i - 1] ?? 0, pressure?.[i + 1] ?? 0);
     const pose = keyboardFinger(low, i, press, dx, dy, roll, neighbour);
+    // Drift over the next key ahead of the stroke. Contact has priority
+    // over both preparation and the movement of a lifting wrist.
+    const ready = prepare?.[i] ?? 0;
+    const near = Math.max(prepare?.[i - 1] ?? 0, prepare?.[i + 1] ?? 0);
+    if (low) pose.tipX += (1 - press) * (prepare?.[4] ?? 0) * thumbReach[i];
+    const approach = .72 * ready + .14 * near * (1 - ready);
+    pose.tipX += (pose.keyX - pose.tipX) * approach;
+    pose.tipY += (pose.keyY - pose.tipY) * (.18 * ready - .03 * near);
+    const hang = (1 - press) * rebound;
+    pose.tipX -= hang * hand.drift[i];
+    pose.tipY += Math.min(pose.keyY - pose.tipY - .6 * (1 - press), hang * hand.release[i]);
+    poses.push(pose);
+  }
+
+  // A dense chord can bring two free pads together during the release.
+  // Keep their height and let the less loaded finger make room first.
+  for (let i = 1; i < poses.length; i++) {
+    const a = poses[i - 1], b = poses[i];
+    const space = padRadius(a) + padRadius(b) + .08;
+    const gap = Math.sqrt(Math.max(0, space * space - (b.tipY - a.tipY) ** 2));
+    const adjust = gap - (b.tipX - a.tipX);
+    const free = (1 - a.pressure) + (1 - b.pressure);
+    if (adjust > 0 && free > 0) {
+      a.tipX -= adjust * (1 - a.pressure) / free;
+      b.tipX += adjust * (1 - b.pressure) / free;
+    }
+  }
+  return poses;
+}
+
+export function playFingers(ctx: Context, low: boolean, pressure: readonly number[] | undefined,
+  dx: number, dy: number, roll: number, light?: PlayerLight, rebound = 0, prepare?: readonly number[]) {
+  const { thumbDepth } = hands[low ? 0 : 1];
+  const poses = playingFingers(low, pressure, dx, dy, roll, rebound, prepare);
+  for (const pose of poses) {
+    const press = pose.pressure;
     if (press > .875) {
       const depth = (press - .875) * 8;
       ctx.save();
@@ -386,12 +432,11 @@ export function playFingers(ctx: Context, low: boolean, pressure: readonly numbe
       ctx.fillStyle = "#21100a8f";
       ctx.fillRect(-4.17, -4.6, 8.34, 6.9);
       ctx.fillStyle = "#f9aa5fc7";
-      ctx.fillRect(-3.93, -3.25 + depth, 7.86, 3.6);
+      ctx.fillRect(-3.93, -3.73 + depth * .48, 7.86, 4.63);
       ctx.fillStyle = "#ffdf96";
       ctx.fillRect(-3.93, .2 + depth, 7.86, 1.1);
       ctx.restore();
     }
-    poses.push(pose);
   }
   // Keep the shadow on the ivory as the finger lifts.
   for (const pose of poses) {
