@@ -14,95 +14,77 @@ if (output) {
   await mkdir(output, { recursive: true });
 }
 
-// Draw through the real browser path. A correctly solved tip can still
-// appear to go through a wrist if the shaft is on the wrong layer.
+// Exercise both hands through the Copper Wire fill. Inspect the painted
+// pixels, including the cuff pass, so a detached hand cannot pass on a
+// correct list of joint coordinates alone.
 async function inspectGrips() {
-  const { makeDrumGrip, paintDrumGrip } = await import('/src/lib/midi-stage/drum-grip.ts');
+  const { makeDrumKit, playDrums } = await import('/src/lib/midi-stage/drum-kit.ts');
   const { DrumPerformance } = await import('/src/lib/midi-stage/drum-performance.ts');
+  const { makeCopperWire } = await import('/src/lib/midi-stage/band-songs.ts');
+  const song = makeCopperWire('expert');
+  const crash = song.sections.find(s => s.name === 'DOUBLE TIME').time;
+  const notes = song.parts.find(p => p.type === 'drums').notes;
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 144;
+  canvas.width = 1440;
+  canvas.height = 768;
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  const grip = { ...makeDrumGrip(ctx), wood: '#00ff00' };
-  const draw = (a, hand, flip, art = grip) => {
-    ctx.resetTransform();
-    ctx.clearRect(0, 0, 144, 144);
-    ctx.translate(72, 72);
-    ctx.scale(2, flip ? -2 : 2);
-    ctx.translate(-a.dx, -a.dy);
-    paintDrumGrip(ctx, art, a, hand);
-    return ctx.getImageData(0, 0, 144, 144).data;
-  };
-  for (let i = -25; i <= 100; i++) {
-    const drums = new DrumPerformance();
-    [42, 38, 48, 41, 49, 51].forEach((pitch, j) => drums.note(i / 100 - j * .13, pitch, j, 1, .95));
-    for (const [hand, a] of drums.pose(.04, 1, 0, 4, -.6).entries()) {
-      const pixels = draw(a, hand, false);
-      for (const [x, y] of [[0, 0], [a.wx - a.dx, a.wy - a.dy]]) {
-        const k = 4 * (Math.round(72 + 2 * y) * 144 + Math.round(72 + 2 * x));
-        if (pixels[k + 1] > pixels[k] || pixels[k + 3] < 250) throw Error(`Exposed shaft or gap, hand ${hand} at ${i * 10} ms`);
-      }
-    }
-  }
-  // The thumb used to fade completely on the outside reach. Measure
-  // its visible nail against the same pose without that highlight.
-  const withoutNail = { ...grip, nail: new Path2D() };
-  for (const pitch of [38, 42, 49, 51]) {
-    const drums = new DrumPerformance();
-    drums.note(0, pitch, 1, 1, 1);
-    for (const time of [-.11, 0, .06]) {
-      for (const [hand, pose] of drums.pose(time, 0).entries()) {
-        const withThumb = draw(pose, hand, false);
-        const plain = draw(pose, hand, false, withoutNail);
-        let visible = 0;
-        for (let k = 1; k < plain.length; k += 4) {
-          if (Math.abs(withThumb[k] - plain[k]) > 10) visible++;
-        }
-        if (visible < 20) throw Error(`Thumb lost on hand ${hand} at ${time}s for pitch ${pitch} (${visible} pixels)`);
-      }
-    }
-  }
-  // A signed scale used to flatten the index at the centre of the turn.
-  // Check the painted finger at and around that crossing on both hands.
-  const withoutIndex = { ...grip, index: new Path2D() };
-  for (const [hand, arm] of new DrumPerformance().pose(0, 0).entries()) {
-    for (const outside of [.4, .5, .6]) {
-      const pose = { ...arm, outside };
-      const all = draw(pose, hand, false);
-      const rest = draw(pose, hand, false, withoutIndex);
-      let visible = 0;
-      for (let k = 1; k < all.length; k += 4) {
-        if (Math.abs(all[k] - rest[k]) > 10) visible++;
-      }
-      if (visible < 40) throw Error(`Index lost on hand ${hand} during turn at ${outside}`);
-    }
-  }
-  // Isolate the left stick's pivot at the crash. The tip should swing
-  // freely while the back of the hand stays with the forearm.
-  const crash = new DrumPerformance();
-  crash.note(0, 49, 1, 1, 1);
-  const left = crash.pose(0, 0)[1];
-  const down = draw(left, 1, false);
-  const up = draw({ ...left, angle: left.angle - Math.PI / 3 }, 1, false);
-  let knuckles = 0, shaft = 0;
-  for (let y = 0; y < 144; y++) for (let x = 0; x < 144; x++) {
-    const k = 4 * (y * 144 + x);
-    const distance = Math.hypot(x - 72, y - 72);
-    if (distance < 22 && Math.abs(down[k] - up[k]) > 12) knuckles++;
-    if (distance > 42 && Math.abs(down[k + 3] - up[k + 3]) > 128) shaft++;
-  }
-  if (knuckles > 20 || shaft < 100) throw Error(`Crash pivot moved ${knuckles} hand pixels and ${shaft} shaft pixels`);
+  const kit = makeDrumKit(ctx);
 
-  // Give the left and right hands exactly reflected poses. Compare
-  // the ink over the handle, excluding the wood's lighting at the ends.
-  const a = new DrumPerformance().pose(0, 0)[0];
-  const one = draw(a, 0, false);
-  const other = draw({ ...a, dy: -a.dy, wy: -a.wy, angle: -a.angle, palm: -a.palm }, 1, true);
-  let changed = 0;
-  for (let y = 50; y < 94; y++) for (let x = 50; x < 94; x++) {
-    const k = 4 * (y * 144 + x);
-    if (Math.abs(one[k] - other[k]) > 12) changed++;
+  function draw(frame) {
+    const drums = new DrumPerformance();
+    const time = crash + frame / 60;
+    notes.forEach((n, i) => {
+      const strength = n.velocity / 127;
+      drums.note(time - n.time, n.pitch, i + 1, .76 + .24 * strength, strength);
+    });
+    const drumPose = drums.pose(0, 0);
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(2, 0, 0, 2, 0, -256);
+    playDrums(ctx, kit, { drumPose });
+
+    for (const [hand, arm] of drumPose.entries()) {
+      const { elbow, wrist, grip, tip } = arm.rig;
+      const positions = [elbow, wrist, grip, tip];
+      const min = k => Math.floor(2 * Math.min(...positions.map(p => p[k]))) - 10;
+      const max = k => Math.ceil(2 * Math.max(...positions.map(p => p[k]))) + 10;
+      const left = min(0), top = min(1), width = max(0) - left;
+      const pixels = ctx.getImageData(left, top - 256, width, max(1) - top).data;
+      function coverage(p, r) {
+        const x = Math.floor(2 * p[0]) - left, y = Math.floor(2 * p[1]) - top;
+        let count = 0;
+        for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
+          if (pixels[4 * (width * (y + j) + x + i) + 3] > 160) count++;
+        }
+        return count;
+      }
+      const check = (ok, name) => {
+        if (!ok) throw Error(`Missing ${name}, hand ${hand}, crash frame ${frame}`);
+      };
+      // A bare shaft is under five atlas units wide. Require support
+      // around the wrist and grip, not just the shaft's centre pixel.
+      check(coverage(wrist, 7) >= 185, 'wrist');
+      check(coverage(grip, 7) >= 170, 'grip');
+      for (const [a, b, name] of [[elbow, wrist, 'forearm'], [wrist, grip, 'palm'], [grip, tip, 'shaft']]) {
+        for (let i = 1; i < 10; i++) {
+          const p = a.map((v, k) => v + i * (b[k] - v) / 10);
+          check(coverage(p, 2) >= 8, name);
+        }
+      }
+      check(coverage(tip, 4) >= 8, 'bead');
+    }
   }
-  if (changed > 20) throw Error(`Thumb and finger placement did not mirror across the grips (${changed} pixels)`);
+
+  // A seek must reproduce the same image after both hands have reused
+  // the shared scratch canvas in very different orientations.
+  const read = () => ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+  draw(0);
+  const contact = read();
+  for (let frame = -110; frame <= 40; frame += 2) draw(frame);
+  draw(0);
+  if (read().some((value, i) => Math.abs(value - contact[i]) > 1)) {
+    throw Error('The same crash changed after seeking');
+  }
 }
 
 async function observeStudio() {

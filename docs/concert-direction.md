@@ -113,6 +113,35 @@ pose is still. At the closing wide, check that Dex’s sticks settle clear of
 the tom. The hand shapes are drawn for these characters. Recorded movement
 guides phrasing and release, as described in [Motion sources and reuse](band-motion.md).
 
+## Live hands
+
+The rehearsal established the crash grip. Keep the concert camera on Dex
+for the whole phrase. At **1:07.11–1:13.11** in **Copper Wire** on Expert,
+the hat and snare give way to two rack hits and the floor tom. At 1:11.11
+his left hand reaches screen right. The stick should spring up while the
+elbow still travels down. The other hand moves across to the snare as the
+ride takes over. The locked frame makes that exchange easier to follow.
+Save the tighter, slower view for reviewing the strike.
+
+Use the same skin tones and key light on both arms. Allow the knuckles to
+hide the short end of the stick and the cymbal post to pass in front of
+the shaft. Where the arm crosses the shirt, keep the cuff over the upper
+arm and the wrist in front of the cuff.
+
+On Mira, compose the first shot with her face, both wrists and the keys.
+Then hold both hands in the detail shot through the chord at **0:06.67**.
+The thumb reaches in below the index while the other fingers arch over
+the neighbouring keys. Watch the wrist lift after release before cutting
+back to the ensemble. The game uses three links per digit and estimates
+depth from the keyboard view. The existing keyboard maps notes into the
+available playing area, so this is a performance animation rather than
+a fingering lesson.
+
+The [drum rig notes](drum-motion.md#live-matched-grip) describe the
+geometry and its limits. The desktop build uses the song clock, with the
+same joints for performance and replay. Leave the lane view and manual
+camera controls in the player's hands.
+
 ## Current timing and controls
 
 - Build the edit from chart position and the tempo map. Work in groups of at least 16 beats when space allows, using the number of beats in the section’s first four playback seconds as a lower bound. Merge a short remainder into the preceding phrase. Honour section boundaries.

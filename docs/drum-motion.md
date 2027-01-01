@@ -68,7 +68,7 @@ has no invented lead-in. See the [band motion notes](band-motion.md) and
 Compare Copper Wire on Expert with `3f4daff` in Watch the house, first
 with Dex · Drums and then Dex · Full kit. Start at 1:09 and watch the
 crash at 1:11.11. Check the long end of the stick by the index finger,
-the elbow opening through the reach and the grip still dropping as the
+the elbow opening through the reach and the elbow still dropping as the
 bead lifts. Check the repeated ride taps that follow. Repeat with motion
 reduced. The static view should stay still.
 
@@ -76,3 +76,30 @@ reduced. The static view should stay still.
 node --experimental-strip-types --import ./scripts/ts-resolve.mjs --test \
   src/lib/midi-stage/drum-performance.test.ts src/lib/midi-stage/hand-contact.test.ts
 ```
+
+## Live matched grip
+
+Dex's rehearsal supplied the hand geometry and the crash path. Each
+live stroke first selects the instrument contact and timing from the
+current performance. The [arm solver](../src/lib/midi-stage/drum-skeleton.ts)
+rotates the forearm, wrist and stick together to place the bead on that
+target. Both hands share the same model with opposite handedness.
+The 300 mm upper arm, 244 mm forearm and 404 mm stick are design
+dimensions. The grip leaves 110 mm of stick behind the pivot. Depth
+is inferred for the illustrated kit. No video frames are played back.
+
+The easing into and out of the accent depends on nearby notes, velocity,
+and when the drummer actually plays. A live hit cannot supply advance
+notice of a stroke. In the backing part and recorded take the approach
+can start early. Idle hands follow the torso between phrases.
+
+The [hand surface](../src/lib/midi-stage/hand-mesh.ts) contains the neutral
+grip and small movements derived from the finger joints. The runtime
+deforms the fingers over a 40–53 degree hinge range. The two arms share
+a light model. Finger, palm, forearm and wood surfaces compete for depth
+within each arm. The illustrated kit and shirt are separate layers.
+[Regeneration notes](../tools/dex/README.md) cover the offline mesh tools.
+
+The captures credited above still supply body timing and stroke accents.
+The new projection, grip and finger animation are adaptations for this
+kit. The adapted animation remains under CC BY-NC-SA 4.0.

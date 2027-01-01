@@ -1,3 +1,4 @@
+import { solveDrumArm } from "./drum-skeleton";
 import { crashMotion, fingerMotion, skinMotion, tapMotion } from "./drum-capture";
 import { activeTorso, jointOffset, type TorsoTurn } from "./torso-turn";
 
@@ -296,7 +297,12 @@ function sample(hand: Hand, window: Window, lean: number, feature: number, cross
       const x = drumPivots[0].ex + pose.x - 386;
       const y = drumPivots[0].ey + pose.y - 411;
       const gripY = 411 + chest + x * Math.sin(lean) + y * Math.cos(lean) + pose.span * Math.sin(pose.bend + lean);
-      const elapsed = Math.min(last?.age ?? Infinity, -(next?.age ?? -Infinity));
+      // An approaching inside stroke joins the window after the floor
+      // hit. Blend in its clearance to avoid a pop at faster tempi.
+      const nearest = Math.min(last?.age ?? Infinity, -(next?.age ?? -Infinity));
+      const elapsed = last && next
+        ? last.age + (nearest - last.age) * ease((next.age + kit[next.voice].lead) / .05)
+        : nearest;
       const t = elapsed / .11;
       const depth = Math.max(
         last?.voice === "floor" ? 1 - ease((last.age - .25) / .22) : 0,
@@ -451,8 +457,13 @@ export class DrumPerformance {
       x: 385 + neck.x + 39 * Math.cos(nod) - 13 * Math.sin(nod),
       y: 254 + neck.y + headY + 39 * Math.sin(nod) + 13 * Math.cos(nod),
     };
-    const pose = (hand: Hand) => grip(hand,
-      sample(hand, hands[hand], lean, feature, cross, hand ? ride : inside, chest, turn, rest), hands[hand], cross, jaw);
+    const pose = (hand: Hand) => {
+      const a = grip(hand,
+        sample(hand, hands[hand], lean, feature, cross, hand ? ride : inside, chest, turn, rest), hands[hand], cross, jaw);
+      const next = hands[hand].next;
+      const lead = next ? kit[next.voice].lead : 0;
+      return { ...a, rig: solveDrumArm(a, hand, drumPivots[hand], lean, chest, hands[hand], cross, lead) };
+    };
     return [pose(0), pose(1)] as const;
   }
 }

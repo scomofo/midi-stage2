@@ -4,7 +4,7 @@ import { bandMotion } from "./band-motion.ts";
 import { makeCopperWire } from "./band-songs.ts";
 import { withPreset } from "./feel.ts";
 import { playingWrist } from "./keyboard-hands.ts";
-import { keyboardFinger } from "./keyboard-fingers.ts";
+import { keyboardFinger, keyJoints } from "./keyboard-fingers.ts";
 
 const digits = [0, 1, 2, 3, 4];
 
@@ -96,5 +96,38 @@ describe("Mira's hands", () => {
     }
     assert.equal(contacts.size, 2);
     assert.equal(transitions.size, 2);
+  });
+
+  it("articulates all ten digits through a chord without stretching a bone or moving the contact pad", () => {
+    type Joint = ReturnType<typeof keyJoints>["root"];
+    const distance = (a: Joint, b: Joint) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+    for (const low of [true, false]) for (const index of digits) {
+      let lengths: number[] | undefined;
+      for (const f of [0, .25, .55, .75, 1, .82, .4, 0]) {
+        const dx = (low ? 2 : 8) + f, dy = -2 + f * 3.5, roll = -.03 + f * .08;
+        const pose = keyboardFinger(low, index, f, dx, dy, roll, .2);
+        const { root, p, q, end } = keyJoints(low, pose, dx, dy, roll);
+        const now = [distance(root, p), distance(p, q), distance(q, end)];
+        lengths ??= now;
+        for (let i = 0; i < 3; i++) assert.ok(Math.abs(lengths[i] - now[i]) < 1e-8);
+        assert.ok(p.z > root.z && q.z > end.z);
+        const x = (low ? 317 : 431) + dx + end.x * Math.cos(roll) - end.y * Math.sin(roll);
+        const y = (low ? 358 : 352) + dy + end.x * Math.sin(roll) + end.y * Math.cos(roll);
+        assert.ok(Math.hypot(x - pose.tipX, y + end.r - pose.tipY) < 1e-8);
+      }
+    }
+  });
+
+  it("opposes the two thumbs under the index and keeps the last knuckles distinct", () => {
+    for (const low of [true, false]) for (const load of [0, .5, 1]) {
+      const dx = low ? 2.8 : 8.1;
+      const chain = digits.map(i =>
+        keyJoints(low, keyboardFinger(low, i, load, dx, 1.2, .05), dx, 1.2, .05));
+      const [thumb, index] = low ? chain.reverse() : chain;
+      const inward = low ? 1 : -1;
+      assert.ok(thumb.root.z < index.root.z);
+      assert.ok((thumb.q.x - index.q.x) * inward > thumb.q.r + index.q.r);
+      assert.ok((thumb.end.x - index.end.x) * inward > thumb.end.r + index.end.r);
+    }
   });
 });

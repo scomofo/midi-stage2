@@ -24,30 +24,18 @@ export function makeDrumKit(ctx: Context, shell?: CanvasPattern | null) {
   baseCut.rect(479, 348, 23, 18);
   baseCut.rect(0, 0, 768, 768);
 
-  function skin(x: number, y: number, r: number) {
-    const tone = ctx.createRadialGradient(x, y, 0, x, y, r);
-    tone.addColorStop(0, "#e9a76e");
-    tone.addColorStop(0.69, "#bd6e3c");
-    tone.addColorStop(0.91, "#8f4520");
-    tone.addColorStop(1, "#602c0d");
-    return tone;
-  }
   const joints = [
     {
       seam: 333,
       armpit: 305,
       yoke: new Path2D("M299 281Q304 261 333 249L330 283L310 338Q295 317 299 281Z"),
       sleeve: new Path2D("M264 313L280 291L304 265Q315 266 316 300Q319 317 314 334L289 353L283 347Q276 330 264 326Z"),
-      upper: new Path2D("M241 324Q250 308 271 317Q287 325 286 343Q281 357 255 351Q237 345 241 324Z"),
-      shadow: skin(262, 326, 27),
     },
     {
       seam: 429,
       armpit: 448,
       yoke: new Path2D("M429 269L439 259L454 265Q466 294 444 338L435 311Z"),
       sleeve: new Path2D("M443 261Q461 264 478 298L494 320Q483 324 471 338Q462 354 451 344Q442 333 443 317Z"),
-      upper: new Path2D("M455 336L477 317Q496 315 504 332Q512 351 496 362Q484 367 459 344Z"),
-      shadow: skin(484, 341, 28),
     },
   ];
   // Use the same cut on the static base and the moving torso. This also
@@ -90,9 +78,7 @@ function shoulder(ctx: Context, kit: Kit, texture: CanvasPattern, hand: number, 
   // separately from the forearm and wrist.
   ctx.save();
   ctx.translate(shoulderX, shoulderY);
-  pivot(ctx, sx, sy, pose.roll);
-  ctx.fillStyle = joint.shadow;
-  ctx.fill(joint.upper);
+  pivot(ctx, sx, sy, pose.rig.roll);
   ctx.fillStyle = texture;
   ctx.fill(joint.sleeve);
   ctx.restore();
@@ -108,10 +94,10 @@ export function playDrums(ctx: Context, kit: Kit, motion: BandMotion, light?: Pl
   const poses = motion.drumPose ?? preview.pose(motion.lean, 0, motion.move?.cross, motion.chest, motion.twist);
   for (let hand = 0; hand < 2; hand++) {
     const pose = poses[hand];
-    const { ex, ey } = drumPivots[hand];
+    const { elbow } = pose.rig;
     ctx.save();
-    ctx.translate(ex + pose.x, ey + pose.y);
-    paintDrumGrip(ctx, kit.grip, pose, hand, light);
+    ctx.translate(elbow[0], elbow[1]);
+    paintDrumGrip(ctx, kit.grip, pose, hand, light, kit.joints[hand].sleeve);
     ctx.restore();
   }
 }
