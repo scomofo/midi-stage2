@@ -245,7 +245,7 @@ describe("Dex's sticks", () => {
       for (let i = 0; i < 6; i++) drums.note(frame / 100 - i * 0.25, 51, i, 1, 0.28);
       return drums.pose(0, 0)[1];
     });
-    const range = (key: keyof Arms[1]) => {
+    const range = (key: "shoulderY" | "y" | "angle") => {
       const values = poses.map(arm => arm[key]);
       return Math.max(...values) - Math.min(...values);
     };
