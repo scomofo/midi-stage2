@@ -60,15 +60,25 @@ export function keyWristPose(travel: number, press: number, flourish: number, fe
   return { rise, lift, travelX: travel * (6 + 6 * raised) };
 }
 
+// Arm weight changes over a longer interval than a key release. Blend
+// these once per hand, independent of the number of notes in the chord.
+export function playingWrist(travel: number, press: number, flourish: number, feature: number,
+  rebound: number, wrist?: KeyWrist, pressure?: readonly number[]) {
+  const peak = pressure ? Math.max(0, ...pressure) : 0;
+  const contact = .78 * Math.min(1, 1.25 * press) + .22 * peak;
+  const pose = keyWristPose(travel, contact, flourish, feature, rebound, wrist);
+  const room = .34 + .66 * flourish;
+  const rise = room * pose.rise - 2.12 * contact;
+  const lift = room * pose.lift - .05 * contact;
+  const travelX = pose.travelX * (.34 + .38 * flourish - .2 * contact);
+  return { rise, lift, travelX };
+}
+
 // Solve the elbow in the keyboard's frame. She can lean into a phrase
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
   flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
-  const contact = pressure ? Math.max(0, ...pressure) : 0;
-  const pose = keyWristPose(travel, Math.max(press, contact), flourish, feature, rebound, wrist);
-  // Settle into the chord instead of stretching a finger as the arm rebounds.
-  const rise = pose.rise - 3.25 * contact;
-  const lift = pose.lift * (1 - .78 * contact) - .055 * contact;
+  const { rise, lift, travelX } = playingWrist(travel, press, flourish, feature, rebound, wrist, pressure);
   const low = a.sx < 346;
   const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
   const px = a.sx + shift.x - 346, py = a.sy + shift.y - 375;
@@ -85,7 +95,7 @@ function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, pre
   const limit = (Math.sqrt(Math.max(0, b * b - sq * c)) - b) / sq;
   // Centre each wrist behind its four long fingers. Leave the thumb
   // room on the inside, especially where the high arm is foreshortened.
-  const dx = Math.min(limit, (low ? 2 : 8) + pose.travelX * (.72 - .54 * contact));
+  const dx = Math.min(limit, (low ? 2 : 8) + travelX);
   const x = x0 + dx, y = y0 - slope * dx;
   const bend = (x * x + y * y - a.humerus ** 2 - a.radius ** 2) / (2 * a.humerus * a.radius);
   const elbow = -Math.acos(Math.min(1, Math.max(-1, bend)));

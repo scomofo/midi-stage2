@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { bandMotion } from "./band-motion.ts";
 import { makeCopperWire } from "./band-songs.ts";
 import { withPreset } from "./feel.ts";
+import { playingWrist } from "./keyboard-hands.ts";
 import { keyboardFinger } from "./keyboard-fingers.ts";
 
 const digits = [0, 1, 2, 3, 4];
@@ -40,6 +41,33 @@ describe("Mira's hands", () => {
         assert.deepEqual([held.tipX, held.tipY], [rest[i].keyX, rest[i].keyY]);
         if (i) assert.ok(held.tipX > rest[i - 1].keyX);
       }
+    }
+  });
+
+  it("lets fingers release without pulling the wrist off the keyboard in one frame", () => {
+    const song = makeCopperWire("expert");
+    const at = (t: number) => {
+      const m = bandMotion({ song, t, now: t, speed: 1, demo: true, status: "playing", reduced: false,
+        players: [], judges: new Map(), flashes: [], feel: withPreset("house") }, "keys", t * song.bpm / 60)!;
+      return playingWrist(m.travelR, m.right, m.move?.right ?? 0, m.feature, m.reboundR, m.wrists?.right, m.keysR);
+    };
+    const frames = Array.from({ length: 25 }, (_, i) => at(6.55 + i / 60));
+    for (let i = 1; i < frames.length; ++i) {
+      const a = frames[i - 1], b = frames[i];
+      assert.ok(Math.hypot(a.rise - b.rise, a.travelX - b.travelX) < 3);
+      assert.ok(Math.abs(a.lift - b.lift) < .04);
+    }
+    assert.ok(frames[18].rise > frames[7].rise + 2);
+  });
+
+  it("leaves room for the ring finger when the high wrist reaches its limit", () => {
+    // Copper Wire at 1:11.52. The hand is still rolling as the middle
+    // finger comes down. Keep at least one pad width between the centres.
+    for (const load of [.85, .93, 1]) {
+      const middle = keyboardFinger(false, 2, load, 3.1, 1.66, .053);
+      const ring = keyboardFinger(false, 3, 0, 3.1, 1.66, .053, load);
+      assert.ok(ring.tipX - middle.tipX > 6);
+      assert.ok(ring.tipY < middle.tipY);
     }
   });
 

@@ -94,13 +94,19 @@ Keep the wrist, contact point and a piece of the instrument in the same
 frame. A hand can read well in a wide shot yet lose its thumb against the
 palm in a portrait. Check the passing poses as carefully as contact.
 
+Watch at playing size first. Let one patch of light travel across the back
+of Mira’s hand. Keep the fingers in the same light as her sleeve and let
+the dark spaces between them describe the chord. Her wrist should arrive
+just ahead of the notes. On Dex, follow the wood through the grip. The
+thumb stays on the same side of the index through the entire turn.
+
 Use **Copper Wire** on **Expert** at normal speed in **Watch the house**.
 
 | Lens | Song time | What to watch |
 | --- | --- | --- |
 | Mira | 0:02.22 | Her right thumb, on screen left, reaches inward. Keep a gap between it and the curled index finger as the pad lifts. |
 | Mira | 0:06.67 | Her other thumb, on screen right, plays alongside two fingers. Look for a shorter, broader pad at the back of the key. |
-| Dex | 1:10.89–1:11.24 | Follow his left wrist on screen right from the lift into the crash. The fingers roll around one grip and the thumb follows the stick into the rebound. |
+| Dex | 1:10.89–1:11.24 | Follow his left wrist on screen right from the lift into the crash. At 1:10.93 the hand turns edge-on. The index keeps its shape as the stick pivots past it. |
 
 Repeat Mira’s portrait in Calm. Both thumbs should remain visible when the
 pose is still. At the closing wide, check that Dex’s sticks settle clear of

@@ -61,6 +61,21 @@ async function inspectGrips() {
       }
     }
   }
+  // A signed scale used to flatten the index at the centre of the turn.
+  // Check the painted finger at and around that crossing on both hands.
+  const withoutIndex = { ...grip, index: new Path2D() };
+  for (const [hand, arm] of new DrumPerformance().pose(0, 0).entries()) {
+    for (const outside of [.4, .5, .6]) {
+      const pose = { ...arm, outside };
+      const all = draw(pose, hand, false);
+      const rest = draw(pose, hand, false, withoutIndex);
+      let visible = 0;
+      for (let k = 1; k < all.length; k += 4) {
+        if (Math.abs(all[k] - rest[k]) > 10) visible++;
+      }
+      if (visible < 40) throw Error(`Index lost on hand ${hand} during turn at ${outside}`);
+    }
+  }
   // Isolate the left stick's pivot at the crash. The tip should swing
   // freely while the back of the hand stays with the forearm.
   const crash = new DrumPerformance();

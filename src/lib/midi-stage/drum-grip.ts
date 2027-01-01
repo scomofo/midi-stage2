@@ -57,46 +57,29 @@ export function makeDrumGrip(ctx: Context) {
   palm.addColorStop(.48, "#ef9d62");
   palm.addColorStop(.76, "#d6895220");
   palm.addColorStop(1, "#84301600");
-  const creaseArm = new Path2D("M-22 -7Q-19 -5 -20 -2Q-20 -5 -22 -7ZM-19 5Q-17 9 -12 9Q-17 9 -19 5Z");
-  const sheen = new Path2D("M-18 -5Q-10 -7 -5 -8Q-8 -6 -18 -5ZM-16 -1Q-7 -4 -2 -3Q-8 -3 -16 -1Z");
-  // Hinge the index over the shaft. Its proximal joint forms the high
-  // point on the back of the hand, then the fingertip turns underneath.
-  const knuckle = new Path2D("M-12 -6Q-8 -10 -4 -11L3 -12Q7 -12 10 -9L14 -6Q16 -4 15 -1Q14 1 11 1L5 -2Q-4 -4 -12 -6Z");
-  const knuckleEdge = new Path2D("M-11 -8Q-5 -11 3 -12Q7 -12 10 -9L14 -6Q16 -4 15 -1Q14 1 11 1");
-  const joint = new Path2D("M-7 -5Q0 -6 6 -4Q10 -3 12 0Q10 -2 5 -3Q1 -5 -7 -5ZM10 -9Q11 -7 9 -6Q10 -7 10 -9ZM8 -10Q10 -9 8 -7Q9 -9 8 -10Z");
-  const ridge = new Path2D("M-8 -8Q-2 -11 3 -11Q7 -11 9 -8Q6 -10 2 -9L-8 -8Z");
-  const finger = ramp(-12, 2, [
-    [0, "#a9572d"], [.14, "#f8b47e"], [.35, "#eaa169"], [.7, "#cc784b"], [1, "#893e23"],
+  // Seen from the audience, the three supporting fingers tuck behind
+  // the thumb. Their overlapping edges share one tapered contour.
+  const fingers = new Path2D("M-6 5 Q-9 9 -6 10.3 Q-3 11.5 -.6 10.7 Q3 11.8 5.7 9.4 Q10 9.1 10 5.5 Q10.5 2 8 1 Q5 -1 0 0 Q-5 1 -6 5Z");
+  const folds = new Path2D("M-3 11Q-1 11 -.6 8Q0 10 -1 11ZM2 10Q5 9 5.4 6Q5.8 10 2 10Z");
+  const under = ramp(1, 12, [[0, "#773b26"], [.45, "#b6643d"], [.73, "#d88952"], [1, "#924522"]]);
+  const index = new Path2D("M-6 -6 C-6 -10 -2 -11 2 -11 Q6 -11 10 -8 L14 -5 C16 -3 15 0 13 1 Q11 1.3 7 -1 Q3 -3 -3 -3 Q-6 -3 -6 -6Z");
+  const finger = ramp(-11, 0, [[0, "#b66339"], [.23, "#edab6f"], [.6, "#ec995e"], [1, "#9f4b29"]]);
+  const shadow = new Path2D("M-5 -3 Q3 -5.5 8 -2.5 Q13 1.7 15 -2 Q15 3 9 .5 Q3 -3 -5 -3Z");
+  const lightEdge = new Path2D("M-1 -10Q7 -11 12 -5Q8 -9 -1 -10Z");
+  const gap = new Path2D("M11 -.5 Q12 -3 16 -4 L134 -8 V8 L16 4 Q12 3 11 .5Z");
+  const thumb = new Path2D("M-10 4 C-5 1 -4 .8 2 .5 L10 .4 C15 .5 15 4.6 11 6.1 L6 7 Q0 7.2 -5 9Z");
+  const nail = new Path2D("M8 1.3 Q12.9 .8 13 2.9 Q12 4.8 8.3 4.64 Q7 3.3 8 1.3Z");
+  const pad = ramp(-1, 9, [
+    [0, "#a6532c"], [.21, "#f3a669"], [.45, "#ffb97b"], [.71, "#e4965e"], [1, "#af5a34"],
   ]);
-  const curl = new Path2D("M-6 -3Q-4 -5 0 -4Q4 -3 4 0Q4 3 1 4Q-4 4 -6 2Q-8 0 -6 -3Z");
-  const curlEdge = new Path2D("M0 -4Q4 -3 4 0Q4 3 1 4Q-4 4 -6 2Q-8 0 -6 -3");
-  const folds = new Path2D("M-2 -3Q0 -3 1 -1Q0 -2 -2 -3ZM-1 2Q1 2 2 1Q1 3 -1 2Z");
-  const curled = ramp(-4, 4, [
-    [0, "#773115"], [.28, "#cb7845"], [.55, "#ed9e65"], [.8, "#ca7349"], [1, "#853e25"],
-  ]);
-  // A shadowed section behind the fingers keeps the contact continuous
-  // even when the index lifts slightly away from the thumb on a rebound.
-  const socket = new Path2D("M-1 -3.45L20 -3.4V3.4L-1 3.45Z");
-  const gap = new Path2D("M11 0 Q12 -1 15 -3.7 L134 -8 V8 L15 3.7 Q12 1 11 0Z");
-  const thumb = new Path2D("M-10 5Q-5 -1 3 0L11 0Q15 0 15 3Q15 6 11 7L5 7Q2 7 -2 9Q-9 10 -10 5Z");
-  const thumbLine = new Path2D("M-7 3Q-4 0 3 0L11 0Q15 0 15 3Q15 6 11 7L5 7Q2 7 -2 9Q-6 10 -8 8");
-  const nail = new Path2D("M9 1Q14 1 14 3Q13 5 9 5Q8 3 9 1Z");
-  const foldThumb = new Path2D("M3 1Q5 2 4 5Q4 2 3 1ZM5 1Q7 2 6 4Q6 2 5 1ZM-8 5Q-4 5 -2 4Q-4 6 -8 5Z");
-  const pad = ramp(-1, 10, [
-    [0, "#b15b2b"], [.2, "#f1a36a"], [.38, "#ffbf83"],
-    [.58, "#f1a265"], [.8, "#d47c48"], [1, "#9a4420"],
-  ]);
+  const seam = new Path2D("M-4 8Q-.5 6 5 6.2Q13 6.8 14 2Q14 6 8 6.9Q2 6.6 -4 8Z");
   const heel = ctx.createRadialGradient(-12, 1, 1, -11, 1, 14);
   heel.addColorStop(0, "#f1aa69");
   heel.addColorStop(.58, "#e99860e0");
   heel.addColorStop(1, "#e5915200");
-  const edge = ctx.createLinearGradient(-8, 0, 11, 0);
-  edge.addColorStop(0, "#6b260900");
-  edge.addColorStop(.42, "#6b2609b8");
-  edge.addColorStop(1, "#52200eeb");
   return {
-    jointSkin, rim, tendon, fold, creaseArm, stick, butt, grain, contact, forearm, elbow, knuckle, ridge, knuckleEdge, joint,
-    socket, gap, sheen, curl, curlEdge, folds, curled, thumb, thumbLine, nail, foldThumb, pad, edge, heel,
+    jointSkin, rim, tendon, fold, stick, butt, grain, contact, forearm, elbow, index, shadow, lightEdge,
+    gap, fingers, folds, under, thumb, nail, seam, pad, heel,
     arm: ramp(-17, 18, skin), finger, wood, palm,
   };
 }
@@ -109,15 +92,13 @@ function contour(ctx: Context, shape: Path2D, paint: CanvasGradient) {
   ctx.fill(shape);
 }
 
-// Project one set of fingers around the wood. Move the centres at
-// mid-turn, keeping each pad rounded even when the thumb faces the lens.
+// Turning across the kit changes the visible depth of the grip. Keep
+// the fingers on the same side of the hand as the forearm passes upright.
 export function gripView(a: Arm) {
-  const tilt = a.outside * 2 - 1;
-  const profile = Math.abs(tilt);
-  const projection = -tilt * (2 - profile);
-  const edge = (1 - projection * projection) ** 3;
-  const thumbY = -3.18 - tilt * (3.95 + .36 * (1 - a.pinch));
-  return { projection, edge, thumbY, depth: .84 + .16 * profile };
+  const projection = 1 - a.outside * 2;
+  const edge = 1 - projection * projection;
+  const thumbY = -2.6 + .84 * projection - .45 * (1 - a.pinch);
+  return { projection, edge, thumbY, depth: 1 - .12 * edge };
 }
 
 export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light?: PlayerLight) {
@@ -134,8 +115,8 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
   ctx.strokeStyle = "#512709";
   ctx.lineWidth = 1.4;
   contour(ctx, g.butt, g.wood);
-  ctx.fillStyle = "#7b4222";
-  ctx.fill(g.socket);
+  // Keep the section under the fingers continuous at oblique angles.
+  contour(ctx, g.stick, g.wood);
   ctx.restore();
 
   // One silhouette from the rounded elbow to the heel of the thumb.
@@ -151,7 +132,7 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
   ctx.rotate(bend);
   ctx.translate(19, 0);
   ctx.bezierCurveTo(-13, -9.6, -10, -12, 1, -11);
-  ctx.bezierCurveTo(11, -10, 12, 5, 3, 10);
+  ctx.bezierCurveTo(10, -10, 11, 5, 3, 9.3);
   ctx.bezierCurveTo(-5, 13, -11, 9.6, -19, 9.6);
   ctx.restore();
   ctx.bezierCurveTo(reach - 15, 9.6, 17, 17, -2, 16);
@@ -196,49 +177,20 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
     forearmLight(ctx, light, hand, -bend, reach);
     ctx.restore();
   }
-  // Turn one set of fingers through the sightline. Each finger recedes
-  // toward the butt. The three distinct release curves are in playing time.
-  const { projection, edge, thumbY, depth } = gripView(a);
+  const { projection, thumbY, depth } = gripView(a);
   const angle = (a.angle - a.palm) * side;
+  // Flex carries the fist toward the drum. A change to the stick
+  // angle alone cannot rotate the hand or fold the index flat.
+  const turn = .71 * Math.tanh(8.5 * Math.sin(bend));
   ctx.save();
-  // Follow the bend from forearm to palm. A rebound can pivot the
-  // wood in the grip without dragging the knuckles through the same arc.
-  const turn = .52 * Math.tanh(8 * Math.sin(bend));
   ctx.rotate(turn);
-  ctx.lineWidth = 1.04;
-  ctx.lineJoin = "round";
-  ctx.strokeStyle = g.edge;
-  for (let i = 2; i >= 0; i--) {
-    const drag = i === 0 ? a.spring : i === 1 ? a.ring : a.trail;
-    const loose = (.56 + .5 * i) * (.26 * (1 - a.pinch) + 1.1 * drag);
-    ctx.save();
-    const x = 7.2 - i * 5.28 - .32 * loose;
-    const y = 6.25 + 2.78 * i + loose;
-    ctx.translate(x + 1.6 * edge, y * projection - (4.5 + 2.7 * i) * edge);
-    ctx.scale(1 - .08 * i, (1 - .09 * i) * depth);
-    ctx.rotate((-.12 + .1 * i + .085 * loose) * projection);
-    ctx.fillStyle = g.curled;
-    ctx.fill(g.curl);
-    ctx.stroke(g.curlEdge);
-    ctx.fillStyle = "#8a3b239a";
-    ctx.fill(g.folds);
-    ctx.restore();
-  }
-  ctx.scale(1, projection);
-  ctx.fillStyle = g.finger;
-  ctx.fill(g.knuckle);
-  ctx.stroke(g.knuckleEdge);
-  ctx.fillStyle = "#87361495";
-  ctx.fill(g.joint);
-  ctx.fillStyle = "#ffe6ad92";
-  ctx.fill(g.ridge);
-  if (light) {
-    ctx.save();
-    ctx.globalAlpha *= .5 * light.glint;
-    ctx.fillStyle = hand ? light.fill : light.edge;
-    ctx.fill(g.ridge);
-    ctx.restore();
-  }
+  ctx.scale(1, depth);
+  const release = .48 * a.spring + .32 * a.ring + .2 * a.trail;
+  ctx.translate(.25 - .3 * projection, .3 + 1.35 * release + .35 * (1 - a.pinch));
+  ctx.fillStyle = g.under;
+  ctx.fill(g.fingers);
+  ctx.fillStyle = "#68261691";
+  ctx.fill(g.folds);
   ctx.restore();
   // The exposed shaft starts between the index and thumb,
   // preserving the solver’s exact angle, contact point and bead length.
@@ -260,27 +212,25 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
   }
   ctx.restore();
   ctx.save();
-  ctx.rotate(1.42 * turn);
-  // As the forearm turns edge-on, slide the pad over the fulcrum.
-  // Keep its thickness constant so it never vanishes into the wood.
-  ctx.translate(-1.1, thumbY);
-  ctx.scale(.91, .94);
+  ctx.rotate(turn);
+  ctx.scale(1, depth);
+  ctx.translate(0, -.3);
+  ctx.fillStyle = g.finger;
+  ctx.fill(g.index);
+  ctx.fillStyle = "#81462884";
+  ctx.fill(g.shadow);
+  ctx.fillStyle = "#ffe2ae66";
+  ctx.fill(g.lightEdge);
+  ctx.translate(-.7, thumbY + 3.04);
   ctx.fillStyle = g.pad;
   ctx.fill(g.thumb);
-  ctx.lineWidth = 1.04;
-  ctx.strokeStyle = g.edge;
-  ctx.stroke(g.thumbLine);
-  ctx.fillStyle = "#ffd19c";
+  ctx.fillStyle = "#7f391f80";
+  ctx.fill(g.seam);
+  ctx.fillStyle = "#ffce94a6";
   ctx.fill(g.nail);
-  ctx.fillStyle = "#8a3b2373";
-  ctx.fill(g.foldThumb);
   ctx.restore();
   ctx.clip();
   ctx.fillStyle = g.heel;
   ctx.fillRect(-30, -15, 32, 30);
-  ctx.fillStyle = "#7437197a";
-  ctx.fill(g.creaseArm);
-  ctx.fillStyle = "#ffdb9d42";
-  ctx.fill(g.sheen);
   ctx.restore();
 }
