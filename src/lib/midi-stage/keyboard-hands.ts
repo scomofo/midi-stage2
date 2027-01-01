@@ -22,10 +22,10 @@ function arm(sx: number, sy: number, ex: number, ey: number, wx: number, wy: num
 export function makeKeyboardHands() {
   const left = arm(289, 255, 278, 335, 317, 358,
     "M273 257 Q277 233 295 239 Q309 250 302 284 L293 328 Q286 351 274 349 Q258 346 264 316Z",
-    "M264 332 Q278 316 292 329 Q308 341 326 351 Q321 364 318 368 Q292 362 267 349 Q260 343 264 332Z");
+    "M264 332 Q278 316 292 329 Q306 340 322 350 Q319 362 317 368 Q292 362 267 349 Q260 343 264 332Z");
   const right = arm(396, 264, 405, 337, 431, 352,
     "M396 247 Q412 252 411 274 Q413 300 420 329 Q417 351 404 351 Q392 351 390 316 L390 310 Q397 297 392 283Z",
-    "M392 336 Q405 316 421 328 L439 346 Q431 350 432 360 Q398 357 394 348Z");
+    "M392 336 Q405 316 421 328 L435 344 Q428 351 430 360 Q398 357 394 348Z");
   const cuts = [
     new Path2D("M272 257 Q277 232 295 238 Q311 252 302 286 L298 330 Q302 339 329 348 Q341 355 354 357 L368 366 L371 385 L318 388 L313 371 Q289 364 263 348 Q256 341 263 312Z"),
     new Path2D("M391 246 Q412 248 412 274 Q414 299 424 326 L441 340 Q468 350 491 363 L490 367 L486 369 L484 379 L431 381 L429 364 Q390 356 389 341 L384 314 Q398 298 392 283Z"),
@@ -33,7 +33,7 @@ export function makeKeyboardHands() {
   const shirt = new Path2D("M302 274 Q298 288 300 335 L296 356 L290 378 L374 377 V270Z");
   const capL = new Path2D("M273 232 H309 V284 Q288 268 273 254Z");
   const capR = new Path2D("M387 240 H405 Q398 258 393 278 L387 280Z");
-  const hem = new Path2D("M295 348 Q317 357 351 356 Q365 362 371 370 V377 H289 Q294 357 295 348Z");
+  const hem = new Path2D("M294 336 Q325 349 352 356 Q366 360 373 370 V377 H289 Q294 357 294 336Z");
   const waistband = new Path2D("M0 220 H500 V367 L258 380 H0Z");
   return { left, right, cuts, shirt, capL, capR, hem, waistband };
 }
@@ -67,10 +67,10 @@ export function playingWrist(travel: number, press: number, flourish: number, fe
   const peak = pressure ? Math.max(0, ...pressure) : 0;
   const contact = .78 * Math.min(1, 1.25 * press) + .22 * peak;
   const pose = keyWristPose(travel, contact, flourish, feature, rebound, wrist);
-  const room = .34 + .66 * flourish;
-  const rise = room * pose.rise - 2.12 * contact;
-  const lift = room * pose.lift - .05 * contact;
-  const travelX = pose.travelX * (.34 + .38 * flourish - .2 * contact);
+  const room = .23 + .77 * flourish;
+  const rise = room * pose.rise - 1.40 * contact;
+  const lift = room * pose.lift - .029 * contact;
+  const travelX = pose.travelX * (.19 + .53 * flourish - .06 * contact);
   return { rise, lift, travelX };
 }
 
@@ -78,25 +78,26 @@ export function playingWrist(travel: number, press: number, flourish: number, fe
 // while her fingertips stay planted. The elbow always bends outwards.
 function reach(ctx: Context, a: Hands["left"], lean: number, travel: number, press: number,
   flourish: number, feature: number, rebound: number, wrist?: KeyWrist, pressure?: readonly number[], turn?: TorsoTurn, light?: PlayerLight) {
-  const { rise, lift, travelX } = playingWrist(travel, press, flourish, feature, rebound, wrist, pressure);
+  const { rise: request, lift, travelX } = playingWrist(travel, press, flourish, feature, rebound, wrist, pressure);
   const low = a.sx < 346;
   const shift = turn ? jointOffset(turn, a.sx, a.sy) : { x: 0, y: 0 };
   const px = a.sx + shift.x - 346, py = a.sy + shift.y - 375;
   const sx = 346 + px * Math.cos(lean) - py * Math.sin(lean);
   const sy = 375 + px * Math.sin(lean) + py * Math.cos(lean);
-  // Intersect the sloping keyboard with the arm's reach circle. Leave a
-  // little bend at full extension instead of lifting a finger off its key.
+  // Preserve the horizontal position above the chord. Over the last
+  // four units of reach ease the wrist height to the arm's limit, so
+  // the forearm never snaps sideways during a release.
   const slope = .049;
   const x0 = a.wx - sx;
-  const y0 = a.wy - sy - rise;
-  const sq = 1 + slope * slope;
-  const b = x0 - slope * y0;
-  const c = x0 * x0 + y0 * y0 - (a.humerus + a.radius - 0.6) ** 2;
-  const limit = (Math.sqrt(Math.max(0, b * b - sq * c)) - b) / sq;
-  // Centre each wrist behind its four long fingers. Leave the thumb
-  // room on the inside, especially where the high arm is foreshortened.
-  const dx = Math.min(limit, (low ? 2 : 8) + travelX);
-  const x = x0 + dx, y = y0 - slope * dx;
+  const dx = (low ? 0.7 : 4) + travelX;
+  const x = x0 + dx;
+  const requestedY = a.wy - sy - slope * dx - request;
+  const span = a.humerus + a.radius - .6;
+  const limitY = Math.sqrt(Math.max(0, span * span - x * x));
+  const y = requestedY > limitY - 4
+    ? limitY - 4 + 4 * Math.tanh((requestedY - limitY + 4) / 4)
+    : requestedY;
+  const rise = a.wy - sy - slope * dx - y;
   const bend = (x * x + y * y - a.humerus ** 2 - a.radius ** 2) / (2 * a.humerus * a.radius);
   const elbow = -Math.acos(Math.min(1, Math.max(-1, bend)));
   const shoulder = Math.atan2(y, x)

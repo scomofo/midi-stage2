@@ -41,7 +41,8 @@ describe("keyboard articulation", () => {
       assert.equal(last, 0);
     }
     const at = (press: number, neighbour: number) => keyboardFinger(true, 3, press, 2, -4, .05, neighbour);
-    assert.ok(at(0, 1).tipY < at(0, 0).tipY - 2);
+    const rise = at(0, 0).tipY - at(0, 1).tipY;
+    assert.ok(rise > 1 && rise < 1.5);
     assert.deepEqual(at(1, 1), at(1, 0));
   });
 
@@ -101,5 +102,19 @@ describe("keyboard articulation", () => {
     assert.equal(frame(time + .2).keysR?.some(Boolean), false);
     assert.deepEqual(frame(time), attack);
     assert.equal(bandMotion({ ...state, reduced: true }, "keys", 0), null);
+  });
+
+  it("spreads the release over multiple frames at playing speed", () => {
+    for (const pitch of [48, 54, 60, 61, 66, 72]) {
+      let previous = 1;
+      for (let i = 0; i <= 12; ++i) {
+        const keys = new KeyboardArticulation();
+        keys.note(i / 60, pitch, 1);
+        const amount = Math.max(...keys.left, ...keys.right);
+        assert.ok(previous - amount < .3 && previous >= amount);
+        previous = amount;
+      }
+      assert.equal(previous, 0);
+    }
   });
 });

@@ -51,7 +51,10 @@ export function keyPressure(low: boolean, age: number, reach: number) {
   const frame = age < 0 ? 3 + 3 * age / (.08 + .01 * reach)
     : 3 + (end - 3) * ease((age - .045 - .01 * reach) / .12);
   if (frame <= 0 || frame >= end) return 0;
-  return 1 - sampleMotion(clip, frame, 0) / clip[age < 0 ? 0 : end][0];
+  const captured = 1 - sampleMotion(clip, frame, 0) / clip[age < 0 ? 0 : end][0];
+  // The high-hand sample releases most of its travel in one frame.
+  // Keep its attack and settle over the same eased release interval.
+  return age < 0 ? captured : .25 * captured + .75 * (1 - (frame - 3) / (end - 3));
 }
 
 export type KeyWrist = { height: number; pitch: number; shoulder: number };

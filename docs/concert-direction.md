@@ -142,6 +142,29 @@ geometry and its limits. The desktop build uses the song clock, with the
 same joints for performance and replay. Leave the lane view and manual
 camera controls in the player's hands.
 
+## Mira at the keys
+
+Keep both cuffs in the shot. Watch the angle from the forearm through
+the middle finger before looking at any single fingertip. The camera
+sees Mira’s right hand on screen left. Hold the portrait from the opening
+through 0:03.20, then move in on the chord change. At 0:06.67 the thumb
+on screen right rests on its side alongside the two longer fingers.
+Stay for the release. Her free fingers should come closer together as
+the hand lifts. Look again during the fast change at 1:11.48.
+
+The illustrated keyboard now has 43 white keys across the same case.
+Each group of five playing positions sits closer to its wrist. The hand
+opens toward these positions from a narrower resting shape. The index
+can pass in front of the thumb, but the pads need distinct silhouettes.
+Let the keyboard catch a soft shadow below each finger and light the
+knuckles as a group. The amber keys still show the attack.
+
+The hand motion retains the sampled attack. On release, blend one
+quarter of the captured pressure with three quarters of the eased
+return over the original interval. Ease wrist height near full reach
+to avoid a sideways jump. The chart, input windows and score are
+unchanged. Use the same hands in Calm with no motion.
+
 ## Current timing and controls
 
 - Build the edit from chart position and the tempo map. Work in groups of at least 16 beats when space allows, using the number of beats in the section’s first four playback seconds as a lower bound. Merge a short remainder into the preceding phrase. Honour section boundaries.

@@ -20,8 +20,9 @@ describe("Mira's hands", () => {
       const spacing = Math.abs(thumb.keyX - index.keyX);
       assert.deepEqual(hand.filter(p => p.thumb), [thumb]);
       assert.ok(thumb.rootY < index.rootY && inward * (index.rootX - thumb.rootX) > 0);
-      assert.ok(inward * (thumb.tipX - thumb.rootX) > Math.abs(thumb.tipY - thumb.rootY));
-      assert.ok(inward * (thumb.tipX - index.tipX) > spacing);
+      assert.ok(inward * (thumb.tipX - thumb.rootX) > 0);
+      const gap = inward * (thumb.tipX - index.tipX);
+      assert.ok(gap > .65 * spacing && gap < 1.15 * spacing);
       assert.ok(thumb.tipY < index.tipY);
     }
   });
@@ -35,7 +36,10 @@ describe("Mira's hands", () => {
         for (const [x, y] of [["rootX", "rootY"], ["tipX", "tipY"]] as const) {
           const u = rest[i][x] - rest[2].rootX, v = rest[i][y] - rest[2].rootY;
           assert.ok(Math.abs(moved[i][x] - moved[2].rootX - (c * u - s * v)) < 1e-9);
-          assert.ok(Math.abs(moved[i][y] - moved[2].rootY - (s * u + c * v)) < 1e-9);
+          const rotatedY = moved[2].rootY + s * u + c * v;
+          // The key bed stops a free pad on a steep wrist roll.
+          const expectedY = y === "tipY" ? Math.min(rotatedY, moved[i].keyY - .8) : rotatedY;
+          assert.ok(Math.abs(moved[i][y] - expectedY) < 1e-9);
         }
         const held = keyboardFinger(low, i, 1, 5, -4, roll);
         assert.deepEqual([held.tipX, held.tipY], [rest[i].keyX, rest[i].keyY]);
@@ -66,7 +70,9 @@ describe("Mira's hands", () => {
     for (const load of [.85, .93, 1]) {
       const middle = keyboardFinger(false, 2, load, 3.1, 1.66, .053);
       const ring = keyboardFinger(false, 3, 0, 3.1, 1.66, .053, load);
-      assert.ok(ring.tipX - middle.tipX > 6);
+      const a = keyJoints(false, middle, 3.1, 1.66, .053).end;
+      const b = keyJoints(false, ring, 3.1, 1.66, .053).end;
+      assert.ok(ring.tipX - middle.tipX > a.r + b.r);
       assert.ok(ring.tipY < middle.tipY);
     }
   });
@@ -104,13 +110,17 @@ describe("Mira's hands", () => {
     for (const low of [true, false]) for (const index of digits) {
       let lengths: number[] | undefined;
       for (const f of [0, .25, .55, .75, 1, .82, .4, 0]) {
-        const dx = (low ? 2 : 8) + f, dy = -2 + f * 3.5, roll = -.03 + f * .08;
+        const dx = (low ? .7 : 4) + f, dy = -2 + f * 3.5, roll = -.03 + f * .08;
         const pose = keyboardFinger(low, index, f, dx, dy, roll, .2);
         const { root, p, q, end } = keyJoints(low, pose, dx, dy, roll);
         const now = [distance(root, p), distance(p, q), distance(q, end)];
         lengths ??= now;
         for (let i = 0; i < 3; i++) assert.ok(Math.abs(lengths[i] - now[i]) < 1e-8);
-        assert.ok(p.z > root.z && q.z > end.z);
+        // Test the hinge against the root-to-pad ray. An angled palm can
+        // place the pad farther forward than the final knuckle.
+        const axis = [end.x - root.x, end.y - root.y, end.z - root.z];
+        const along = (q.x - root.x) * axis[0] + (q.y - root.y) * axis[1] + (q.z - root.z) * axis[2];
+        assert.ok(p.z > root.z && q.z > root.z + axis[2] * along / (distance(root, end) ** 2));
         const x = (low ? 317 : 431) + dx + end.x * Math.cos(roll) - end.y * Math.sin(roll);
         const y = (low ? 358 : 352) + dy + end.x * Math.sin(roll) + end.y * Math.cos(roll);
         assert.ok(Math.hypot(x - pose.tipX, y + end.r - pose.tipY) < 1e-8);
@@ -120,14 +130,34 @@ describe("Mira's hands", () => {
 
   it("opposes the two thumbs under the index and keeps the last knuckles distinct", () => {
     for (const low of [true, false]) for (const load of [0, .5, 1]) {
-      const dx = low ? 2.8 : 8.1;
+      const dx = low ? 1.5 : 4.1;
       const chain = digits.map(i =>
         keyJoints(low, keyboardFinger(low, i, load, dx, 1.2, .05), dx, 1.2, .05));
       const [thumb, index] = low ? chain.reverse() : chain;
       const inward = low ? 1 : -1;
       assert.ok(thumb.root.z < index.root.z);
-      assert.ok((thumb.q.x - index.q.x) * inward > thumb.q.r + index.q.r);
+      // The index can overlap the thumb in projection, with depth
+      // separating the joints and both pads visible at the keyboard.
+      const a = thumb.q, b = index.q;
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > a.r + b.r);
       assert.ok((thumb.end.x - index.end.x) * inward > thumb.end.r + index.end.r);
+    }
+  });
+
+  it("gathers the free fingers and lets each one extend independently to the ivory", () => {
+    for (const low of [true, false]) {
+      const dx = low ? .7 : 4;
+      const at = (load: number) => digits.map(i => keyboardFinger(low,i,load,dx,0,0));
+      const free = at(0), held = at(1);
+      const spread = (f: typeof free) => f[4].tipX - f[0].tipX;
+      assert.ok(spread(free) < spread(held) - 3);
+      assert.ok(Math.abs(free[2].tipX - (low ? 317 : 431) - dx) < 22);
+      for (const i of digits) {
+        const pad = free[i];
+        assert.ok(pad.tipY < pad.keyY - 1 && pad.tipY >= pad.keyY - 6);
+        assert.equal(held[i].tipY, pad.keyY);
+        if (i) assert.ok(pad.tipX > free[i-1].tipX + 4);
+      }
     }
   });
 });
