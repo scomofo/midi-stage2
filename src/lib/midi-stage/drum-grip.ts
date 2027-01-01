@@ -77,7 +77,7 @@ export function makeDrumGrip(ctx: Context) {
   // A shadowed section behind the fingers keeps the contact continuous
   // even when the index lifts slightly away from the thumb on a rebound.
   const socket = new Path2D("M-1 -3.45L20 -3.4V3.4L-1 3.45Z");
-  const gap = new Path2D("M7 0 Q10 -1 15 -3.7 L134 -8 V8 L15 3.7 Q10 1 7 0Z");
+  const gap = new Path2D("M11 0 Q12 -1 15 -3.7 L134 -8 V8 L15 3.7 Q12 1 11 0Z");
   const thumb = new Path2D("M-10 5Q-5 -1 3 0L11 0Q15 0 15 3Q15 6 11 7L5 7Q2 7 -2 9Q-9 10 -10 5Z");
   const thumbLine = new Path2D("M-7 3Q-4 0 3 0L11 0Q15 0 15 3Q15 6 11 7L5 7Q2 7 -2 9Q-6 10 -8 8");
   const nail = new Path2D("M9 1Q14 1 14 3Q13 5 9 5Q8 3 9 1Z");
@@ -201,7 +201,10 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
   const { projection, edge, thumbY, depth } = gripView(a);
   const angle = (a.angle - a.palm) * side;
   ctx.save();
-  ctx.rotate(.54 * Math.sin(angle));
+  // Follow the bend from forearm to palm. A rebound can pivot the
+  // wood in the grip without dragging the knuckles through the same arc.
+  const turn = .52 * Math.tanh(8 * Math.sin(bend));
+  ctx.rotate(turn);
   ctx.lineWidth = 1.04;
   ctx.lineJoin = "round";
   ctx.strokeStyle = g.edge;
@@ -257,7 +260,7 @@ export function paintDrumGrip(ctx: Context, g: Grip, a: Arm, hand: number, light
   }
   ctx.restore();
   ctx.save();
-  ctx.rotate(.88 * Math.sin(angle));
+  ctx.rotate(1.42 * turn);
   // As the forearm turns edge-on, slide the pad over the fulcrum.
   // Keep its thickness constant so it never vanishes into the wood.
   ctx.translate(-1.1, thumbY);
